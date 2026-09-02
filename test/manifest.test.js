@@ -153,6 +153,31 @@ test("附件可以从设置页本地保存并在网页上传入口注入", async
   assert.doesNotMatch(content, /:not\(\[type="search"\]\)/);
 });
 
+test("简历上传后进入逐处识别复核，只定位变动区域并支持继续填写", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  const popup = await readFile(new URL("../popup/popup.js", import.meta.url), "utf8");
+  const popupHtml = await readFile(new URL("../popup/popup.html", import.meta.url), "utf8");
+  assert.match(content, /pageTargetsChanged/);
+  assert.match(content, /reviewPending/);
+  assert.match(content, /buildReviewItems/);
+  assert.match(content, /targetChangedSinceUpload/);
+  assert.match(content, /for \(const target of analysis\.targets\)/);
+  assert.match(content, /item\.targets/);
+  assert.match(content, /focusReviewItem/);
+  assert.match(content, /OFFER_AUTOFILL_REVIEW_NEXT/);
+  assert.match(content, /OFFER_AUTOFILL_REVIEW_CONTINUE/);
+  assert.doesNotMatch(content, /reviewDelete|reviewClear|clearTarget/);
+  assert.match(floatingUi, /data-review-card/);
+  assert.match(floatingUi, /招聘网站已识别并更新了部分信息/);
+  assert.doesNotMatch(floatingUi, /data-review-delete|data-review-clear/);
+  assert.match(popup, /#review-next/);
+  assert.match(popup, /招聘网站已识别并更新了部分信息/);
+  assert.doesNotMatch(popup, /review-delete|review-clear/);
+  assert.match(popupHtml, /id="review-continue"/);
+  assert.match(popupHtml, /招聘网站已识别并更新了部分信息/);
+});
+
 test("AI 语义补全使用结构化输出且不会把简历值放进请求上下文", async () => {
   const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
   const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");

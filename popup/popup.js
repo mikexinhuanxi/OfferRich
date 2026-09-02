@@ -18,6 +18,7 @@ const message = document.querySelector("#message");
 let activeTabId;
 let activeFrameId = 0;
 let lastStatus = "idle";
+const REVIEW_NOTICE = "简历上传后，招聘网站已识别并更新了部分信息。请检查页面更新内容是否正确，否则可能影响后续自动填写质量。若发现错误，请先在招聘网站自行修改或删除；即使暂未处理，继续填写时也会将本地简历与当前页面内容重新匹配，尽量补全正确字段。";
 
 function chromeCall(call) {
   return new Promise((resolve, reject) => {
@@ -64,10 +65,34 @@ function setMessage(text, error = false) {
   message.classList.toggle("error", error);
 }
 
+function updateReviewPanel(status) {
+  const card = document.querySelector("#review-card");
+  const review = status.review || {};
+  const active = status.status === "reviewing" && review.active;
+  card.hidden = !active;
+  if (!active) return;
+  document.querySelector("#review-title").textContent = review.label || "当前识别区域";
+  document.querySelector("#review-progress").textContent = `${Math.min((review.index || 0) + 1, review.total || 0)} / ${review.total || 0}`;
+  document.querySelector("#review-fields").innerHTML = (review.fields || []).map((field) =>
+    `<div><span>${escapeHtml(field.label)}</span><strong title="${escapeHtml(field.value)}">${escapeHtml(field.value)}</strong></div>`
+  ).join("");
+  document.querySelector("#review-prev").disabled = !review.canPrevious;
+  document.querySelector("#review-next").disabled = !review.canNext;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
 function applyStatus(status) {
   if (!status) return;
   lastStatus = status.status;
-  const labels = { idle: "等待开始", running: "正在填写", paused: "已暂停", completed: "填写完成", stopped: "已停止" };
+  const labels = { idle: "等待开始", preparing: "准备中", running: "正在填写", paused: "已暂停", reviewing: "等待检查", completed: "填写完成", stopped: "已停止" };
   statusText.textContent = labels[status.status] ?? status.status;
   statusDot.className = `status-dot ${status.status}`;
   progressText.textContent = `${status.processed || 0} / ${status.total || 0}`;
@@ -77,10 +102,12 @@ function applyStatus(status) {
   const uploadedAttachments = Object.values(status.attachments || {})
     .filter((attachment) => attachment?.status === "uploaded");
   if (uploadedAttachments.length) resultText.textContent += ` · 已上传 ${uploadedAttachments.length} 份附件`;
-  const active = ["running", "paused"].includes(status.status);
-  startButton.disabled = active;
-  pauseButton.disabled = !active;
-  stopButton.disabled = !active;
+  updateReviewPanel(status);
+  const fillingActive = ["running", "paused"].includes(status.status);
+  const workflowActive = fillingActive || ["reviewing", "preparing"].includes(status.status);
+  startButton.disabled = workflowActive;
+  pauseButton.disabled = !fillingActive;
+  stopButton.disabled = !workflowActive;
   pauseButton.textContent = status.status === "paused" ? "继续" : "暂停";
 }
 
@@ -133,7 +160,11 @@ async function start() {
     activeFrameId = frames[0].frameId;
     const status = await send(tab.id, "OFFER_AUTOFILL_START", { profile, options }, activeFrameId);
     applyStatus(status);
-    setMessage(diagnosticMessage(status), !status.total && !status.skippedExisting);
+    if (status.status === "reviewing") {
+      setMessage(REVIEW_NOTICE);
+    } else {
+      setMessage(diagnosticMessage(status), !status.total && !status.skippedExisting);
+    }
   } catch (error) {
     setMessage(error.message || "无法启动填写。", true);
   }
@@ -159,6 +190,15 @@ async function stop() {
   }
 }
 
+async function reviewAction(type) {
+  if (!activeTabId) return;
+  try {
+    applyStatus(await send(activeTabId, type, {}, activeFrameId));
+  } catch (error) {
+    setMessage(error.message, true);
+  }
+}
+
 async function pollStatus() {
   if (!activeTabId) return;
   try {
@@ -169,6 +209,9 @@ async function pollStatus() {
 startButton.addEventListener("click", start);
 pauseButton.addEventListener("click", togglePause);
 stopButton.addEventListener("click", stop);
+document.querySelector("#review-prev").addEventListener("click", () => void reviewAction("OFFER_AUTOFILL_REVIEW_PREVIOUS"));
+document.querySelector("#review-next").addEventListener("click", () => void reviewAction("OFFER_AUTOFILL_REVIEW_NEXT"));
+document.querySelector("#review-continue").addEventListener("click", () => void reviewAction("OFFER_AUTOFILL_REVIEW_CONTINUE"));
 optionsButton.addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 async function restoreStatus() {
@@ -181,7 +224,7 @@ async function restoreStatus() {
       catch { return null; }
     }));
     const best = statuses.filter(Boolean).sort((a, b) => {
-      const rank = { running: 4, paused: 3, completed: 2, stopped: 1, idle: 0 };
+      const rank = { reviewing: 5, running: 4, paused: 3, preparing: 2, completed: 1, stopped: 0, idle: 0 };
       return (rank[b.status.status] - rank[a.status.status]) || (b.status.total - a.status.total);
     })[0];
     if (best) {

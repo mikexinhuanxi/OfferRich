@@ -27,6 +27,15 @@
         <p id="result-text" class="result-text"></p>
       </section>
 
+      <section id="review-card" class="review-card" hidden>
+        <div class="review-heading"><strong>请先检查招聘网站的识别结果</strong><span id="review-progress">0 / 0</span></div>
+        <div class="review-warning"><strong>简历识别已更新页面</strong><span>简历上传后，招聘网站已识别并更新了部分信息。请检查页面更新内容是否正确，否则可能影响后续自动填写质量。若发现错误，请先在招聘网站自行修改或删除；即使暂未处理，继续填写时也会将本地简历与当前页面内容重新匹配，尽量补全正确字段。</span></div>
+        <h2 id="review-title">当前识别区域</h2>
+        <div id="review-fields" class="review-fields"></div>
+        <div class="review-nav"><button id="review-prev" type="button">上一处</button><button id="review-next" type="button">下一处</button></div>
+        <button id="review-continue" class="primary review-continue" type="button">我已检查，继续填写</button>
+      </section>
+
       <section class="settings">
         <label>
           <span>每项间隔</span>

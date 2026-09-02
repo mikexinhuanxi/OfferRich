@@ -30,7 +30,12 @@ const runtime = {
   pauseRequested: false,
   overlay: null,
   preparePromise: null,
-  uploadedAttachmentKeys: {}
+  uploadedAttachmentKeys: {},
+  uploadBaseline: [],
+  resumeUploadChanged: false,
+  reviewPending: false,
+  review: null,
+  reviewHighlightCleanup: null
 };
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -220,13 +225,18 @@ function findVisualLabel(element, candidates) {
 
 function currentValueForElement(element, controlType, elements = []) {
   if (controlType === "radio") {
-    return textOf(elements.find((radio) => radioIsChecked(radio)) || "");
+    const checked = elements.find((radio) => radioIsChecked(radio));
+    return checked ? optionText(checked) : "";
   }
   if (controlType === "combobox") return comboboxSelectedText(element);
   if (controlType === "select") return textOf(element.selectedOptions?.[0]) || String(element.value ?? "").trim();
   if (controlType === "checkbox") return element.checked ? "是" : "";
   if (controlType === "contenteditable") return textOf(element);
   return String(element.value ?? "").trim();
+}
+
+function targetCurrentValue(target) {
+  return currentValueForElement(target.element, target.kind, target.elements);
 }
 
 function metadataFor(element, controlType, container = getFieldContainer(element), visualCandidates = [], elements = []) {
@@ -836,17 +846,21 @@ function ensureOverlay() {
 function updateOverlay() {
   const host = ensureOverlay();
   const root = host.shadowRoot;
-  const labels = { running: "正在填写", paused: "已暂停", completed: "填写完成", stopped: "已停止", idle: "等待开始" };
+  const labels = { running: "正在填写", paused: "已暂停", reviewing: "等待检查", preparing: "准备中", completed: "填写完成", stopped: "已停止", idle: "等待开始" };
   root.querySelector("[data-status]").textContent = labels[runtime.status] ?? runtime.status;
-  root.querySelector("[data-progress]").textContent = `${Math.min(runtime.index, runtime.tasks.length)} / ${runtime.tasks.length}`;
+  const progressTotal = runtime.status === "reviewing" ? runtime.review?.items.length || 0 : runtime.tasks.length;
+  const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
+  root.querySelector("[data-progress]").textContent = `${progressIndex} / ${progressTotal}`;
   root.querySelector("[data-current]").textContent = runtime.currentLabel || "等待处理字段";
 }
 
 function publicStatus() {
+  const progressTotal = runtime.status === "reviewing" ? runtime.review?.items.length || 0 : runtime.tasks.length;
+  const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   return {
     status: runtime.status,
-    total: runtime.tasks.length,
-    processed: Math.min(runtime.index, runtime.tasks.length),
+    total: progressTotal,
+    processed: progressIndex,
     filled: runtime.filled,
     skipped: runtime.skipped,
     detected: runtime.detected,
@@ -859,7 +873,8 @@ function publicStatus() {
     currentLabel: runtime.currentLabel,
     failedFields: runtime.failedFields.slice(-6),
     attachments: runtime.attachments,
-    attachment: runtime.attachments.resume || { status: "idle", name: "" }
+    attachment: runtime.attachments.resume || { status: "idle", name: "" },
+    review: reviewStatus()
   };
 }
 
@@ -868,7 +883,9 @@ function analyze(profile, options = {}) {
   const targets = collectTargets();
   const ruleMatches = matchEntriesToTargets(entries, targets);
   const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings);
-  const tasks = matches.filter((match) => !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target)));
+  const tasks = matches.filter((match) =>
+    !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target))
+  );
   return {
     entries,
     targets,
@@ -994,6 +1011,7 @@ async function prepare(profile, options = {}) {
       ...options,
       overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded)
     };
+    if (runtime.reviewPending) return analyze(profile, effectiveOptions);
     return ensureRepeatableTargets(profile, effectiveOptions);
   })()
     .then((analysis) => analysis.summary)
@@ -1003,6 +1021,32 @@ async function prepare(profile, options = {}) {
 
 function inspect(profile, options = {}) {
   return analyze(profile, options).summary;
+}
+
+function activateReview(profile, options) {
+  if (!runtime.reviewPending) return false;
+  const analysis = analyze(profile, { ...options, overwrite: true });
+  const items = buildReviewItems(analysis);
+  runtime.reviewPending = false;
+  runtime.resumeUploadChanged = false;
+  if (!items.length) return false;
+  runtime.detected = analysis.targets.length;
+  runtime.profileEntries = analysis.entries.length;
+  runtime.matched = analysis.matches.length;
+  runtime.aiMatched = analysis.matches.filter((match) => match.source === "ai").length;
+  runtime.labeled = analysis.targets.filter((target) => target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder).length;
+  runtime.skippedExisting = 0;
+  runtime.unmatchedProfile = Math.max(0, analysis.entries.length - analysis.matches.length);
+  runtime.filled = 0;
+  runtime.skipped = 0;
+  runtime.review = { items, index: 0 };
+  runtime.tasks = [];
+  runtime.index = 0;
+  runtime.status = "reviewing";
+  runtime.currentLabel = "简历已上传，请检查系统识别结果";
+  focusReviewItem();
+  updateOverlay();
+  return true;
 }
 
 function shortMetadata(value, maximum = 80) {
@@ -1058,6 +1102,213 @@ function diagnosticMessage(profileEntries, detected, matched, actionable) {
   if (!matched) return `检测到 ${detected} 个控件，但标签尚未匹配`;
   if (!actionable) return `识别到 ${matched} 个字段，但网页中都已有内容`;
   return `识别到 ${matched} 个字段，其中 ${actionable} 个等待填写`;
+}
+
+function captureTargetSnapshot(targets = collectTargets()) {
+  return targets.map((target) => ({
+    element: target.element,
+    signature: targetSignature(target.metadata),
+    value: targetCurrentValue(target)
+  }));
+}
+
+function pageTargetsChanged(before, after, mutated = false) {
+  if (mutated) return true;
+  if (before.length !== after.length) return true;
+  const beforeByElement = new Map(before.map((item) => [item.element, item]));
+  return after.some((target) => {
+    const previous = beforeByElement.get(target.element);
+    return !previous
+      || previous.signature !== targetSignature(target.metadata)
+      || previous.value !== targetCurrentValue(target);
+  });
+}
+
+const REVIEW_CONTROL_SELECTOR = [
+  'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="password"])',
+  "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="radio"]'
+].join(",");
+
+function reviewAreaControls(area) {
+  return Array.from(area?.querySelectorAll?.(REVIEW_CONTROL_SELECTOR) || [])
+    .filter((element) => !element.closest("#offer-sequential-autofill-overlay") && isVisible(element));
+}
+
+function isReviewAreaCandidate(element) {
+  if (!element || element === document.body || element === document.documentElement) return false;
+  if (element.matches("main,form,[role='main'],[role='form']")) return false;
+  const className = typeof element.className === "string" ? element.className : "";
+  if (/form[-_]?item|field/i.test(className) && !/experience|education|project|internship|work|record|resume/i.test(className)) return false;
+  const repeatablePattern = /experience|education|project|internship|work|record|resume[-_]?item|entry[-_]?item/i;
+  return element.hasAttribute("data-index")
+    || element.hasAttribute("data-item-index")
+    || repeatablePattern.test(className);
+}
+
+function reviewAreaForTarget(target) {
+  const element = target?.element;
+  if (!element) return null;
+  for (let node = element.parentElement, depth = 0; node && depth < 10; depth += 1, node = node.parentElement) {
+    const controls = reviewAreaControls(node);
+    if (controls.length && controls.length <= 40 && isReviewAreaCandidate(node)) return node;
+  }
+  return getFieldContainer(element) || element.parentElement || element;
+}
+
+function reviewSection(sectionId) {
+  return RESUME_SCHEMA.find((section) => section.id === sectionId);
+}
+
+function reviewTargetLabel(target) {
+  const metadata = target?.metadata || {};
+  return metadata.label || metadata.visualLabel || metadata.ariaLabel || metadata.placeholder || "当前变动字段";
+}
+
+function reviewItemLabel(item) {
+  const firstEntry = item.matches[0]?.entry;
+  if (!firstEntry) {
+    const target = item.targets[0];
+    const section = target?.metadata?.sectionContext;
+    const label = reviewTargetLabel(target);
+    return section ? `${section} · ${label}` : label;
+  }
+  const section = reviewSection(firstEntry.sectionId);
+  const itemIndex = Number(String(firstEntry.key).split(".")[1]);
+  const repeatLabel = section?.repeatable && Number.isInteger(itemIndex)
+    ? ` · 第 ${itemIndex + 1} 条`
+    : "";
+  return `${firstEntry.sectionTitle}${repeatLabel}`;
+}
+
+function targetChangedSinceUpload(target, beforeByElement) {
+  const previous = beforeByElement.get(target.element);
+  return !previous
+    || previous.signature !== targetSignature(target.metadata)
+    || previous.value !== targetCurrentValue(target);
+}
+
+function buildReviewItems(analysis) {
+  if (!runtime.resumeUploadChanged) return [];
+  const beforeByElement = new Map(runtime.uploadBaseline.map((item) => [item.element, item]));
+  const matchesByTarget = new Map(analysis.matches.map((match) => [match.target, match]));
+  const groups = new Map();
+  for (const target of analysis.targets) {
+    if (!targetChangedSinceUpload(target, beforeByElement)) continue;
+    const area = reviewAreaForTarget(target);
+    if (!area) continue;
+    if (!groups.has(area)) groups.set(area, { area, targets: [], matches: [] });
+    const group = groups.get(area);
+    group.targets.push(target);
+    const match = matchesByTarget.get(target);
+    if (match) group.matches.push(match);
+  }
+  return Array.from(groups.values())
+    .sort((a, b) => {
+      const aRect = a.area.getBoundingClientRect();
+      const bRect = b.area.getBoundingClientRect();
+      return (aRect.top + window.scrollY) - (bRect.top + window.scrollY)
+        || (aRect.left + window.scrollX) - (bRect.left + window.scrollX);
+    })
+    .map((item) => ({
+      ...item,
+      entryKeys: item.matches.map((match) => match.entry.key),
+      sourceKeys: item.matches.map((match) => match.sourceKey || match.entry.key),
+      label: reviewItemLabel(item)
+    }));
+}
+
+function refreshReviewItem(item) {
+  if (!item || !runtime.profile) return item;
+  if (item.matches.some((match) => match.target?.element?.isConnected)) return item;
+  const analysis = analyze(runtime.profile, { ...runtime.options, overwrite: true });
+  const entryKeys = new Set(item.entryKeys);
+  const sourceKeys = new Set(item.sourceKeys);
+  const matches = analysis.matches.filter((match) =>
+    entryKeys.has(match.entry.key) || sourceKeys.has(match.sourceKey || match.entry.key)
+  );
+  if (!matches.length) return item;
+  item.matches = matches;
+  item.targets = matches.map((match) => match.target);
+  item.area = reviewAreaForTarget(matches[0].target) || item.area;
+  item.label = reviewItemLabel(item);
+  return item;
+}
+
+function currentReviewItem() {
+  if (runtime.status !== "reviewing" || !runtime.review?.items.length) return null;
+  const item = runtime.review.items[runtime.review.index];
+  return refreshReviewItem(item);
+}
+
+function clearReviewHighlight() {
+  runtime.reviewHighlightCleanup?.();
+  runtime.reviewHighlightCleanup = null;
+}
+
+function focusReviewItem() {
+  const item = currentReviewItem();
+  clearReviewHighlight();
+  if (!item?.area?.isConnected) return;
+  item.area.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+  const elements = [item.area, ...(item.targets || item.matches.map((match) => match.target)).map((target) => target?.element)]
+    .filter((element, index, all) => element?.isConnected && all.indexOf(element) === index);
+  const previousStyles = elements.map((element) => ({
+    element,
+    outline: element.style.outline,
+    outlineOffset: element.style.outlineOffset
+  }));
+  elements.forEach((element, index) => {
+    element.style.outline = index === 0 ? "3px solid #e6a23c" : "2px solid #4f6fe8";
+    element.style.outlineOffset = "3px";
+  });
+  runtime.reviewHighlightCleanup = () => previousStyles.forEach(({ element, outline, outlineOffset }) => {
+    element.style.outline = outline;
+    element.style.outlineOffset = outlineOffset;
+  });
+  runtime.currentLabel = `第 ${runtime.review.index + 1} / ${runtime.review.items.length} 处：${item.label}`;
+}
+
+function reviewFields(item) {
+  const targets = item?.targets || (item?.matches || []).map((match) => match.target);
+  const matchesByTarget = new Map((item?.matches || []).map((match) => [match.target, match]));
+  return targets.map((target) => ({
+    label: matchesByTarget.get(target)?.entry.label || reviewTargetLabel(target),
+    value: targetCurrentValue(target) || "（空）"
+  }));
+}
+
+function reviewStatus() {
+  const review = runtime.review;
+  const item = currentReviewItem();
+  return {
+    active: runtime.status === "reviewing",
+    index: review ? review.index : 0,
+    total: review?.items.length || 0,
+    label: item?.label || "",
+    fields: reviewFields(item),
+    canPrevious: Boolean(review && review.index > 0),
+    canNext: Boolean(review && review.index < review.items.length - 1)
+  };
+}
+
+function updateReviewPosition() {
+  if (!runtime.review) return publicStatus();
+  runtime.review.index = Math.max(0, Math.min(runtime.review.index, Math.max(0, runtime.review.items.length - 1)));
+  focusReviewItem();
+  updateOverlay();
+  return publicStatus();
+}
+
+function reviewPrevious() {
+  if (runtime.status !== "reviewing" || !runtime.review) return publicStatus();
+  runtime.review.index = Math.max(0, runtime.review.index - 1);
+  return updateReviewPosition();
+}
+
+function reviewNext() {
+  if (runtime.status !== "reviewing" || !runtime.review) return publicStatus();
+  runtime.review.index = Math.min(runtime.review.items.length - 1, runtime.review.index + 1);
+  return updateReviewPosition();
 }
 
 function highlightTarget(target) {
@@ -1143,6 +1394,7 @@ async function uploadStoredAttachments(attachments) {
       if (kind === "resume") resumeUploaded = true;
       continue;
     }
+    const beforeUpload = kind === "resume" ? captureTargetSnapshot() : [];
     runtime.attachments[kind] = { status: "uploading", name: attachment.name || ATTACHMENT_DEFINITIONS[kind].label };
     runtime.currentLabel = `正在上传${ATTACHMENT_DEFINITIONS[kind].label}：${runtime.attachments[kind].name}`;
     updateOverlay();
@@ -1158,7 +1410,11 @@ async function uploadStoredAttachments(attachments) {
       resumeUploaded = true;
       runtime.currentLabel = "等待网页完成简历识别…";
       updateOverlay();
-      await waitForPageToSettle();
+      const mutated = await waitForPageToSettle();
+      const afterUpload = captureTargetSnapshot();
+      runtime.uploadBaseline = beforeUpload;
+      runtime.resumeUploadChanged = pageTargetsChanged(beforeUpload, afterUpload, mutated);
+      runtime.reviewPending = runtime.resumeUploadChanged;
     }
   }
   return { resumeUploaded };
@@ -1175,8 +1431,9 @@ function attachmentFingerprint(attachment) {
 }
 
 function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 900) {
-  if (!document.body || typeof MutationObserver !== "function") return sleep(timeout);
+  if (!document.body || typeof MutationObserver !== "function") return sleep(timeout).then(() => false);
   return new Promise((resolve) => {
+    let mutated = false;
     let quietTimer;
     let timeoutTimer;
     const settleNotBefore = Date.now() + minimumWait;
@@ -1185,20 +1442,47 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
       window.clearTimeout(quietTimer);
       window.clearTimeout(timeoutTimer);
       observer.disconnect();
-      resolve();
+      resolve(mutated);
     };
     function scheduleFinish() {
+      mutated = true;
       window.clearTimeout(quietTimer);
       quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
     }
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     timeoutTimer = window.setTimeout(finish, timeout);
-    scheduleFinish();
+    quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
   });
 }
 
+async function beginSequentialRun(profile, effectiveOptions) {
+  await prepare(profile, effectiveOptions);
+  const analysis = analyze(profile, effectiveOptions);
+  runtime.detected = analysis.targets.length;
+  runtime.profileEntries = analysis.entries.length;
+  runtime.matched = analysis.matches.length;
+  runtime.aiMatched = analysis.matches.filter((match) => match.source === "ai").length;
+  runtime.labeled = analysis.targets.filter((target) => target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder).length;
+  runtime.skippedExisting = analysis.summary.skippedExisting;
+  runtime.unmatchedProfile = Math.max(0, analysis.entries.length - analysis.matches.length);
+  runtime.tasks = analysis.tasks;
+  runtime.index = 0;
+  runtime.filled = 0;
+  runtime.skipped = runtime.skippedExisting;
+  runtime.delay = Math.max(300, Math.min(2500, Number(effectiveOptions.delay) || 400));
+  runtime.overwrite = effectiveOptions.overwrite;
+  runtime.review = null;
+  runtime.status = runtime.tasks.length ? "running" : "completed";
+  runtime.currentLabel = runtime.tasks.length
+    ? "已匹配字段，准备从顶部开始"
+    : diagnosticMessage(runtime.profileEntries, runtime.detected, runtime.matched, runtime.tasks.length);
+  updateOverlay();
+  if (runtime.tasks.length) void runSequentially();
+  return publicStatus();
+}
+
 async function start(profile, options = {}) {
-  if (runtime.status === "running" || runtime.status === "paused") return publicStatus();
+  if (["running", "paused", "reviewing", "preparing"].includes(runtime.status)) return publicStatus();
   runtime.failedFields = [];
   runtime.profile = profile;
   const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
@@ -1208,31 +1492,31 @@ async function start(profile, options = {}) {
     ...options,
     overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded)
   };
-  runtime.options = { aiMappings: effectiveOptions.aiMappings, overwrite: effectiveOptions.overwrite };
-  await prepare(profile, effectiveOptions);
-  const analysis = analyze(profile, effectiveOptions);
-  runtime.detected = analysis.targets.length;
-  runtime.profileEntries = analysis.entries.length;
-  runtime.matched = analysis.matches.length;
-  runtime.aiMatched = analysis.matches.filter((match) => match.source === "ai").length;
-  runtime.labeled = analysis.targets.filter((target) => target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder).length;
-  runtime.skippedExisting = analysis.matches.length - analysis.tasks.length;
-  runtime.unmatchedProfile = Math.max(0, analysis.entries.length - analysis.matches.length);
-  runtime.tasks = analysis.tasks;
-  runtime.index = 0;
-  runtime.filled = 0;
-  runtime.skipped = runtime.skippedExisting;
-  runtime.delay = Math.max(300, Math.min(2500, Number(options.delay) || 400));
-  runtime.overwrite = effectiveOptions.overwrite;
+  runtime.options = {
+    aiMappings: effectiveOptions.aiMappings,
+    overwrite: effectiveOptions.overwrite,
+    delay: effectiveOptions.delay,
+    autoUpload: false
+  };
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
-  runtime.status = runtime.tasks.length ? "running" : "completed";
-  runtime.currentLabel = runtime.tasks.length
-    ? "已匹配字段，准备从顶部开始"
-    : diagnosticMessage(runtime.profileEntries, runtime.detected, runtime.matched, runtime.tasks.length);
+  if (uploadSummary.resumeUploaded && activateReview(profile, effectiveOptions)) return publicStatus();
+  runtime.status = "preparing";
+  runtime.currentLabel = "正在准备页面字段…";
   updateOverlay();
-  if (runtime.tasks.length) void runSequentially();
-  return publicStatus();
+  return beginSequentialRun(profile, effectiveOptions);
+}
+
+async function continueReview() {
+  if (runtime.status !== "reviewing" || !runtime.profile) return publicStatus();
+  clearReviewHighlight();
+  runtime.review = null;
+  runtime.reviewPending = false;
+  runtime.resumeUploadChanged = false;
+  runtime.status = "preparing";
+  runtime.currentLabel = "检查完成，正在准备继续填写…";
+  updateOverlay();
+  return beginSequentialRun(runtime.profile, runtime.options);
 }
 
 function targetFromElement(element) {
@@ -1294,6 +1578,15 @@ function resume() {
 function stop() {
   runtime.stopRequested = true;
   runtime.pauseRequested = false;
+  if (runtime.status === "reviewing") {
+    clearReviewHighlight();
+    runtime.review = null;
+    runtime.reviewPending = false;
+    runtime.resumeUploadChanged = false;
+    runtime.status = "stopped";
+    runtime.currentLabel = "已停止，尚未继续自动填写";
+    updateOverlay();
+  }
   return publicStatus();
 }
 
@@ -1308,6 +1601,9 @@ globalThis.OfferAutofillRuntime = Object.freeze({
   pause,
   resume,
   stop,
+  reviewPrevious,
+  reviewNext,
+  continueReview,
   targetFromElement,
   uploadAttachment
 });
@@ -1330,6 +1626,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "OFFER_AUTOFILL_STOP") {
     sendResponse(stop());
   }
+  if (message.type === "OFFER_AUTOFILL_REVIEW_PREVIOUS") sendResponse(reviewPrevious());
+  if (message.type === "OFFER_AUTOFILL_REVIEW_NEXT") sendResponse(reviewNext());
+  if (message.type === "OFFER_AUTOFILL_REVIEW_CONTINUE") void continueReview().then(sendResponse);
   if (message.type === "OFFER_AUTOFILL_STATUS") sendResponse(publicStatus());
   return true;
 });

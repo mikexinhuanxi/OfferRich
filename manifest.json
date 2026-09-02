@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Offer 简历顺序自动填写",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。",
   "permissions": [
     "activeTab",
