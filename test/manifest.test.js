@@ -1,0 +1,229 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
+  assert.equal(manifest.host_permissions, undefined);
+  assert.deepEqual(manifest.optional_host_permissions, [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://dashscope.aliyuncs.com/*",
+    "https://dashscope-intl.aliyuncs.com/*",
+    "https://dashscope-us.aliyuncs.com/*",
+    "https://coding.dashscope.aliyuncs.com/*",
+    "https://*.maas.aliyuncs.com/*"
+  ]);
+  assert.equal(manifest.action.default_popup, undefined);
+  assert.equal(manifest.background.service_worker, "background.js");
+  assert.equal(manifest.options_page, "index.html");
+});
+
+test("点击插件图标会按需注入并切换网页悬浮窗", async () => {
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  assert.match(background, /chrome\.action\.onClicked/);
+  assert.match(background, /content\/floating-ui\.js/);
+  assert.match(background, /OFFER_FLOATING_UI_TOGGLE/);
+});
+
+test("不支持的页面点击图标会打开引导弹窗，并可跳转简历页与投递记录页", async () => {
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  const gate = await readFile(new URL("../popup/unsupported.html", import.meta.url), "utf8");
+  const gateScript = await readFile(new URL("../popup/unsupported.js", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(background, /isFillableUrl/);
+  assert.match(background, /setPopup/);
+  assert.match(background, /openPopup/);
+  assert.match(background, /OFFER_PROBE_TAB/);
+  assert.match(gate, /此页面不支持自动填写/);
+  assert.match(gate, /id="open-resume"/);
+  assert.match(gate, /id="open-bookmarks"/);
+  assert.match(gateScript, /OFFER_PROBE_TAB/);
+  assert.match(gateScript, /index\.html#/);
+  assert.match(app, /location\.hash/);
+});
+
+test("悬浮窗支持拖动、自动填写、标题匹配、资料行定位和双击手动填写", async () => {
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  assert.match(floatingUi, /data-drag-handle/);
+  assert.match(floatingUi, /data-tab="auto"/);
+  assert.match(floatingUi, /data-tab="manual"/);
+  assert.match(floatingUi, /addEventListener\("dblclick"/);
+  assert.match(floatingUi, /fillEntryIntoElement/);
+  assert.match(floatingUi, /data-resume-nav/);
+  assert.match(floatingUi, /trackSelectedTitle/);
+  assert.match(floatingUi, /matchEntriesForTitle/);
+  assert.match(floatingUi, /addEventListener\("pointerup"/);
+  assert.match(floatingUi, /scrollManualEntryIntoView\(button\)/);
+  assert.match(floatingUi, /buttonRect\.top - previewRect\.top/);
+});
+
+test("简历编辑页的起止日期支持将项目结束日期设为至今", async () => {
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(app, /data-subfield="endDatePresent"/);
+  assert.match(app, /<span>至今<\/span>/);
+  assert.match(app, /present \? "disabled" : ""/);
+});
+
+test("内容脚本支持视觉邻近标签识别", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  assert.match(content, /collectVisualLabelCandidates/);
+  assert.match(content, /findVisualLabel/);
+});
+
+test("内容脚本支持异步下拉和禁用级联控件", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  assert.match(content, /waitForCustomOption/);
+  assert.match(content, /waitForControlEnabled/);
+  assert.match(content, /CUSTOM_OPTION_SELECTOR/);
+  assert.match(content, /ant-select-dropdown-menu-item/);
+  assert.match(content, /fillCustomRegionCombobox/);
+  assert.match(content, /regionParts/);
+});
+
+test("内容脚本支持 Ant Design 只读日历选择器", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  assert.match(content, /fillCustomDatePicker/);
+  assert.match(content, /ant-calendar-picker/);
+  assert.match(content, /ant-calendar-cell/);
+  assert.match(content, /ant-calendar-next-year-btn/);
+  assert.match(content, /clickLikeUser\(target\.element\)/);
+  assert.match(content, /clickLikeUser\(cell\)/);
+});
+
+test("内容脚本支持原生和自定义单选组", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  assert.match(content, /input\[type="radio"\]/);
+  assert.match(content, /\[role="radio"\]/);
+  assert.match(content, /radioIsChecked/);
+});
+
+test("内容脚本会自动新增重复经历并重新扫描页面控件", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  assert.match(content, /REPEATABLE_SECTION_ALIASES/);
+  assert.match(content, /findRepeatableAddControl/);
+  assert.match(content, /clickRepeatableAddControl/);
+  assert.match(content, /ensureRepeatableTargets/);
+  assert.match(content, /await prepare\(profile, effectiveOptions\)/);
+  assert.match(content, /resolveCurrentTaskTarget/);
+  assert.match(content, /task\.target\?\.element\?\.isConnected && isVisible\(task\.target\.element\)/);
+  assert.match(content, /task\.target = resolveCurrentTaskTarget\(task\)/);
+  assert.match(content, /添加|新增/);
+});
+
+test("附件可以从设置页本地保存并在网页上传入口注入", async () => {
+  const attachmentSchema = await readFile(new URL("../attachment-schema.js", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const popup = await readFile(new URL("../popup/popup.js", import.meta.url), "utf8");
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const popupHtml = await readFile(new URL("../popup/popup.html", import.meta.url), "utf8");
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  assert.match(html, /id="resume-attachment"/);
+  assert.match(html, /id="cet-certificate-attachment"/);
+  assert.match(html, /id="student-status-report-attachment"/);
+  assert.match(html, /accept="\.pdf,\.doc,\.docx,image\/\*"/);
+  assert.match(html, /data-attachment-input="cetCertificate"/);
+  assert.match(attachmentSchema, /normalizeAttachments/);
+  assert.match(app, /offerResumeAttachment/);
+  assert.match(app, /readFileAsDataUrl/);
+  assert.match(app, /isAllowedAttachmentFile/);
+  assert.match(popup, /autoUpload/);
+  assert.match(popup, /attachments/);
+  assert.match(popup, /attachment-schema\.js/);
+  assert.match(popupHtml, /attachment-schema\.js/);
+  assert.match(floatingUi, /data-auto-upload/);
+  assert.match(floatingUi, /loadAttachments/);
+  assert.match(background, /attachment-schema\.js/);
+  assert.match(content, /findAttachmentFileInput/);
+  assert.match(content, /studentStatusReport/);
+  assert.match(content, /attachmentInputScore/);
+  assert.match(content, /waitForPageToSettle/);
+  assert.match(content, /resumeUploaded/);
+  assert.match(content, /overwrite: Boolean\(options\.overwrite \|\| uploadSummary\.resumeUploaded\)/);
+  assert.match(content, /function inspect\(profile, options = \{\}\)/);
+  assert.match(content, /OFFER_AUTOFILL_INSPECT/);
+  assert.match(content, /options\.preflight \|\| !options\.autoUpload/);
+  assert.match(popup, /OFFER_AUTOFILL_INSPECT/);
+  assert.match(content, /DataTransfer/);
+  assert.match(content, /input\.files = transfer\.files/);
+  assert.doesNotMatch(content, /:not\(\[type="search"\]\)/);
+});
+
+test("AI 语义补全使用结构化输出且不会把简历值放进请求上下文", async () => {
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const proxy = await readFile(new URL("../server/ai-proxy.js", import.meta.url), "utf8");
+  const sanitizer = background.slice(background.indexOf("function sanitizeAiContext"), background.indexOf("async function matchFieldsWithAi"));
+  const proxySanitizer = proxy.slice(proxy.indexOf("function sanitizeContext"), proxy.indexOf("function authorized"));
+  assert.match(proxy, /type:\s*"json_schema"/);
+  assert.match(proxy, /store:\s*false/);
+  assert.match(proxy, /process\.env\.OPENAI_API_KEY/);
+  assert.match(proxy, /process\.env\.DASHSCOPE_API_KEY/);
+  assert.match(proxy, /chat\/completions/);
+  assert.match(proxy, /response_format:\s*\{\s*type:\s*"json_object"/);
+  assert.match(proxy, /enable_thinking:\s*false/);
+  assert.doesNotMatch(background, /OPENAI_API_KEY/);
+  assert.match(background, /offerAiMappingCache/);
+  assert.doesNotMatch(sanitizer, /\bvalue\b/);
+  assert.doesNotMatch(proxySanitizer, /\bvalue\b/);
+  assert.match(content, /buildAiContext/);
+  assert.match(content, /fieldType:\s*entry\.fieldType/);
+});
+
+test("设置页可以选择阿里云百炼或 OpenAI", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(html, /id="ai-provider"/);
+  assert.match(html, /value="aliyun"/);
+  assert.match(html, /qwen-plus/);
+  assert.match(app, /provider === "aliyun"/);
+  assert.match(html, /阿里云 API Key/);
+  assert.match(html, /dashscope\.aliyuncs\.com\/compatible-mode\/v1/);
+});
+
+test("AI 权限只允许清单声明的本地主机或阿里云域名", async () => {
+  await import(`../ai-permissions.js?test=${Date.now()}`);
+  const { endpointToPermissionPattern } = globalThis.OfferAiPermissions;
+  assert.deepEqual(
+    endpointToPermissionPattern("http://127.0.0.1:8787/v1/field-mappings"),
+    { pattern: "http://127.0.0.1/*", error: "" }
+  );
+  assert.deepEqual(
+    endpointToPermissionPattern("http://localhost:9000/api"),
+    { pattern: "http://localhost/*", error: "" }
+  );
+  assert.deepEqual(
+    endpointToPermissionPattern("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+    { pattern: "https://dashscope.aliyuncs.com/*", error: "" }
+  );
+  assert.match(endpointToPermissionPattern("https://example.com/api").error, /仅允许/);
+});
+
+test("阿里云 Base URL 和 Anthropic 地址会转换为 Chat Completions 请求地址", async () => {
+  await import(`../ai-permissions.js?normalize=${Date.now()}`);
+  const { normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
+  assert.deepEqual(
+    normalizeAliyunApiEndpoint("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+    { endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
+  );
+  assert.deepEqual(
+    normalizeAliyunApiEndpoint("https://dashscope.aliyuncs.com/apps/anthropic"),
+    { endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
+  );
+  assert.deepEqual(
+    normalizeAliyunApiEndpoint("https://llm-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"),
+    { endpoint: "https://llm-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
+  );
+});
+
+test("后台支持携带本地保存的 API Key 直连阿里云百炼", async () => {
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  assert.match(background, /requestAliyunMappings/);
+  assert.match(background, /Authorization.*Bearer/);
+  assert.match(background, /response_format:\s*\{ type: "json_object" \}/);
+  assert.match(background, /enable_thinking:\s*false/);
+});

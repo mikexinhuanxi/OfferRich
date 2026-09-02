@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Offer 简历自动填写插件资料设置" />
+    <title>Offer 简历资料</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-title">
+        <p class="eyebrow" id="page-eyebrow">RESUME PROFILE</p>
+        <h1 id="page-title">编辑简历</h1>
+      </div>
+      <nav class="view-tabs" aria-label="切换页面">
+        <button class="view-tab active" type="button" data-view-tab="resume">编辑简历</button>
+        <button class="view-tab" type="button" data-view-tab="bookmarks">投递记录</button>
+      </nav>
+      <div class="topbar-actions">
+        <span id="save-status" class="save-status">正在载入…</span>
+        <button id="save-profile" class="save-button" type="button">保存资料</button>
+        <span class="scope-badge">顺序自动填写插件</span>
+      </div>
+    </header>
+
+    <main>
+      <div class="layout" id="view-resume">
+        <aside class="sidebar" aria-label="简历分区导航">
+          <div class="sidebar-title">简历目录</div>
+          <nav id="section-nav"></nav>
+        </aside>
+
+        <div class="content">
+          <section class="notice" aria-label="资料保存说明">
+            <strong>填写的信息只保存在 Chrome 扩展本地。</strong>
+            <span>打开招聘网页后点击插件图标，即可按页面从上到下逐项识别并填写；默认不会覆盖网页中已有的内容。</span>
+          </section>
+
+          <section class="attachment-card" aria-labelledby="attachment-title">
+            <div class="attachment-heading">
+              <div>
+                <span class="section-kicker">LOCAL ATTACHMENT</span>
+                <h2 id="attachment-title">附件材料</h2>
+              </div>
+            </div>
+            <p class="attachment-description">材料只保存在扩展本地；开始填写时会按网页上传控件的名称分别上传，不会发送到 AI 服务。</p>
+            <div class="attachment-list">
+              <div class="attachment-row" data-attachment-row="resume">
+                <div class="attachment-row-heading"><strong>附件简历</strong><button id="clear-attachment" class="ghost-button" data-clear-attachment="resume" type="button" hidden>移除</button></div>
+                <div class="attachment-picker-row">
+                  <label class="file-picker"><span>选择文件</span><input id="resume-attachment" data-attachment-input="resume" type="file" accept=".pdf,.doc,.docx,image/*" /></label>
+                  <span id="attachment-status" data-attachment-status="resume" class="attachment-status">尚未选择附件</span>
+                </div>
+                <span class="attachment-format">支持 PDF、Word（.doc/.docx）或图片</span>
+              </div>
+              <div class="attachment-row" data-attachment-row="cetCertificate">
+                <div class="attachment-row-heading"><strong>四六级证书</strong><button id="clear-cet-certificate" class="ghost-button" data-clear-attachment="cetCertificate" type="button" hidden>移除</button></div>
+                <div class="attachment-picker-row">
+                  <label class="file-picker"><span>选择文件</span><input id="cet-certificate-attachment" data-attachment-input="cetCertificate" type="file" accept=".pdf,application/pdf" /></label>
+                  <span id="cet-certificate-status" data-attachment-status="cetCertificate" class="attachment-status">尚未选择附件</span>
+                </div>
+                <span class="attachment-format">仅支持 PDF</span>
+              </div>
+              <div class="attachment-row" data-attachment-row="studentStatusReport">
+                <div class="attachment-row-heading"><strong>学籍在线验证报告</strong><button id="clear-student-status-report" class="ghost-button" data-clear-attachment="studentStatusReport" type="button" hidden>移除</button></div>
+                <div class="attachment-picker-row">
+                  <label class="file-picker"><span>选择文件</span><input id="student-status-report-attachment" data-attachment-input="studentStatusReport" type="file" accept=".pdf,application/pdf" /></label>
+                  <span id="student-status-report-status" data-attachment-status="studentStatusReport" class="attachment-status">尚未选择附件</span>
+                </div>
+                <span class="attachment-format">仅支持 PDF</span>
+              </div>
+            </div>
+            <p class="attachment-hint">浏览器出于安全限制不能通过粘贴路径读取文件；如果你只有电脑中的地址，可在网页上传时由我协助打开文件选择器并选中它。</p>
+          </section>
+
+          <section class="ai-settings-card" aria-labelledby="ai-settings-title">
+          <div class="ai-settings-heading">
+            <div>
+              <span class="section-kicker">AI FALLBACK</span>
+              <h2 id="ai-settings-title">AI 语义补全</h2>
+            </div>
+            <label class="ai-switch"><input id="ai-enabled" type="checkbox" /><span>启用</span></label>
+          </div>
+          <p class="ai-description">规则引擎优先处理；只有未确定的网页标签会交给 AI，不会上传姓名、身份证号、电话、邮箱或地址内容。选择阿里云时由扩展直接调用百炼 API，API Key 保存在 Chrome 扩展本地存储并只发送给所选阿里云域名。</p>
+          <div class="ai-settings-grid">
+            <label><span>AI 服务商</span><select id="ai-provider"><option value="aliyun" selected>阿里云百炼</option><option value="openai">OpenAI</option></select></label>
+            <label><span>模型</span><input id="ai-model" type="text" value="qwen-plus" autocomplete="off" /></label>
+            <label><span id="ai-endpoint-label">阿里云 OpenAI 兼容 Base URL</span><input id="ai-endpoint" type="url" value="https://dashscope.aliyuncs.com/compatible-mode/v1" autocomplete="off" /></label>
+            <label class="ai-settings-full"><span id="ai-token-label">阿里云 API Key</span><input id="ai-access-token" type="password" placeholder="填写百炼 API Key；留空表示不修改已保存值" autocomplete="off" /></label>
+          </div>
+          <p id="ai-security-hint" class="ai-security-hint">长期 API Key 存在浏览器客户端有泄露风险；条件允许时建议使用权限受限或短期密钥。</p>
+          <div class="ai-settings-actions">
+            <span id="ai-save-status">AI 当前未启用</span>
+            <button id="save-ai-settings" type="button">保存 AI 设置</button>
+          </div>
+          </section>
+
+          <form id="resume-form" novalidate></form>
+        </div>
+      </div>
+
+      <div class="tracker-view" id="view-bookmarks" hidden>
+        <h2 class="tracker-title">求职工作台</h2>
+        <div class="tracker-toolbar">
+          <div class="tracker-toolbar-left" id="tracker-toolbar-left">
+            <span class="tracker-count-pill"><b id="bookmark-count">0</b><span>个职位</span></span>
+            <nav class="tracker-tabs" aria-label="投递阶段">
+              <button class="tracker-tab active" type="button" data-phase-tab="active">进行中</button>
+              <button class="tracker-tab" type="button" data-phase-tab="ended">已结束</button>
+              <button class="tracker-tab" type="button" data-phase-tab="archived">已归档</button>
+            </nav>
+          </div>
+          <div class="tracker-toolbar-right">
+            <div class="tracker-segment" role="group" aria-label="工作台视图">
+              <button class="segment-btn active" type="button" data-tracker-tab="board">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /></svg>
+                申请看板
+              </button>
+              <button class="segment-btn" type="button" data-tracker-tab="insights">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V13M10 19.5V4.5M16 19.5v-9M21 19.5H3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                数据洞察
+              </button>
+            </div>
+            <button id="bookmark-add" class="tracker-add" type="button"><span aria-hidden="true">＋</span>添加申请</button>
+          </div>
+        </div>
+
+        <div class="tracker-filters" id="tracker-filters">
+          <label class="tracker-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" /><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            <input id="bookmark-search" type="search" placeholder="搜索职位、公司或地点" autocomplete="off" />
+          </label>
+          <div class="tracker-daterange">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <input id="bookmark-from" type="date" aria-label="投递开始日期" />
+            <span>至</span>
+            <input id="bookmark-to" type="date" aria-label="结束日期" />
+          </div>
+          <select id="bookmark-filter" aria-label="申请状态"></select>
+          <button id="filter-clear" class="tracker-filter-btn" type="button" title="清空筛选">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.2v5.2L10.2 20v-7.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          </button>
+        </div>
+
+        <div class="tracker-meta" id="tracker-meta">
+          <span id="bookmark-result" class="tracker-result">0 个结果</span>
+          <span id="bookmark-message" class="bookmarks-message"></span>
+          <div class="tracker-meta-right">
+            <details class="stage-picker" id="stage-picker">
+              <summary>显示阶段（<span id="stage-visible-count">6</span>）
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </summary>
+              <div class="stage-picker-menu" id="stage-picker-menu"></div>
+            </details>
+            <div class="tracker-viewmode" role="group" aria-label="视图切换">
+              <button class="viewmode-btn active" type="button" data-viewmode="board">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /></svg>
+                看板
+              </button>
+              <span class="viewmode-divider" aria-hidden="true">/</span>
+              <button class="viewmode-btn" type="button" data-viewmode="list">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><circle cx="4.2" cy="6" r="1.4" fill="currentColor" /><circle cx="4.2" cy="12" r="1.4" fill="currentColor" /><circle cx="4.2" cy="18" r="1.4" fill="currentColor" /></svg>
+                列表
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="bookmark-board" class="tracker-board"></div>
+        <div id="bookmark-list" class="tracker-list" hidden></div>
+        <section id="bookmark-insights" class="insights-view" hidden></section>
+
+        <div class="tracker-modal" id="bookmark-modal" hidden>
+          <div class="tracker-modal-mask" data-modal-close></div>
+          <div class="tracker-modal-card" role="dialog" aria-modal="true" aria-labelledby="bookmark-modal-title">
+            <div class="tracker-modal-head">
+              <h3 id="bookmark-modal-title">添加申请</h3>
+              <button class="tracker-modal-close" type="button" data-modal-close aria-label="关闭">×</button>
+            </div>
+            <form id="bookmark-form" class="bookmarks-form" novalidate>
+              <label><span>公司名称 *</span><input id="bookmark-company" type="text" placeholder="例如：字节跳动" autocomplete="off" /></label>
+              <label><span>投递岗位</span><input id="bookmark-position" type="text" placeholder="例如：前端工程师" autocomplete="off" /></label>
+              <label><span>地点</span><input id="bookmark-location" type="text" placeholder="例如：北京" autocomplete="off" /></label>
+              <label><span>阶段</span><select id="bookmark-status"></select></label>
+              <label class="bookmarks-full"><span>投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" /></label>
+              <label class="bookmarks-full"><span>备注</span><input id="bookmark-note" type="text" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" /></label>
+              <div class="bookmarks-form-actions bookmarks-full">
+                <button id="bookmark-save" class="save-button" type="submit">添加申请</button>
+                <button class="ghost-button" type="button" data-modal-close>取消</button>
+                <span class="bookmarks-message" data-modal-message></span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script defer src="./attachment-schema.js"></script>
+    <script defer src="./resume-schema.js"></script>
+    <script defer src="./company-bookmarks.js"></script>
+    <script defer src="./ai-permissions.js"></script>
+    <script defer src="./app.js"></script>
+  </body>
+</html>

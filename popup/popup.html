@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offer 顺序填写</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header>
+        <div>
+          <p class="eyebrow">OFFER AUTOFILL</p>
+          <h1>顺序填写简历</h1>
+        </div>
+        <button id="open-options" class="icon-button" type="button" title="编辑简历资料">资料</button>
+      </header>
+
+      <section class="status-card">
+        <div class="status-line">
+          <span id="status-dot" class="status-dot"></span>
+          <strong id="status-text">等待开始</strong>
+          <span id="progress-text">0 / 0</span>
+        </div>
+        <div class="progress"><span id="progress-bar"></span></div>
+        <p id="current-field">将识别当前页面，并从最上方字段开始。</p>
+        <p id="result-text" class="result-text"></p>
+      </section>
+
+      <section class="settings">
+        <label>
+          <span>每项间隔</span>
+          <select id="fill-delay">
+            <option value="300">0.3 秒</option>
+            <option value="400" selected>0.4 秒</option>
+            <option value="500">0.5 秒</option>
+            <option value="1000">1 秒</option>
+            <option value="1500">1.5 秒</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input id="overwrite-existing" type="checkbox" />
+          <span>覆盖网页中已有内容</span>
+        </label>
+        <label class="check-row">
+          <input id="auto-upload-attachment" type="checkbox" checked />
+          <span>有附件时自动上传</span>
+        </label>
+      </section>
+
+      <div class="actions">
+        <button id="start-fill" class="primary" type="button">开始顺序填写</button>
+        <button id="pause-fill" type="button" disabled>暂停</button>
+        <button id="stop-fill" type="button" disabled>停止</button>
+      </div>
+
+      <p id="message" class="message">默认跳过已有内容。关闭此弹窗不会中断填写。</p>
+    </main>
+
+    <script src="../attachment-schema.js"></script>
+    <script src="../resume-schema.js"></script>
+    <script src="./popup.js"></script>
+  </body>
+</html>

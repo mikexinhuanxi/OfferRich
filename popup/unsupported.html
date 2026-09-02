@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offer 填写助手</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header>
+        <div>
+          <p class="eyebrow">OFFER AUTOFILL</p>
+          <h1>Offer 填写助手</h1>
+        </div>
+      </header>
+      <section class="status-card">
+        <p id="gate-tip" class="gate-tip">正在检查当前页面…</p>
+        <div id="gate-unsupported" hidden>
+          <p class="gate-heading">此页面不支持自动填写</p>
+          <p class="gate-tip">自动填写只支持普通招聘网页（http / https）。要管理简历资料或回看投递进展，可以打开：</p>
+        </div>
+        <div class="gate-actions" id="gate-actions" hidden>
+          <button id="open-resume" class="primary" type="button">编辑简历</button>
+          <button id="open-bookmarks" type="button">投递记录</button>
+        </div>
+      </section>
+    </main>
+    <script src="./unsupported.js"></script>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Offer 简历顺序自动填写",
+  "version": "0.5.0",
+  "description": "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://dashscope.aliyuncs.com/*",
+    "https://dashscope-intl.aliyuncs.com/*",
+    "https://dashscope-us.aliyuncs.com/*",
+    "https://coding.dashscope.aliyuncs.com/*",
+    "https://*.maas.aliyuncs.com/*"
+  ],
+  "action": {
+    "default_title": "打开 Offer 填写助手"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "index.html"
+}

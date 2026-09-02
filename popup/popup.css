@@ -1,0 +1,42 @@
+:root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #172033; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; width: 372px; background: #f4f6fa; }
+button, select, input { font: inherit; }
+.popup { padding: 18px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.eyebrow { margin: 0 0 3px; color: #3157d5; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+h1 { margin: 0; font-size: 21px; }
+.icon-button { padding: 8px 11px; color: #3157d5; background: #eef2ff; border: 0; border-radius: 9px; cursor: pointer; font-weight: 700; }
+.status-card, .settings { padding: 14px; background: #fff; border: 1px solid #e0e6ef; border-radius: 13px; }
+.status-line { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.status-line strong { font-size: 14px; }
+#progress-text { color: #667085; font-size: 12px; }
+.status-dot { width: 9px; height: 9px; background: #98a2b3; border-radius: 50%; }
+.status-dot.running { background: #3157d5; box-shadow: 0 0 0 4px #e9edff; }
+.status-dot.paused { background: #e9a23b; }
+.status-dot.completed { background: #20a464; }
+.status-dot.stopped { background: #d74c4c; }
+.progress { height: 7px; margin: 12px 0 10px; overflow: hidden; background: #edf0f5; border-radius: 999px; }
+.progress span { display: block; width: 0; height: 100%; background: #3157d5; border-radius: inherit; transition: width .25s; }
+#current-field { min-height: 38px; margin: 0; color: #475467; font-size: 13px; line-height: 1.45; }
+.result-text { margin: 8px 0 0; color: #667085; font-size: 12px; }
+.settings { display: grid; gap: 12px; margin-top: 10px; }
+.settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #344054; font-size: 13px; }
+.settings select { padding: 6px 8px; background: #fff; border: 1px solid #d7deea; border-radius: 8px; }
+.check-row { justify-content: flex-start !important; }
+.check-row input { accent-color: #3157d5; }
+.actions { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.actions button { padding: 10px 8px; color: #344054; background: #fff; border: 1px solid #d7deea; border-radius: 9px; cursor: pointer; font-weight: 700; }
+.actions .primary { color: #fff; background: #3157d5; border-color: #3157d5; }
+.actions button:disabled { color: #98a2b3; background: #eef1f5; cursor: not-allowed; }
+.message { margin: 11px 2px 0; color: #667085; font-size: 12px; line-height: 1.45; }
+.message.error { color: #c23b3b; }
+
+.gate-tip { margin: 0; color: #475467; font-size: 13px; line-height: 1.55; }
+.gate-heading { margin: 0 0 7px; color: #172033; font-size: 15px; font-weight: 800; }
+.gate-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 13px; }
+.gate-actions button { padding: 10px 8px; color: #344054; background: #fff; border: 1px solid #d7deea; border-radius: 9px; cursor: pointer; font-weight: 700; }
+.gate-actions button:hover { border-color: #9db1f2; color: #3157d5; }
+.gate-actions .primary { color: #fff; background: #3157d5; border-color: #3157d5; }
+.gate-actions .primary:hover { background: #2446b7; color: #fff; }
