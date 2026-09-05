@@ -12,6 +12,7 @@ const {
   saveBookmarks,
   loadBookmarks,
   computeInsights,
+  detectCompanyFromPageData,
   daysSince,
   urlHost,
   STAGE_OPTIONS,
@@ -131,6 +132,52 @@ test("同一公司不会重复收藏", () => {
   assert.equal(findSameBookmark([], { company: "腾讯" }), null);
 });
 
+test("投递页面优先识别公司节点和 JobPosting 结构化公司名", () => {
+  assert.deepEqual(
+    detectCompanyFromPageData({
+      companyTexts: ["北京字节跳动科技有限公司"],
+      structuredData: [{ "@type": "JobPosting", hiringOrganization: { name: "不应覆盖页面公司" } }],
+      title: "前端工程师 - BOSS直聘",
+      siteNames: ["BOSS直聘"]
+    }),
+    { company: "北京字节跳动科技有限公司", source: "page" }
+  );
+  assert.deepEqual(
+    detectCompanyFromPageData({
+      structuredData: [{ "@type": "JobPosting", hiringOrganization: { "@type": "Organization", name: "腾讯科技有限公司" } }],
+      title: "前端工程师 - BOSS直聘",
+      siteNames: ["BOSS直聘"]
+    }),
+    { company: "腾讯科技有限公司", source: "structured" }
+  );
+});
+
+test("公司识别会从职位标题提取企业，并拒绝招聘平台名称和域名", () => {
+  assert.equal(
+    detectCompanyFromPageData({
+      title: "前端开发工程师招聘_北京字节跳动科技有限公司招聘信息-智联招聘",
+      siteNames: ["智联招聘"]
+    }).company,
+    "北京字节跳动科技有限公司"
+  );
+  assert.equal(
+    detectCompanyFromPageData({ title: "职位详情-BOSS直聘", siteNames: ["BOSS直聘"] }).company,
+    ""
+  );
+  assert.equal(
+    detectCompanyFromPageData({ title: "职位详情-智联招聘", siteNames: ["智联招聘"] }).company,
+    ""
+  );
+  assert.equal(
+    detectCompanyFromPageData({ companyTexts: ["https://jobs.example.com/apply/123"], title: "职位详情" }).company,
+    ""
+  );
+  assert.equal(
+    detectCompanyFromPageData({ companyTexts: ["公司名称"], title: "职位详情" }).company,
+    ""
+  );
+});
+
 test("数据洞察统计：总量、转化漏斗、无回应率与阶段分布", () => {
   const now = 1700000000000;
   const weekStart = (() => {
@@ -212,6 +259,7 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   const optionsPage = await readFile(new URL("../package.json", import.meta.url), "utf8");
 
   assert.match(background, /company-bookmarks\.js/);
@@ -224,18 +272,52 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   assert.match(html, /company-bookmarks\.js/);
   assert.match(html, /data-view-tab="bookmarks"/);
   assert.match(html, /id="view-bookmarks"/);
+  assert.match(html, /<h1 id="page-title"[^>]*>OfferMate<\/h1>/);
+  assert.doesNotMatch(html, /class="tracker-title"/);
+  assert.match(html, /id="bookmark-date-range"/);
+  assert.match(html, /id="bookmark-calendar-start"/);
+  assert.match(html, /id="bookmark-calendar-end"/);
   assert.match(html, /id="bookmark-board"/);
+  assert.match(html, /id="tracker-drag-hint"/);
+  assert.match(html, /拖动提示/);
+  assert.match(html, /id="bookmark-edit-drawer"/);
+  assert.match(html, /关闭编辑面板/);
+  assert.match(app, /draggable="true"/);
+  assert.match(app, /data-drop-stage/);
+  assert.match(app, /moveBookmarkToStage/);
+  assert.match(app, /function openBookmarkEditor/);
+  assert.match(app, /data-edit-drawer-close/);
+  assert.match(app, /name="phase"/);
+  assert.match(app, /name="note"/);
+  assert.match(styles, /\.tracker-drawer-panel/);
+  assert.match(styles, /\.drawer-open/);
+  assert.match(styles, /\.board-col\.is-drag-over/);
   assert.match(html, /data-phase-tab="ended"/);
   assert.match(html, /添加申请/);
-  assert.match(html, /data-tracker-tab="insights"/);
+  assert.match(html, /data-view-tab="visualization"/);
+  assert.match(html, /offer可视化/);
+  assert.doesNotMatch(html, /data-tracker-tab=/);
   assert.match(html, /id="bookmark-insights"/);
+  assert.match(html, /id="view-visualization"/);
   assert.match(app, /OfferCompanyBookmarks/);
   assert.match(app, /findSameBookmark/);
   assert.match(app, /showView/);
+  assert.match(app, /resume: \{ title: "OfferMate"/);
+  assert.match(app, /bookmarks: \{ title: "OfferMate"/);
+  assert.match(app, /function renderDatePicker\(\)/);
+  assert.match(app, /data-calendar-side/);
+  assert.match(app, /selectBookmarkDate/);
+  assert.match(styles, /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/);
+  assert.match(styles, /\.date-picker-panels/);
   assert.match(app, /renderBoardColumn/);
   assert.match(app, /data-card-action/);
   assert.match(app, /computeInsights/);
   assert.match(app, /renderInsights/);
+  assert.match(app, /function sankeyMarkup/);
+  assert.match(app, /求职漏斗/);
+  assert.match(app, /class="funnel-summary" x="730" y="12"/);
+  assert.match(app, /next && stage\.count > 0/);
+  assert.match(app, /const nodeGap = 44/);
   assert.doesNotMatch(html, /bookmark-cancel/);
   assert.doesNotMatch(app, /startBookmarkEdit/);
   assert.match(optionsPage, /company-bookmarks\.js/);

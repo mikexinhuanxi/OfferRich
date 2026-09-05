@@ -4,7 +4,7 @@ globalThis.__OfferSequentialAutofillLoaded = true;
 
 const { RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 const { ATTACHMENT_DEFINITIONS, normalizeAttachments } = globalThis.OfferAttachmentSchema;
-const { buildProfileEntries, matchEntriesToTargets, mergeAiMappings, normalizeText, scoreMatch, splitRegionValue, targetSignature, valueMatches } = globalThis.OfferFieldMatcher;
+const { buildProfileEntries, matchEntriesToTargets, mergeAiMappings, normalizeText, repeatableSectionTitles, scoreMatch, sectionTitleMatches, splitRegionValue, targetSignature, valueMatches } = globalThis.OfferFieldMatcher;
 
 const runtime = {
   status: "idle",
@@ -35,7 +35,8 @@ const runtime = {
   resumeUploadChanged: false,
   reviewPending: false,
   review: null,
-  reviewHighlightCleanup: null
+  reviewHighlightCleanup: null,
+  usedEntryKeys: new Set()
 };
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -93,19 +94,17 @@ function getAriaLabel(element) {
 
 function sectionAliases(section) {
   const aliases = {
-    education: ["教育经历"],
-    internship: ["实习/工作经验", "实习经历", "工作经历"],
-    project: ["项目经验", "项目经历"],
-    campusPosition: ["在校职务"],
-    campusActivity: ["学生实践经验", "校园活动"],
-    familyMember: ["家庭成员"],
-    award: ["获奖情况", "获奖经历"],
     englishAbility: ["语言能力", "英语能力"],
-    certificate: ["技能证书", "证书信息"],
-    paper: ["学术成果/发表论文", "论文期刊"],
-    patent: ["知识产权", "专利成果"]
+    ...(repeatableSectionTitles || {})
   };
   return aliases[section.id] ?? [section.title];
+}
+
+function knownSectionTitle(text) {
+  const normalized = normalizeText(text);
+  if (!normalized) return "";
+  const matches = RESUME_SCHEMA.filter((section) => sectionTitleMatches(section.id, normalized, sectionAliases(section)));
+  return matches.length === 1 ? matches[0].title : "";
 }
 
 function plainSectionContext(element) {
@@ -120,8 +119,7 @@ function plainSectionContext(element) {
       if (candidate.querySelector(controlSelector)) continue;
       const candidateText = textOf(candidate);
       if (!candidateText || candidateText.length > 80) continue;
-      const section = RESUME_SCHEMA.find((item) => sectionAliases(item)
-        .some((alias) => normalizeText(candidateText).includes(normalizeText(alias))));
+      const section = RESUME_SCHEMA.find((item) => sectionTitleMatches(item.id, candidateText, sectionAliases(item)));
       if (section) return section.title;
     }
   }
@@ -130,9 +128,14 @@ function plainSectionContext(element) {
 
 function getSectionContext(element) {
   let node = element;
+  let nearestLocalHeading = "";
   for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
     const heading = node.querySelector?.(":scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > legend, :scope > .section-title");
-    if (heading && textOf(heading)) return textOf(heading);
+    const headingText = textOf(heading);
+    if (!headingText) continue;
+    const sectionTitle = knownSectionTitle(headingText);
+    if (sectionTitle) return sectionTitle;
+    if (!nearestLocalHeading) nearestLocalHeading = headingText;
   }
   const plainHeading = plainSectionContext(element);
   if (plainHeading) return plainHeading;
@@ -142,10 +145,13 @@ function getSectionContext(element) {
   for (const heading of headings) {
     if (!isVisible(heading)) continue;
     const top = heading.getBoundingClientRect().top + window.scrollY;
-    if (top <= elementTop) nearest = textOf(heading);
+    if (top <= elementTop) {
+      const headingText = textOf(heading);
+      nearest = knownSectionTitle(headingText) || headingText;
+    }
     else break;
   }
-  return nearest;
+  return knownSectionTitle(nearest) || nearestLocalHeading || nearest;
 }
 
 function optionText(input) {
@@ -257,6 +263,30 @@ function metadataFor(element, controlType, container = getFieldContainer(element
   };
 }
 
+function repeatGroupKeyForElement(element) {
+  const fieldOnlyPattern = /(?:^|[-_])(form[-_]?item|field)(?:[-_]|$)/i;
+  const recordPattern = /(?:^|[-_])(item|entry|record|row|group|card)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:item|entry|record|row|card)/i;
+  const sectionPattern = /(?:^|[-_])(section|panel|block|container|list)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:section|panel|block|list)/i;
+  const indexedControl = element?.hasAttribute?.("data-index") || element?.hasAttribute?.("data-item-index")
+    ? element
+    : element?.querySelector?.("[data-index], [data-item-index]");
+  const itemIndex = indexedControl?.getAttribute?.("data-index") ?? indexedControl?.getAttribute?.("data-item-index");
+  if (itemIndex !== null && itemIndex !== undefined && itemIndex !== "") {
+    const sectionId = indexedControl?.getAttribute?.("data-section") || "unknown";
+    return `data-repeat:${sectionId}:${itemIndex}`;
+  }
+  for (let node = element?.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (node.matches?.("form,main,[role='main'],[role='form']")) continue;
+    const className = typeof node.className === "string" ? node.className : "";
+    const identity = `${className} ${node.id || ""}`;
+    const hasIndex = node.hasAttribute?.("data-index") || node.hasAttribute?.("data-item-index");
+    if (fieldOnlyPattern.test(identity) && !hasIndex && !/experience|education|project|internship|work|record|resume/i.test(identity)) continue;
+    const controlCount = node.querySelectorAll?.(REVIEW_CONTROL_SELECTOR).length || 0;
+    if (hasIndex || (controlCount > 1 && recordPattern.test(identity) && !sectionPattern.test(identity))) return node;
+  }
+  return null;
+}
+
 function collectTargets() {
   const targets = [];
   const visualCandidates = collectVisualLabelCandidates();
@@ -284,7 +314,14 @@ function collectTargets() {
     const rect = group.element.getBoundingClientRect();
     const metadata = metadataFor(group.element, "radio", group.container, visualCandidates, group.elements);
     metadata.nearbyText = `${metadata.nearbyText} ${group.elements.map(optionText).join(" ")}`;
-    targets.push({ ...group, kind: "radio", metadata, top: rect.top + window.scrollY, left: rect.left + window.scrollX });
+    targets.push({
+      ...group,
+      kind: "radio",
+      metadata,
+      repeatGroupKey: repeatGroupKeyForElement(group.element),
+      top: rect.top + window.scrollY,
+      left: rect.left + window.scrollX
+    });
   }
 
   const selector = [
@@ -308,6 +345,7 @@ function collectTargets() {
       elements: [element],
       kind,
       metadata: metadataFor(element, kind, getFieldContainer(element), visualCandidates),
+      repeatGroupKey: repeatGroupKeyForElement(element),
       top: rect.top + window.scrollY,
       left: rect.left + window.scrollX
     });
@@ -316,26 +354,52 @@ function collectTargets() {
   return targets.sort((a, b) => Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left);
 }
 
-const REPEATABLE_SECTION_ALIASES = Object.freeze({
-  education: ["教育经历"],
-  internship: ["实习/工作经验", "实习经历", "工作经历"],
-  project: ["项目经验", "项目经历"],
-  campusPosition: ["在校职务"],
-  campusActivity: ["学生实践经验", "校园活动"],
-  familyMember: ["家庭成员"],
-  award: ["获奖情况", "获奖经历"],
-  certificate: ["技能证书", "证书信息"],
-  paper: ["学术成果/发表论文", "论文期刊"],
-  patent: ["知识产权", "专利成果"]
-});
+const REPEATABLE_SECTION_ALIASES = repeatableSectionTitles || Object.freeze({});
 
-function addControlMatchesSection(element, section) {
-  if (!element || element.closest("#offer-sequential-autofill-overlay")) return false;
-  const text = textOf(element).replace(/\s+/g, " ").trim();
-  if (!text || text.length > 48 || !/(添加|新增)/.test(text)) return false;
+function aiSectionMatchesContext(sectionId, sectionContext, aiSectionMappings = []) {
+  const normalizedContext = normalizeText(sectionContext);
+  if (!normalizedContext) return false;
+  return (Array.isArray(aiSectionMappings) ? aiSectionMappings : []).some((mapping) =>
+    mapping?.sectionId === sectionId
+    && Number(mapping.confidence) >= 0.86
+    && normalizeText(mapping.pageSection) === normalizedContext
+  );
+}
+
+function applyAiSectionMappings(targets, aiSectionMappings = []) {
+  for (const target of targets) {
+    const context = target?.metadata?.sectionContext;
+    const ruleMatches = Object.keys(REPEATABLE_SECTION_ALIASES)
+      .filter((sectionId) => sectionTitleMatches(sectionId, context, REPEATABLE_SECTION_ALIASES[sectionId]));
+    if (ruleMatches.length) continue;
+    const mapping = (Array.isArray(aiSectionMappings) ? aiSectionMappings : []).find((candidate) =>
+      Number(candidate?.confidence) >= 0.86
+      && normalizeText(candidate?.pageSection) === normalizeText(context)
+      && REPEATABLE_SECTION_ALIASES[candidate?.sectionId]
+    );
+    if (mapping) target.aiSectionId = mapping.sectionId;
+  }
+  return targets;
+}
+
+function addControlTextMatchesSection(text, section, sectionContext = "", aiSectionMappings = []) {
+  const normalizedText = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!normalizedText || normalizedText.length > 48 || !/(添加|新增)/.test(normalizedText)) return false;
   const aliases = REPEATABLE_SECTION_ALIASES[section.id] ?? [section.title];
-  const normalized = normalizeText(text);
-  return aliases.some((alias) => normalized.includes(normalizeText(alias)));
+  return sectionTitleMatches(section.id, normalizedText, aliases)
+    || sectionTitleMatches(section.id, sectionContext, aliases)
+    || aiSectionMatchesContext(section.id, sectionContext, aiSectionMappings);
+}
+
+function addControlMatchesSection(element, section, aiSectionMappings = []) {
+  if (!element || element.closest("#offer-sequential-autofill-overlay")) return false;
+  const text = [textOf(element), element.getAttribute?.("aria-label"), element.getAttribute?.("title")]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text || text.length > 48 || !/(添加|新增)/.test(text)) return false;
+  return addControlTextMatchesSection(text, section, getSectionContext(element), aiSectionMappings);
 }
 
 function elementDepth(element) {
@@ -344,9 +408,9 @@ function elementDepth(element) {
   return depth;
 }
 
-function findRepeatableAddControl(section) {
+function findRepeatableAddControl(section, aiSectionMappings = []) {
   const candidates = Array.from(document.querySelectorAll("button,a,[role='button'],[tabindex],div,span,p"))
-    .filter((element) => isVisible(element) && addControlMatchesSection(element, section))
+    .filter((element) => isVisible(element) && addControlMatchesSection(element, section, aiSectionMappings))
     .map((element) => element.closest("button,a,[role='button'],[tabindex]") || element);
   return [...new Set(candidates)]
     .sort((a, b) => {
@@ -355,8 +419,8 @@ function findRepeatableAddControl(section) {
     })[0] ?? null;
 }
 
-async function clickRepeatableAddControl(section) {
-  const control = findRepeatableAddControl(section);
+async function clickRepeatableAddControl(section, aiSectionMappings = []) {
+  const control = findRepeatableAddControl(section, aiSectionMappings);
   if (!control) return false;
   control.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
   const oldOutline = control.style.outline;
@@ -837,7 +901,7 @@ function ensureOverlay() {
       .box{width:290px;padding:14px 16px;color:#172033;background:rgba(255,255,255,.98);border:1px solid #dbe3ef;border-radius:14px;box-shadow:0 16px 42px rgba(18,29,53,.2);font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
       .title{font-weight:750;margin-bottom:6px}.line{display:flex;justify-content:space-between;gap:10px;color:#667085}.current{margin-top:8px;padding:8px 10px;color:#2446b7;background:#eef2ff;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     </style>
-    <div class="box"><div class="title">Offer 顺序填写</div><div class="line"><span data-status>准备中</span><span data-progress>0 / 0</span></div><div class="current" data-current>正在识别页面字段…</div></div>`;
+    <div class="box"><div class="title">OfferMate</div><div class="line"><span data-status>准备中</span><span data-progress>0 / 0</span></div><div class="current" data-current>正在识别页面字段…</div></div>`;
   document.documentElement.append(host);
   runtime.overlay = host;
   return host;
@@ -852,6 +916,24 @@ function updateOverlay() {
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   root.querySelector("[data-progress]").textContent = `${progressIndex} / ${progressTotal}`;
   root.querySelector("[data-current]").textContent = runtime.currentLabel || "等待处理字段";
+}
+
+function findUnusedProfileEntries(entries, usedEntryKeys) {
+  const used = usedEntryKeys instanceof Set ? usedEntryKeys : new Set(usedEntryKeys || []);
+  return entries
+    .filter((entry) => !entry.skipAutoFill && !used.has(entry.key))
+    .map((entry) => ({
+      key: entry.key,
+      sectionId: entry.sectionId,
+      sectionTitle: entry.sectionTitle,
+      label: entry.label,
+      itemIndex: Number(String(entry.key).split(".")[1]) || 0
+    }));
+}
+
+function unusedProfileEntries() {
+  if (!runtime.profile) return [];
+  return findUnusedProfileEntries(buildProfileEntries(runtime.profile, RESUME_SCHEMA), runtime.usedEntryKeys);
 }
 
 function publicStatus() {
@@ -870,6 +952,7 @@ function publicStatus() {
     labeled: runtime.labeled,
     skippedExisting: runtime.skippedExisting,
     unmatchedProfile: runtime.unmatchedProfile,
+    unusedEntries: unusedProfileEntries(),
     currentLabel: runtime.currentLabel,
     failedFields: runtime.failedFields.slice(-6),
     attachments: runtime.attachments,
@@ -880,9 +963,10 @@ function publicStatus() {
 
 function analyze(profile, options = {}) {
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
-  const targets = collectTargets();
-  const ruleMatches = matchEntriesToTargets(entries, targets);
-  const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings);
+  const targets = applyAiSectionMappings(collectTargets(), options.aiSectionMappings);
+  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true };
+  const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
+  const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings, 0.78, matchOptions);
   const tasks = matches.filter((match) =>
     !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target))
   );
@@ -910,12 +994,9 @@ function analyze(profile, options = {}) {
 }
 
 function sectionMatchesTarget(section, target) {
-  const context = normalizeText([
-    target.metadata.sectionContext,
-    target.metadata.nearbyText
-  ].filter(Boolean).join(" "));
   const aliases = REPEATABLE_SECTION_ALIASES[section.id] ?? [section.title];
-  return aliases.some((alias) => context.includes(normalizeText(alias)));
+  return sectionTitleMatches(section.id, target.metadata.sectionContext, aliases)
+    || target.aiSectionId === section.id;
 }
 
 function matchedSourceKeysForSection(analysis, sectionId) {
@@ -986,7 +1067,7 @@ async function ensureRepeatableTargets(profile, options = {}) {
 
     const sectionId = candidate.section.id;
     const beforeMatched = matchedSourceKeysForSection(analysis, sectionId).size;
-    if (!await clickRepeatableAddControl(candidate.section)) {
+    if (!await clickRepeatableAddControl(candidate.section, options.aiSectionMappings)) {
       exhaustedSections.add(sectionId);
       continue;
     }
@@ -1077,6 +1158,9 @@ function buildAiContext(profile) {
   const analysis = analyze(profile, {});
   const matchedTargets = new Set(analysis.matches.map((match) => match.target));
   const usedEntryKeys = new Set(analysis.matches.map((match) => match.sourceKey || match.entry.key));
+  const pageSections = [...new Set(analysis.targets
+    .map((target) => shortMetadata(target.metadata.sectionContext))
+    .filter(Boolean))];
   return {
     summary: analysis.summary,
     context: {
@@ -1091,7 +1175,17 @@ function buildAiContext(profile) {
         })),
       targets: analysis.targets
         .map(aiTargetDescriptor)
-        .filter((descriptor) => !matchedTargets.has(analysis.targets[descriptor.targetIndex]))
+        .filter((descriptor) => !matchedTargets.has(analysis.targets[descriptor.targetIndex])),
+      pageSections,
+      repeatableSections: RESUME_SCHEMA
+        .filter((section) => section.repeatable)
+        .map((section) => ({
+          sectionId: section.id,
+          title: shortMetadata(section.title),
+          aliases: (REPEATABLE_SECTION_ALIASES[section.id] || [section.title])
+            .map((alias) => shortMetadata(alias))
+            .filter(Boolean)
+        }))
     }
   };
 }
@@ -1104,24 +1198,79 @@ function diagnosticMessage(profileEntries, detected, matched, actionable) {
   return `识别到 ${matched} 个字段，其中 ${actionable} 个等待填写`;
 }
 
-function captureTargetSnapshot(targets = collectTargets()) {
-  return targets.map((target) => ({
-    element: target.element,
-    signature: targetSignature(target.metadata),
-    value: targetCurrentValue(target)
-  }));
+function meaningfulReviewValue(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text || /^(?:请选择|请先选择|选择|请输入|请填写|select(?:\b|$))/i.test(text)) return "";
+  return normalizeText(text) ? text : "";
 }
 
-function pageTargetsChanged(before, after, mutated = false) {
-  if (mutated) return true;
-  if (before.length !== after.length) return true;
-  const beforeByElement = new Map(before.map((item) => [item.element, item]));
-  return after.some((target) => {
-    const previous = beforeByElement.get(target.element);
-    return !previous
-      || previous.signature !== targetSignature(target.metadata)
-      || previous.value !== targetCurrentValue(target);
+function reviewTargetSignature(target) {
+  const metadata = target?.metadata || {};
+  return normalizeText([
+    target?.kind || metadata.controlType,
+    metadata.label,
+    metadata.visualLabel,
+    metadata.ariaLabel,
+    metadata.placeholder,
+    metadata.name,
+    metadata.autocomplete,
+    metadata.sectionContext,
+    metadata.controlType,
+    metadata.inputType
+  ].filter(Boolean).join("|")).slice(0, 220);
+}
+
+function targetSnapshotBase(target) {
+  return reviewTargetSignature(target);
+}
+
+function captureTargetSnapshot(targets = collectTargets()) {
+  const occurrences = new Map();
+  return targets.map((target) => {
+    const base = targetSnapshotBase(target);
+    const occurrence = occurrences.get(base) || 0;
+    occurrences.set(base, occurrence + 1);
+    const value = targetCurrentValue(target);
+    return {
+      element: target.element,
+      base,
+      occurrence,
+      key: `${base}|${occurrence}`,
+      signature: reviewTargetSignature(target),
+      value,
+      meaningfulValue: meaningfulReviewValue(value)
+    };
   });
+}
+
+function closestSnapshot(previousSnapshots, snapshot, used) {
+  const candidates = previousSnapshots.filter((item) => !used.has(item) && item.base === snapshot.base);
+  if (!candidates.length) return null;
+  const sameValue = candidates.filter((item) => item.value === snapshot.value);
+  return [...(sameValue.length ? sameValue : candidates)].sort((a, b) =>
+    Math.abs(a.occurrence - snapshot.occurrence) - Math.abs(b.occurrence - snapshot.occurrence)
+  )[0] || null;
+}
+
+function changedTargetSnapshots(before, after) {
+  const beforeSnapshots = Array.isArray(before) ? before : [];
+  const afterSnapshots = Array.isArray(after) && after.every((item) => Object.prototype.hasOwnProperty.call(item, "meaningfulValue"))
+    ? after
+    : captureTargetSnapshot(after);
+  const used = new Set();
+  return afterSnapshots.map((snapshot) => {
+    const previous = closestSnapshot(beforeSnapshots, snapshot, used);
+    if (previous) used.add(previous);
+    return { ...snapshot, previous };
+  }).filter((snapshot) => snapshot.meaningfulValue && (
+    !snapshot.previous
+      || snapshot.previous.signature !== snapshot.signature
+      || snapshot.previous.value !== snapshot.value
+  ));
+}
+
+function pageTargetsChanged(before, after) {
+  return changedTargetSnapshots(before, after).length > 0;
 }
 
 const REVIEW_CONTROL_SELECTOR = [
@@ -1138,19 +1287,25 @@ function isReviewAreaCandidate(element) {
   if (!element || element === document.body || element === document.documentElement) return false;
   if (element.matches("main,form,[role='main'],[role='form']")) return false;
   const className = typeof element.className === "string" ? element.className : "";
-  if (/form[-_]?item|field/i.test(className) && !/experience|education|project|internship|work|record|resume/i.test(className)) return false;
+  const identity = `${className} ${element.id || ""}`;
+  const fieldOnlyPattern = /(?:^|[-_])(form[-_]?item|field)(?:[-_]|$)/i;
   const repeatablePattern = /experience|education|project|internship|work|record|resume[-_]?item|entry[-_]?item/i;
+  if (fieldOnlyPattern.test(identity) && !repeatablePattern.test(identity)) return false;
+  const groupedPattern = /section|block|panel|card|group|row|item|entry/i;
   return element.hasAttribute("data-index")
     || element.hasAttribute("data-item-index")
-    || repeatablePattern.test(className);
+    || repeatablePattern.test(identity)
+    || groupedPattern.test(identity);
 }
 
-function reviewAreaForTarget(target) {
+function reviewAreaForTarget(target, reviewTargets = []) {
   const element = target?.element;
   if (!element) return null;
+  const peerTargets = reviewTargets.filter((item) => item !== target && item?.element?.isConnected);
   for (let node = element.parentElement, depth = 0; node && depth < 10; depth += 1, node = node.parentElement) {
     const controls = reviewAreaControls(node);
-    if (controls.length && controls.length <= 40 && isReviewAreaCandidate(node)) return node;
+    const hasPeer = peerTargets.some((item) => node.contains(item.element));
+    if (controls.length && controls.length <= 40 && (isReviewAreaCandidate(node) || hasPeer)) return node;
   }
   return getFieldContainer(element) || element.parentElement || element;
 }
@@ -1180,21 +1335,20 @@ function reviewItemLabel(item) {
   return `${firstEntry.sectionTitle}${repeatLabel}`;
 }
 
-function targetChangedSinceUpload(target, beforeByElement) {
-  const previous = beforeByElement.get(target.element);
-  return !previous
-    || previous.signature !== targetSignature(target.metadata)
-    || previous.value !== targetCurrentValue(target);
+function targetNeedsReview(target, changedByElement) {
+  const snapshot = changedByElement.get(target.element);
+  return Boolean(snapshot?.meaningfulValue);
 }
 
 function buildReviewItems(analysis) {
-  if (!runtime.resumeUploadChanged) return [];
-  const beforeByElement = new Map(runtime.uploadBaseline.map((item) => [item.element, item]));
+  const changedSnapshots = changedTargetSnapshots(runtime.uploadBaseline, captureTargetSnapshot(analysis.targets));
+  const changedByElement = new Map(changedSnapshots.map((item) => [item.element, item]));
+  const changedTargets = analysis.targets.filter((target) => changedByElement.has(target.element));
   const matchesByTarget = new Map(analysis.matches.map((match) => [match.target, match]));
   const groups = new Map();
-  for (const target of analysis.targets) {
-    if (!targetChangedSinceUpload(target, beforeByElement)) continue;
-    const area = reviewAreaForTarget(target);
+  for (const target of changedTargets) {
+    if (!targetNeedsReview(target, changedByElement)) continue;
+    const area = reviewAreaForTarget(target, changedTargets);
     if (!area) continue;
     if (!groups.has(area)) groups.set(area, { area, targets: [], matches: [] });
     const group = groups.get(area);
@@ -1202,7 +1356,7 @@ function buildReviewItems(analysis) {
     const match = matchesByTarget.get(target);
     if (match) group.matches.push(match);
   }
-  return Array.from(groups.values())
+  const items = Array.from(groups.values())
     .sort((a, b) => {
       const aRect = a.area.getBoundingClientRect();
       const bRect = b.area.getBoundingClientRect();
@@ -1215,11 +1369,24 @@ function buildReviewItems(analysis) {
       sourceKeys: item.matches.map((match) => match.sourceKey || match.entry.key),
       label: reviewItemLabel(item)
     }));
+  if (items.length) return items;
+
+  const fallbackArea = document.querySelector("main,form,[role='main'],[role='form']") || analysis.targets[0]?.element?.parentElement || document.body;
+  if (!fallbackArea) return [];
+  return [{
+    area: fallbackArea,
+    targets: [],
+    matches: [],
+    entryKeys: [],
+    sourceKeys: [],
+    label: "上传后的页面检查"
+  }];
 }
 
 function refreshReviewItem(item) {
   if (!item || !runtime.profile) return item;
-  if (item.matches.some((match) => match.target?.element?.isConnected)) return item;
+  const liveTargets = item.targets || item.matches.map((match) => match.target);
+  if (liveTargets.some((target) => target?.element?.isConnected)) return item;
   const analysis = analyze(runtime.profile, { ...runtime.options, overwrite: true });
   const entryKeys = new Set(item.entryKeys);
   const sourceKeys = new Set(item.sourceKeys);
@@ -1365,7 +1532,10 @@ async function runSequentially() {
     } catch {
       success = false;
     }
-    if (success) runtime.filled += 1;
+    if (success) {
+      runtime.filled += 1;
+      runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
+    }
     else {
       runtime.skipped += 1;
       runtime.failedFields.push(`${task.entry.label}：页面未确认写入结果`);
@@ -1410,11 +1580,11 @@ async function uploadStoredAttachments(attachments) {
       resumeUploaded = true;
       runtime.currentLabel = "等待网页完成简历识别…";
       updateOverlay();
-      const mutated = await waitForPageToSettle();
+      await waitForPageToSettle();
       const afterUpload = captureTargetSnapshot();
       runtime.uploadBaseline = beforeUpload;
-      runtime.resumeUploadChanged = pageTargetsChanged(beforeUpload, afterUpload, mutated);
-      runtime.reviewPending = runtime.resumeUploadChanged;
+      runtime.resumeUploadChanged = pageTargetsChanged(beforeUpload, afterUpload);
+      runtime.reviewPending = true;
     }
   }
   return { resumeUploaded };
@@ -1451,13 +1621,19 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
     }
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     timeoutTimer = window.setTimeout(finish, timeout);
-    quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
   });
 }
 
 async function beginSequentialRun(profile, effectiveOptions) {
-  await prepare(profile, effectiveOptions);
-  const analysis = analyze(profile, effectiveOptions);
+  let analysis;
+  if (effectiveOptions.rescanAfterReview) {
+    runtime.currentLabel = "检查完成，正在重新扫描整个页面…";
+    updateOverlay();
+    analysis = await ensureRepeatableTargets(profile, effectiveOptions);
+  } else {
+    await prepare(profile, effectiveOptions);
+    analysis = analyze(profile, effectiveOptions);
+  }
   runtime.detected = analysis.targets.length;
   runtime.profileEntries = analysis.entries.length;
   runtime.matched = analysis.matches.length;
@@ -1484,6 +1660,7 @@ async function beginSequentialRun(profile, effectiveOptions) {
 async function start(profile, options = {}) {
   if (["running", "paused", "reviewing", "preparing"].includes(runtime.status)) return publicStatus();
   runtime.failedFields = [];
+  runtime.usedEntryKeys = new Set();
   runtime.profile = profile;
   const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
   runtime.attachments = Object.fromEntries(Object.keys(attachments).map((kind) => [kind, runtime.attachments[kind]]));
@@ -1494,6 +1671,8 @@ async function start(profile, options = {}) {
   };
   runtime.options = {
     aiMappings: effectiveOptions.aiMappings,
+    aiSectionMappings: effectiveOptions.aiSectionMappings,
+    useAiSemantics: Boolean(effectiveOptions.useAiSemantics),
     overwrite: effectiveOptions.overwrite,
     delay: effectiveOptions.delay,
     autoUpload: false
@@ -1507,15 +1686,23 @@ async function start(profile, options = {}) {
   return beginSequentialRun(profile, effectiveOptions);
 }
 
-async function continueReview() {
+async function continueReview(semanticOptions = {}) {
   if (runtime.status !== "reviewing" || !runtime.profile) return publicStatus();
   clearReviewHighlight();
   runtime.review = null;
   runtime.reviewPending = false;
   runtime.resumeUploadChanged = false;
   runtime.status = "preparing";
-  runtime.currentLabel = "检查完成，正在准备继续填写…";
+  runtime.currentLabel = "检查完成，正在重新扫描整个页面…";
   updateOverlay();
+  runtime.options = {
+    ...runtime.options,
+    aiMappings: semanticOptions.aiMappings || [],
+    aiSectionMappings: semanticOptions.aiSectionMappings || [],
+    useAiSemantics: Boolean(semanticOptions.useAiSemantics),
+    overwrite: true,
+    rescanAfterReview: true
+  };
   return beginSequentialRun(runtime.profile, runtime.options);
 }
 
@@ -1604,6 +1791,12 @@ globalThis.OfferAutofillRuntime = Object.freeze({
   reviewPrevious,
   reviewNext,
   continueReview,
+  captureTargetSnapshot,
+  changedTargetSnapshots,
+  findUnusedProfileEntries,
+  addControlTextMatchesSection,
+  applyAiSectionMappings,
+  pendingRepeatableEntries,
   targetFromElement,
   uploadAttachment
 });
@@ -1628,7 +1821,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === "OFFER_AUTOFILL_REVIEW_PREVIOUS") sendResponse(reviewPrevious());
   if (message.type === "OFFER_AUTOFILL_REVIEW_NEXT") sendResponse(reviewNext());
-  if (message.type === "OFFER_AUTOFILL_REVIEW_CONTINUE") void continueReview().then(sendResponse);
+  if (message.type === "OFFER_AUTOFILL_REVIEW_CONTINUE") void continueReview(message.options).then(sendResponse);
   if (message.type === "OFFER_AUTOFILL_STATUS") sendResponse(publicStatus());
   return true;
 });

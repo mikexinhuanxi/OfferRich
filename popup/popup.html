@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Offer 顺序填写</title>
+    <title>OfferMate</title>
     <link rel="stylesheet" href="./popup.css" />
   </head>
   <body>
     <main class="popup">
       <header>
         <div>
-          <p class="eyebrow">OFFER AUTOFILL</p>
+          <p class="eyebrow">OFFERMATE</p>
           <h1>顺序填写简历</h1>
         </div>
         <button id="open-options" class="icon-button" type="button" title="编辑简历资料">资料</button>
@@ -29,7 +29,7 @@
 
       <section id="review-card" class="review-card" hidden>
         <div class="review-heading"><strong>请先检查招聘网站的识别结果</strong><span id="review-progress">0 / 0</span></div>
-        <div class="review-warning"><strong>简历识别已更新页面</strong><span>简历上传后，招聘网站已识别并更新了部分信息。请检查页面更新内容是否正确，否则可能影响后续自动填写质量。若发现错误，请先在招聘网站自行修改或删除；即使暂未处理，继续填写时也会将本地简历与当前页面内容重新匹配，尽量补全正确字段。</span></div>
+        <div class="review-warning"><strong>简历上传后暂不自动填写</strong><span>请先检查招聘网站当前识别结果。确认后会重新扫描整个页面，按本地资料覆盖填写；本地没有对应记录的自动打开经历会整段跳过。</span></div>
         <h2 id="review-title">当前识别区域</h2>
         <div id="review-fields" class="review-fields"></div>
         <div class="review-nav"><button id="review-prev" type="button">上一处</button><button id="review-next" type="button">下一处</button></div>

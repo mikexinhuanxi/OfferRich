@@ -3,6 +3,7 @@ const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } 
 const { endpointToPermissionPattern, isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
 const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
+  PHASE_OPTIONS: BOOKMARK_PHASE_OPTIONS,
   STORAGE_KEY: BOOKMARKS_STORAGE_KEY,
   computeInsights,
   daysSince,
@@ -55,10 +56,27 @@ const bookmarkMessage = document.querySelector("#bookmark-message");
 const bookmarkSearch = document.querySelector("#bookmark-search");
 const bookmarkFrom = document.querySelector("#bookmark-from");
 const bookmarkTo = document.querySelector("#bookmark-to");
+const bookmarkDateRangePicker = document.querySelector("#bookmark-date-range");
+const bookmarkFromDisplay = document.querySelector("#bookmark-from-display");
+const bookmarkToDisplay = document.querySelector("#bookmark-to-display");
+const bookmarkDatePicker = document.querySelector("#bookmark-date-picker");
+const bookmarkDatePickerHint = document.querySelector("#bookmark-date-picker-hint");
+const bookmarkCalendarGrids = {
+  start: document.querySelector("#bookmark-calendar-start"),
+  end: document.querySelector("#bookmark-calendar-end")
+};
+const bookmarkCalendarTitles = {
+  start: document.querySelector('[data-calendar-title="start"]'),
+  end: document.querySelector('[data-calendar-title="end"]')
+};
 const bookmarkFilter = document.querySelector("#bookmark-filter");
 const bookmarkModal = document.querySelector("#bookmark-modal");
 const bookmarkModalTitle = document.querySelector("#bookmark-modal-title");
 const bookmarkForm = document.querySelector("#bookmark-form");
+const bookmarkEditDrawer = document.querySelector("#bookmark-edit-drawer");
+const bookmarkEditDrawerTitle = document.querySelector("#bookmark-edit-drawer-title");
+const bookmarkEditDrawerSubtitle = document.querySelector("#bookmark-edit-drawer-subtitle");
+const bookmarkEditDrawerContent = document.querySelector("#bookmark-edit-drawer-content");
 const bookmarkCompany = document.querySelector("#bookmark-company");
 const bookmarkPosition = document.querySelector("#bookmark-position");
 const bookmarkLocation = document.querySelector("#bookmark-location");
@@ -71,6 +89,8 @@ const bookmarkInsights = document.querySelector("#bookmark-insights");
 const viewTabs = document.querySelectorAll("[data-view-tab]");
 const viewResume = document.querySelector("#view-resume");
 const viewBookmarks = document.querySelector("#view-bookmarks");
+const viewVisualization = document.querySelector("#view-visualization");
+const viewAbout = document.querySelector("#view-about");
 const pageTitle = document.querySelector("#page-title");
 const pageEyebrow = document.querySelector("#page-eyebrow");
 const scopeBadge = document.querySelector(".scope-badge");
@@ -82,7 +102,10 @@ let bookmarkPhase = "active";
 let bookmarkStageFilter = "";
 let bookmarkStageVisibility = null;
 let bookmarkViewMode = "board";
-let trackerTab = "board";
+let bookmarkCalendarMonths = {};
+let draggedBookmarkId = "";
+let dragOverStage = "";
+let suppressCardClick = false;
 
 let state = createInitialState();
 
@@ -219,19 +242,28 @@ function renderNav() {
 }
 
 const VIEW_META = {
-  resume: { title: "编辑简历", eyebrow: "RESUME PROFILE" },
-  bookmarks: { title: "求职工作台", eyebrow: "APPLICATION TRACKER" }
+  resume: { title: "OfferMate", eyebrow: "RESUME PROFILE" },
+  bookmarks: { title: "OfferMate", eyebrow: "APPLICATION TRACKER" },
+  visualization: { title: "offer可视化", eyebrow: "OFFER VISUALIZATION" },
+  about: { title: "OfferMate", eyebrow: "ABOUT OFFERMATE" }
 };
 const VIEW_STORAGE_KEY = "offerOptionsView";
 
 function showView(view) {
-  const current = view === "bookmarks" ? "bookmarks" : "resume";
+  const current = ["bookmarks", "visualization", "about"].includes(view) ? view : "resume";
   const meta = VIEW_META[current];
+  document.body.classList.toggle("about-view-active", current === "about");
   viewTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.viewTab === current));
   viewResume.hidden = current !== "resume";
   viewBookmarks.hidden = current !== "bookmarks";
+  viewVisualization.hidden = current !== "visualization";
+  viewAbout.hidden = current !== "about";
   pageTitle.textContent = meta.title;
   pageEyebrow.textContent = meta.eyebrow;
+  if (current !== "bookmarks") {
+    closeBookmarkDatePicker();
+    closeBookmarkEditor();
+  }
   saveStatus.hidden = current !== "resume";
   saveButton.hidden = current !== "resume";
   scopeBadge.hidden = current !== "resume";
@@ -239,6 +271,7 @@ function showView(view) {
     localStorage.setItem(VIEW_STORAGE_KEY, current);
   } catch {}
   if (current === "bookmarks") renderBookmarks();
+  if (current === "visualization") renderInsights(bookmarks);
 }
 
 viewTabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.viewTab)));
@@ -247,6 +280,7 @@ async function refreshStoredBookmarks() {
   if (editingBookmarkId) return;
   bookmarks = await loadBookmarks();
   renderBookmarks();
+  if (!viewVisualization.hidden) renderInsights(bookmarks);
 }
 
 if (globalThis.chrome?.storage?.onChanged) {
@@ -589,6 +623,12 @@ function stageSelectMarkup(current) {
     .join("");
 }
 
+function phaseSelectMarkup(current) {
+  return BOOKMARK_PHASE_OPTIONS
+    .map((option) => `<option value="${option.value}" ${option.value === current ? "selected" : ""}>${escapeHtml(option.label)}</option>`)
+    .join("");
+}
+
 function cardMenuMarkup(bookmark) {
   const items = [];
   if (bookmark.url) items.push('<button type="button" data-card-action="open">打开页面</button>');
@@ -609,15 +649,29 @@ function cardMenuMarkup(bookmark) {
 function editorFormMarkup(bookmark) {
   return `
     <form class="bookmark-edit-form" data-edit-form="${escapeHtml(bookmark.id)}" novalidate>
-      <label><span>公司名称 *</span><input name="company" type="text" value="${escapeHtml(bookmark.company)}" autocomplete="off" /></label>
-      <label><span>投递岗位</span><input name="position" type="text" value="${escapeHtml(bookmark.position)}" autocomplete="off" /></label>
-      <label><span>地点</span><input name="location" type="text" value="${escapeHtml(bookmark.location)}" autocomplete="off" /></label>
-      <label><span>阶段</span><select name="stage">${stageSelectMarkup(bookmark.stage)}</select></label>
-      <label><span>投递链接</span><input name="url" type="url" value="${escapeHtml(bookmark.url)}" autocomplete="off" /></label>
-      <label><span>备注</span><input name="note" type="text" value="${escapeHtml(bookmark.note)}" autocomplete="off" /></label>
+      <section class="bookmark-edit-section">
+        <h4>基本信息</h4>
+        <div class="bookmark-edit-grid">
+          <label class="edit-field-full"><span>公司名称 *</span><input name="company" type="text" value="${escapeHtml(bookmark.company)}" autocomplete="off" /></label>
+          <label><span>投递岗位</span><input name="position" type="text" value="${escapeHtml(bookmark.position)}" autocomplete="off" /></label>
+          <label><span>地点</span><input name="location" type="text" value="${escapeHtml(bookmark.location)}" autocomplete="off" /></label>
+          <label class="edit-field-full"><span>投递链接</span><input name="url" type="url" value="${escapeHtml(bookmark.url)}" autocomplete="off" /></label>
+        </div>
+      </section>
+      <section class="bookmark-edit-section">
+        <h4>状态</h4>
+        <div class="bookmark-edit-grid">
+          <label><span>当前阶段</span><select name="stage">${stageSelectMarkup(bookmark.stage)}</select></label>
+          <label><span>记录状态</span><select name="phase">${phaseSelectMarkup(bookmark.phase)}</select></label>
+        </div>
+      </section>
+      <section class="bookmark-edit-section">
+        <h4>备注</h4>
+        <label><span>补充信息</span><textarea name="note" rows="5" placeholder="记录内推人、HR 联系方式、面试安排等">${escapeHtml(bookmark.note)}</textarea></label>
+      </section>
       <div class="bookmark-edit-actions">
         <button class="save-button" type="submit">保存修改</button>
-        <button class="ghost-button" type="button" data-edit-cancel>取消</button>
+        <button class="ghost-button" type="button" data-edit-drawer-close>取消</button>
         <span class="bookmarks-message" data-edit-message></span>
       </div>
     </form>`;
@@ -628,7 +682,7 @@ function renderCard(bookmark) {
   const title = bookmark.position || company;
   const date = new Date(bookmark.createdAt).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
   return `
-    <article class="stage-card" data-id="${escapeHtml(bookmark.id)}">
+    <article class="stage-card" draggable="true" data-drag-card data-id="${escapeHtml(bookmark.id)}">
       <div class="stage-card-head">
         <span class="stage-avatar">${escapeHtml(company.charAt(0))}</span>
         <div class="stage-card-titles">
@@ -650,21 +704,14 @@ function renderCard(bookmark) {
 
 function renderBoardColumn(option, cards) {
   return `
-    <section class="board-col">
+    <section class="board-col" data-drop-stage="${escapeHtml(option.value)}" aria-label="${escapeHtml(option.label)}阶段">
       <header class="board-col-head">${escapeHtml(option.label)}<b>${cards.length}</b></header>
-      <div class="board-col-body">${cards.map((bookmark) => (
-        bookmark.id === editingBookmarkId
-          ? `<article class="stage-card stage-card-editing">${editorFormMarkup(bookmark)}</article>`
-          : renderCard(bookmark)
-      )).join("")}</div>
+      <div class="board-col-body">${cards.map(renderCard).join("")}</div>
     </section>`;
 }
 
 function renderListTable(cards) {
   const rows = cards.map((bookmark) => {
-    if (bookmark.id === editingBookmarkId) {
-      return `<tr class="tracker-edit-row"><td colspan="6">${editorFormMarkup(bookmark)}</td></tr>`;
-    }
     const company = bookmark.company || "未命名公司";
     const title = bookmark.position || company;
     const date = new Date(bookmark.createdAt).toLocaleDateString("zh-CN");
@@ -702,25 +749,137 @@ function bookmarkDateRange() {
   return { from: parse(bookmarkFrom.value, false), to: parse(bookmarkTo.value, true) };
 }
 
+function dateInputValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateInputValue(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+}
+
+function startOfMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function addCalendarMonths(date, amount) {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
+}
+
+function formatCalendarMonth(date) {
+  return `${date.getFullYear()}年${date.getMonth() + 1}月`;
+}
+
+function resetBookmarkCalendarMonths() {
+  const selectedStart = parseDateInputValue(bookmarkFrom.value);
+  const selectedEnd = parseDateInputValue(bookmarkTo.value);
+  const current = startOfMonth(selectedStart || selectedEnd || new Date());
+  bookmarkCalendarMonths = {
+    start: selectedStart ? startOfMonth(selectedStart) : selectedEnd ? addCalendarMonths(startOfMonth(selectedEnd), -1) : current,
+    end: selectedEnd ? startOfMonth(selectedEnd) : addCalendarMonths(current, 1)
+  };
+}
+
+function datePickerCellMarkup(side, date) {
+  const value = dateInputValue(date);
+  const selectedValue = side === "start" ? bookmarkFrom.value : bookmarkTo.value;
+  const hasRange = bookmarkFrom.value && bookmarkTo.value;
+  const inRange = hasRange && value > bookmarkFrom.value && value < bookmarkTo.value;
+  const beforeStart = side === "end" && bookmarkFrom.value && value < bookmarkFrom.value;
+  const classes = ["calendar-day"];
+  if (value === selectedValue) classes.push("is-selected");
+  if (inRange) classes.push("is-in-range");
+  return `<button class="${classes.join(" ")}" type="button" role="gridcell" data-calendar-date="${value}" data-calendar-side="${side}"${beforeStart ? " disabled aria-disabled=\"true\"" : ""} aria-label="${side === "start" ? "开始日期" : "结束日期"} ${value}"${value === selectedValue ? " aria-pressed=\"true\"" : ""}>${date.getDate()}</button>`;
+}
+
+function calendarMarkup(side) {
+  const month = bookmarkCalendarMonths[side];
+  const firstDayOffset = (month.getDay() + 6) % 7;
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const cells = [];
+  for (let index = 0; index < 42; index += 1) {
+    const dayNumber = index - firstDayOffset + 1;
+    if (dayNumber < 1 || dayNumber > daysInMonth) {
+      cells.push('<span class="calendar-empty" aria-hidden="true"></span>');
+      continue;
+    }
+    cells.push(datePickerCellMarkup(side, new Date(month.getFullYear(), month.getMonth(), dayNumber)));
+  }
+  return cells.join("");
+}
+
+function syncDateRangeDisplay() {
+  bookmarkFromDisplay.textContent = bookmarkFrom.value || "开始日期";
+  bookmarkToDisplay.textContent = bookmarkTo.value || "结束日期";
+  bookmarkFromDisplay.classList.toggle("has-value", Boolean(bookmarkFrom.value));
+  bookmarkToDisplay.classList.toggle("has-value", Boolean(bookmarkTo.value));
+  bookmarkFromDisplay.setAttribute("aria-label", bookmarkFrom.value ? `开始日期 ${bookmarkFrom.value}` : "选择开始日期");
+  bookmarkToDisplay.setAttribute("aria-label", bookmarkTo.value ? `结束日期 ${bookmarkTo.value}` : "选择结束日期");
+}
+
+function syncDatePickerHint() {
+  bookmarkDatePickerHint.textContent = bookmarkFrom.value && bookmarkTo.value
+    ? `${bookmarkFrom.value} 至 ${bookmarkTo.value}`
+    : bookmarkFrom.value
+      ? "请选择结束时间"
+      : "先选开始时间，再选结束时间";
+}
+
+function renderDatePicker() {
+  if (!bookmarkCalendarMonths.start || !bookmarkCalendarMonths.end) resetBookmarkCalendarMonths();
+  Object.entries(bookmarkCalendarTitles).forEach(([side, title]) => {
+    title.textContent = formatCalendarMonth(bookmarkCalendarMonths[side]);
+  });
+  Object.entries(bookmarkCalendarGrids).forEach(([side, grid]) => {
+    grid.innerHTML = calendarMarkup(side);
+  });
+  syncDatePickerHint();
+}
+
+function openBookmarkDatePicker() {
+  resetBookmarkCalendarMonths();
+  renderDatePicker();
+  bookmarkDatePicker.hidden = false;
+  bookmarkDateRangePicker.classList.add("is-open");
+}
+
+function closeBookmarkDatePicker() {
+  bookmarkDatePicker.hidden = true;
+  bookmarkDateRangePicker.classList.remove("is-open");
+}
+
+function clearBookmarkDateRange() {
+  bookmarkFrom.value = "";
+  bookmarkTo.value = "";
+  resetBookmarkCalendarMonths();
+  syncDateRangeDisplay();
+  renderDatePicker();
+  renderBookmarks();
+}
+
+function selectBookmarkDate(side, value) {
+  if (side === "start") {
+    bookmarkFrom.value = value;
+    if (bookmarkTo.value && bookmarkTo.value < value) bookmarkTo.value = "";
+  } else {
+    if (bookmarkFrom.value && value < bookmarkFrom.value) return;
+    bookmarkTo.value = value;
+  }
+  syncDateRangeDisplay();
+  renderDatePicker();
+  renderBookmarks();
+  if (side === "end" && bookmarkFrom.value && bookmarkTo.value) closeBookmarkDatePicker();
+}
+
 function renderBookmarks() {
-  const insightsMode = trackerTab === "insights";
-  bookmarkInsights.hidden = !insightsMode;
   const phaseCount = bookmarks.filter((bookmark) => bookmark.phase === bookmarkPhase).length;
   bookmarkCount.textContent = String(phaseCount);
   const { from, to } = bookmarkDateRange();
-  if (insightsMode) {
-    const filtered = filterBookmarks(bookmarks, {
-      query: bookmarkSearch.value,
-      stage: bookmarkFilter.value,
-      from,
-      to
-    });
-    bookmarkResult.textContent = `${filtered.length} 个结果`;
-    bookmarkBoard.hidden = true;
-    bookmarkList.hidden = true;
-    renderInsights(filtered);
-    return;
-  }
   const visible = filterBookmarks(bookmarks, {
     query: bookmarkSearch.value,
     stage: bookmarkFilter.value,
@@ -757,17 +916,34 @@ function funnelMarkup(data) {
   if (!data.flowStages[0].count) {
     return '<p class="insights-empty">还没有足够的申请数据，完成投递后会自动生成流向。</p>';
   }
-  const rows = [
-    { label: "投递 → 筛选沟通", value: data.conversions.appliedToScreening },
-    { label: "筛选沟通 → 面试", value: data.conversions.screeningToInterview },
-    { label: "面试 → Offer", value: data.conversions.interviewToOffer }
-  ];
-  return `<div class="conversion-track">${rows.map((row) => `
-    <div class="conversion-row">
-      <span>${escapeHtml(row.label)}</span>
-      <div class="conversion-bar"><i style="width:${row.value}%"></i></div>
-      <b>${row.value}%</b>
-    </div>`).join("")}</div>`;
+  const stages = data.flowStages;
+  const firstCount = stages[0].count;
+  const center = 430;
+  const top = 18;
+  const sliceHeight = 48;
+  const rowGap = 25;
+  const widths = stages.map((stage) => 230 + Math.round((stage.count / firstCount) * 340));
+  const colors = ["#ff855c", "#b9d866", "#ffd84f", "#ffa72d", "#55a692"];
+  const slices = stages.map((stage, index) => {
+    const y = top + index * (sliceHeight + rowGap);
+    const nextWidth = index < stages.length - 1 ? widths[index + 1] : Math.max(190, Math.round(widths[index] * 0.78));
+    const topWidth = widths[index];
+    const bottom = y + sliceHeight;
+    const labelY = y + 29;
+    const next = stages[index + 1];
+    const conversion = next && stage.count > 0 ? Math.round((next.count / stage.count) * 100) : 0;
+    return `
+      <polygon class="funnel-slice" points="${center - topWidth / 2},${y} ${center + topWidth / 2},${y} ${center + nextWidth / 2},${bottom} ${center - nextWidth / 2},${bottom}" fill="${colors[index]}" />
+      <line class="funnel-guide" x1="118" x2="${center - topWidth / 2 - 10}" y1="${labelY - 4}" y2="${labelY - 4}" />
+      <text class="funnel-label" x="28" y="${labelY}">${escapeHtml(stage.label)}</text>
+      <text class="funnel-count" x="${center}" y="${labelY + 1}">${stage.count}</text>
+      ${next ? `<text class="funnel-conversion" x="${center}" y="${bottom + 18}">${conversion}% 进入下一阶段</text>` : `<text class="funnel-conversion" x="${center}" y="${bottom + 18}">总转化率 ${Math.round((stage.count / firstCount) * 100)}%</text>`}`;
+  }).join("");
+  return `
+    <svg class="funnel-chart" viewBox="0 0 760 405" role="img" aria-label="求职漏斗图">
+      <text class="funnel-summary" x="730" y="12" text-anchor="end">Offer 转化率 ${Math.round((stages[stages.length - 1].count / firstCount) * 100)}%</text>
+      ${slices}
+    </svg>`;
 }
 
 function trendChartMarkup(trend) {
@@ -814,37 +990,70 @@ function distributionMarkup(rows) {
     </div>`).join("");
 }
 
-function flowMarkup(stages) {
+function sankeyMarkup(stages) {
   if (!stages.length || !stages[0].count) {
     return '<p class="insights-empty">还没有足够的申请数据，完成投递后会自动生成流向。</p>';
   }
-  const colors = ["#2f80ed", "#37a2e5", "#58b7d8", "#76c59c"];
-  const positions = [88, 294, 500, 706, 912];
-  const maxCount = Math.max(1, stages[0].count);
-  const ribbons = [];
-  for (let index = 0; index < stages.length - 1; index += 1) {
-    const height = Math.max(8, (Math.min(stages[index].count, stages[index + 1].count) / maxCount) * 72);
-    const x1 = positions[index] + 28;
-    const x2 = positions[index + 1] - 28;
-    const mid = (x1 + x2) / 2;
-    const top = 95 - height / 2;
-    const bottom = 95 + height / 2;
-    ribbons.push(`<path d="M ${x1} ${top} C ${mid} ${top}, ${mid} ${top}, ${x2} ${top} L ${x2} ${bottom} C ${mid} ${bottom}, ${mid} ${bottom}, ${x1} ${bottom} Z" fill="${colors[index]}" fill-opacity="${(0.23 + 0.05 * index).toFixed(2)}" />`);
-  }
-  const nodes = stages.map((stage, index) => `
-    <div class="flow-node" style="left:${positions[index]}px">
-      <b>${stage.count}</b>
-      <span>${escapeHtml(stage.label)}</span>
-      ${index < stages.length - 1 ? `<small>未进入下一阶段 ${Math.max(0, stages[index].count - stages[index + 1].count)}</small>` : ""}
-    </div>`).join("");
+  const stageColors = ["#3056d3", "#3187d8", "#3ca8c4", "#55a692", "#c58b56"];
+  const positions = [28, 228, 428, 628, 828];
+  const nodeWidth = 18;
+  const nodeGap = 44;
+  const centerY = 175;
+  const scale = Math.min(18, 138 / Math.max(1, stages[0].count));
+  const nodeHeight = (count) => count > 0 ? count * scale : 0;
+  const nodes = [];
+  const stageNodes = stages.map((stage, index) => {
+    const height = nodeHeight(stage.count);
+    const node = { key: stage.key, label: stage.label, count: stage.count, x: positions[index], y: centerY - height / 2, height, color: stageColors[index] };
+    nodes.push(node);
+    return node;
+  });
+  const lossNodes = stages.slice(1).map((stage, index) => {
+    const previous = stages[index].count;
+    const count = Math.max(0, previous - stage.count);
+    const stageNode = stageNodes[index + 1];
+    const node = { key: `loss-${stage.key}`, label: `未进入${stage.label}`, count, x: positions[index + 1], y: stageNode.y + stageNode.height + nodeGap, height: nodeHeight(count), color: "#cbd5e1", isLoss: true };
+    nodes.push(node);
+    return node;
+  });
+  const links = [];
+  const addLink = (source, target, count, color) => {
+    if (!count) return;
+    const height = count * scale;
+    const sourceOffset = source.outOffset || 0;
+    const targetOffset = target.inOffset || 0;
+    source.outOffset = sourceOffset + height;
+    target.inOffset = targetOffset + height;
+    const x1 = source.x + nodeWidth;
+    const x2 = target.x;
+    const y1 = source.y + sourceOffset;
+    const y2 = target.y + targetOffset;
+    const curve = x1 + (x2 - x1) * 0.5;
+    links.push({
+      count,
+      color,
+      path: `M ${x1} ${y1} C ${curve} ${y1}, ${curve} ${y2}, ${x2} ${y2} L ${x2} ${y2 + height} C ${curve} ${y2 + height}, ${curve} ${y1 + height}, ${x1} ${y1 + height} Z`
+    });
+  };
+  stages.slice(0, -1).forEach((stage, index) => {
+    const next = stages[index + 1];
+    addLink(stageNodes[index], stageNodes[index + 1], next.count, stageColors[index]);
+    addLink(stageNodes[index], lossNodes[index], Math.max(0, stage.count - next.count), "#cbd5e1");
+  });
+  const linkMarkup = links.map((link) => `<path class="sankey-link" d="${link.path}" fill="${link.color}" />`).join("");
+  const nodeMarkup = nodes.filter((node) => !node.isLoss || node.count > 0).map((node) => `
+    <g class="sankey-node-group">
+      <rect class="sankey-node" x="${node.x}" y="${node.y}" width="${nodeWidth}" height="${node.height}" rx="4" fill="${node.color}" />
+      <text class="sankey-node-label" x="${node.x + nodeWidth + 8}" y="${node.y - 7}">${escapeHtml(node.label)}</text>
+      <text class="sankey-node-count" x="${node.x + nodeWidth + 8}" y="${node.y + 8}">${node.count}</text>
+    </g>`).join("");
   return `
-    <div class="flow-scroll">
-      <div class="flow-canvas">
-        <svg class="flow-ribbons" viewBox="0 0 1000 190" preserveAspectRatio="none" aria-hidden="true">
-          ${ribbons.join("")}
-          <line class="flow-baseline" x1="88" x2="912" y1="95" y2="95" />
+    <div class="sankey-scroll">
+      <div class="sankey-canvas">
+        <svg class="sankey-chart" viewBox="0 0 960 360" role="img" aria-label="求职申请桑基图">
+          ${linkMarkup}
+          ${nodeMarkup}
         </svg>
-        ${nodes}
       </div>
     </div>`;
 }
@@ -856,6 +1065,7 @@ function renderInsights(list) {
       <div>
         <span class="section-kicker">申请数据</span>
         <h2 class="insights-title">${data.total} 个职位的进展概览</h2>
+        <p class="insights-subtitle">已归档记录不计入转化统计，数据只来自本地投递记录。</p>
       </div>
     </header>
     <div class="insights-columns">
@@ -908,8 +1118,8 @@ function renderInsights(list) {
           </div>
         </div>
       </article>
-      <article class="insights-card">
-        <h4>转化漏斗</h4>
+      <article class="insights-card funnel-card">
+        <h4>求职漏斗</h4>
         ${funnelMarkup(data)}
       </article>
     </div>
@@ -930,10 +1140,10 @@ function renderInsights(list) {
     </div>
     <section class="analysis-card flow-section">
       <div class="analysis-head">
-        <div><h3>申请流向</h3><p>查看申请从投递到 Offer 的推进与流失。</p></div>
-        <div class="flow-legend">${data.flowOutcomes.map((outcome) => `<span>${escapeHtml(outcome.label)} ${outcome.count}</span>`).join("")}</div>
+        <div><h3>求职流向 · 桑基图</h3><p>按当前阶段累计数量展示推进与未进入下一阶段的申请。</p></div>
+        <div class="flow-legend"><span><i class="legend-progress"></i>进入下一阶段</span><span><i class="legend-loss"></i>未进入下一阶段</span></div>
       </div>
-      ${flowMarkup(data.flowStages)}
+      ${sankeyMarkup(data.flowStages)}
     </section>`;
 }
 
@@ -941,7 +1151,7 @@ async function saveBookmarkEdit(form) {
   const id = form.dataset.editForm;
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) {
-    editingBookmarkId = "";
+    closeBookmarkEditor();
     renderBookmarks();
     return;
   }
@@ -963,11 +1173,12 @@ async function saveBookmarkEdit(form) {
     position: fields.position.value,
     location: fields.location.value,
     stage: fields.stage.value,
+    phase: fields.phase.value,
     url: fields.url.value,
     note: fields.note.value
   });
   await saveBookmarks(bookmarks);
-  editingBookmarkId = "";
+  closeBookmarkEditor();
   renderBookmarks();
   setBookmarkMessage(`已更新“${company}”的投递记录`);
 }
@@ -983,7 +1194,7 @@ async function handleCardAction(action, id) {
     if (!window.confirm(`确定删除“${bookmark.company || "未命名公司"}”的投递记录吗？`)) return;
     bookmarks = removeStoredBookmark(bookmarks, id);
     await saveBookmarks(bookmarks);
-    if (editingBookmarkId === id) editingBookmarkId = "";
+    if (editingBookmarkId === id) closeBookmarkEditor();
     renderBookmarks();
     setBookmarkMessage(`已删除“${bookmark.company || "未命名公司"}”`);
     return;
@@ -995,6 +1206,49 @@ async function handleCardAction(action, id) {
   renderBookmarks();
   const notices = { end: `已结束“${bookmark.company}”的投递`, archive: `已归档“${bookmark.company}”`, reactivate: `“${bookmark.company}”已恢复为进行中` };
   setBookmarkMessage(notices[action] || "");
+}
+
+function openBookmarkEditor(id) {
+  const bookmark = bookmarks.find((item) => item.id === id);
+  if (!bookmark) return;
+  editingBookmarkId = id;
+  closeAllCardMenus();
+  bookmarkEditDrawerTitle.textContent = "编辑投递记录";
+  bookmarkEditDrawerSubtitle.textContent = bookmark.company || "未命名公司";
+  bookmarkEditDrawerContent.innerHTML = editorFormMarkup(bookmark);
+  bookmarkEditDrawer.hidden = false;
+  document.body.classList.add("drawer-open");
+  bookmarkEditDrawerContent.querySelector('input[name="company"]')?.focus();
+}
+
+function closeBookmarkEditor({ render = false } = {}) {
+  if (!bookmarkEditDrawer || bookmarkEditDrawer.hidden) {
+    editingBookmarkId = "";
+    document.body.classList.remove("drawer-open");
+    return;
+  }
+  editingBookmarkId = "";
+  bookmarkEditDrawer.hidden = true;
+  bookmarkEditDrawerContent.replaceChildren();
+  document.body.classList.remove("drawer-open");
+  if (render) renderBookmarks();
+}
+
+function clearDragState() {
+  draggedBookmarkId = "";
+  dragOverStage = "";
+  bookmarkView.querySelectorAll("[data-drag-card].is-dragging").forEach((card) => card.classList.remove("is-dragging"));
+  bookmarkView.querySelectorAll("[data-drop-stage].is-drag-over").forEach((column) => column.classList.remove("is-drag-over"));
+}
+
+async function moveBookmarkToStage(id, stage) {
+  const bookmark = bookmarks.find((item) => item.id === id);
+  const option = BOOKMARK_STAGE_OPTIONS.find((item) => item.value === stage);
+  if (!bookmark || !option || bookmark.stage === stage) return;
+  bookmarks = upsertBookmark(bookmarks, { ...bookmark, stage });
+  await saveBookmarks(bookmarks);
+  renderBookmarks();
+  setBookmarkMessage(`已将“${bookmark.company || "未命名公司"}”移到“${option.label}”`);
 }
 
 async function saveBookmarkFromForm() {
@@ -1083,29 +1337,25 @@ bookmarkView.addEventListener("click", (event) => {
     closeBookmarkModal();
     return;
   }
+  if (event.target.closest("[data-edit-drawer-close]")) {
+    closeBookmarkEditor();
+    return;
+  }
   if (event.target.closest("#bookmark-add")) {
     openBookmarkModal();
     return;
   }
   if (event.target.closest("#filter-clear")) {
     bookmarkSearch.value = "";
-    bookmarkFrom.value = "";
-    bookmarkTo.value = "";
     bookmarkFilter.value = "";
-    renderBookmarks();
+    clearBookmarkDateRange();
+    closeBookmarkDatePicker();
     return;
   }
   const phaseTab = event.target.closest("[data-phase-tab]");
   if (phaseTab) {
     bookmarkPhase = phaseTab.dataset.phaseTab;
     bookmarkView.querySelectorAll("[data-phase-tab]").forEach((tab) => tab.classList.toggle("active", tab === phaseTab));
-    renderBookmarks();
-    return;
-  }
-  const trackerTabButton = event.target.closest("[data-tracker-tab]");
-  if (trackerTabButton) {
-    trackerTab = trackerTabButton.dataset.trackerTab;
-    bookmarkView.querySelectorAll("[data-tracker-tab]").forEach((button) => button.classList.toggle("active", button === trackerTabButton));
     renderBookmarks();
     return;
   }
@@ -1116,31 +1366,103 @@ bookmarkView.addEventListener("click", (event) => {
     renderBookmarks();
     return;
   }
-  if (event.target.closest("[data-edit-cancel]")) {
-    editingBookmarkId = "";
-    renderBookmarks();
-    return;
-  }
   const editButton = event.target.closest("[data-bookmark-edit]");
   if (editButton) {
-    editingBookmarkId = editButton.dataset.bookmarkEdit;
-    closeAllCardMenus();
-    renderBookmarks();
-    bookmarkView.querySelector('[data-edit-form] input[name="company"]')?.focus();
+    openBookmarkEditor(editButton.dataset.bookmarkEdit);
+    return;
+  }
+  const card = event.target.closest("[data-drag-card]");
+  if (card && !suppressCardClick && !event.target.closest("button, a, input, select, textarea")) {
+    openBookmarkEditor(card.dataset.id);
     return;
   }
   closeAllCardMenus();
 });
 
+bookmarkView.addEventListener("dragstart", (event) => {
+  const card = event.target.closest("[data-drag-card]");
+  if (!card || bookmarkViewMode !== "board" || event.target.closest("button, a, input, select, textarea")) return;
+  const bookmark = bookmarks.find((item) => item.id === card.dataset.id);
+  if (!bookmark) return;
+  suppressCardClick = true;
+  draggedBookmarkId = bookmark.id;
+  card.classList.add("is-dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", bookmark.id);
+});
+
+bookmarkView.addEventListener("dragover", (event) => {
+  const column = event.target.closest("[data-drop-stage]");
+  if (!column || !draggedBookmarkId || bookmarkViewMode !== "board") return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  const stage = column.dataset.dropStage;
+  if (dragOverStage === stage) return;
+  bookmarkView.querySelectorAll("[data-drop-stage].is-drag-over").forEach((item) => item.classList.remove("is-drag-over"));
+  column.classList.add("is-drag-over");
+  dragOverStage = stage;
+});
+
+bookmarkView.addEventListener("dragleave", (event) => {
+  const column = event.target.closest("[data-drop-stage]");
+  if (!column || column.contains(event.relatedTarget)) return;
+  column.classList.remove("is-drag-over");
+  if (dragOverStage === column.dataset.dropStage) dragOverStage = "";
+});
+
+bookmarkView.addEventListener("drop", (event) => {
+  const column = event.target.closest("[data-drop-stage]");
+  if (!column || !draggedBookmarkId || bookmarkViewMode !== "board") return;
+  event.preventDefault();
+  const id = draggedBookmarkId || event.dataTransfer.getData("text/plain");
+  const stage = column.dataset.dropStage;
+  clearDragState();
+  window.setTimeout(() => { suppressCardClick = false; }, 0);
+  void moveBookmarkToStage(id, stage);
+});
+
+bookmarkView.addEventListener("dragend", () => {
+  clearDragState();
+  window.setTimeout(() => { suppressCardClick = false; }, 0);
+});
+
+bookmarkDateRangePicker.addEventListener("click", (event) => {
+  if (!event.target.closest("#bookmark-date-picker")) {
+    openBookmarkDatePicker();
+    return;
+  }
+  const navButton = event.target.closest("[data-calendar-nav]");
+  if (navButton) {
+    const side = navButton.dataset.calendarSide;
+    const amount = navButton.dataset.calendarNav === "prev" ? -1 : 1;
+    bookmarkCalendarMonths[side] = addCalendarMonths(bookmarkCalendarMonths[side], amount);
+    renderDatePicker();
+    return;
+  }
+  const dateButton = event.target.closest("[data-calendar-date]");
+  if (dateButton && !dateButton.disabled) {
+    selectBookmarkDate(dateButton.dataset.calendarSide, dateButton.dataset.calendarDate);
+    return;
+  }
+  if (event.target.closest("#bookmark-date-picker-close") || event.target.closest("#bookmark-date-picker-done")) {
+    closeBookmarkDatePicker();
+    return;
+  }
+  if (event.target.closest("#bookmark-date-picker-clear")) clearBookmarkDateRange();
+});
+
 bookmarkView.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (!bookmarkDatePicker.hidden) {
+    closeBookmarkDatePicker();
+    return;
+  }
   if (!bookmarkModal.hidden) {
     closeBookmarkModal();
     return;
   }
-  if (event.target.closest("[data-edit-form]")) {
-    editingBookmarkId = "";
-    renderBookmarks();
+  if (!bookmarkEditDrawer.hidden) {
+    closeBookmarkEditor();
     return;
   }
   closeAllCardMenus();
@@ -1148,14 +1470,13 @@ bookmarkView.addEventListener("keydown", (event) => {
 
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".card-menu") && !event.target.closest("[data-card-menu]")) closeAllCardMenus();
+  if (!bookmarkDateRangePicker.contains(event.target)) closeBookmarkDatePicker();
   document.querySelectorAll("details.stage-picker[open]").forEach((picker) => {
     if (!picker.contains(event.target)) picker.removeAttribute("open");
   });
 });
 
 bookmarkSearch.addEventListener("input", renderBookmarks);
-bookmarkFrom.addEventListener("change", renderBookmarks);
-bookmarkTo.addEventListener("change", renderBookmarks);
 bookmarkFilter.addEventListener("change", renderBookmarks);
 stagePickerMenu.addEventListener("change", () => {
   const checked = [...stagePickerMenu.querySelectorAll("input:checked")].map((input) => input.value);
@@ -1182,13 +1503,15 @@ async function boot() {
     : "AI 当前未启用";
   renderNav();
   render();
+  syncDateRangeDisplay();
+  renderDatePicker();
   renderBookmarks();
   let savedView = "resume";
   try {
     savedView = localStorage.getItem(VIEW_STORAGE_KEY) || "resume";
   } catch {}
   const hashView = window.location.hash.replace(/^#/, "");
-  showView(hashView === "bookmarks" || hashView === "resume" ? hashView : savedView);
+  showView(["bookmarks", "resume", "visualization", "about"].includes(hashView) ? hashView : savedView);
   saveStatus.textContent = "修改会自动保存";
 }
 

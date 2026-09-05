@@ -231,23 +231,49 @@ function matchEntryForTitle(entries, title, sectionContext = "", minimumScore = 
 }
 
 const REPEATABLE_SECTION_TITLES = Object.freeze({
-  education: ["教育经历"],
-  internship: ["实习/工作经验", "实习经历", "工作经历"],
-  project: ["项目经验", "项目经历"],
-  campusPosition: ["在校职务"],
-  campusActivity: ["学生实践经验", "校园活动"],
-  familyMember: ["家庭成员"],
-  award: ["获奖情况", "获奖经历"],
-  certificate: ["技能证书", "证书信息"],
-  paper: ["学术成果/发表论文", "论文期刊"],
-  patent: ["知识产权", "专利成果"]
+  education: ["教育经历", "教育背景", "教育经验", "学习经历", "求学经历", "学历经历", "受教育经历"],
+  internship: ["实习/工作经验", "实习工作经验", "实习经历", "实习经验", "工作经历", "工作经验", "工作履历", "任职经历", "职业经历"],
+  project: ["项目经验", "项目经历", "项目实践", "项目履历", "参与项目"],
+  campusPosition: ["在校职务", "校园职务", "校内职务", "校内任职", "学生干部经历", "学生干部经验", "社团职务", "社团任职"],
+  campusActivity: ["学生实践经验", "学生实践经历", "校园活动", "校园经历", "校内活动", "校园实践", "社会实践", "实践活动"],
+  familyMember: ["家庭成员", "家庭情况", "家庭信息", "主要家庭成员", "家庭关系"],
+  award: ["获奖情况", "获奖经历", "获奖经验", "获奖信息", "获奖记录", "奖励经历", "奖项经历", "荣誉奖励", "荣誉情况", "荣誉信息", "荣誉经历", "奖惩情况"],
+  certificate: ["技能证书", "证书信息", "证书情况", "资格证书", "专业证书", "职业资格", "技能资质", "资质证书"],
+  paper: ["学术成果/发表论文", "学术成果", "发表论文", "学术论文", "论文期刊", "论文成果", "论文发表"],
+  patent: ["知识产权", "专利成果", "专利信息", "发明专利", "专利经历", "专利情况"]
 });
 
+const REPEATABLE_SECTION_SEMANTICS = Object.freeze({
+  education: [["教育", "学习", "求学", "学历"], ["经历", "经验", "背景", "情况", "履历"]],
+  internship: [["实习", "工作", "任职", "职业"], ["经历", "经验", "履历", "实践"]],
+  project: [["项目"], ["经历", "经验", "实践", "履历"]],
+  campusPosition: [["校园", "校内", "在校", "学生", "社团"], ["职务", "任职", "干部"]],
+  campusActivity: [["校园", "校内", "在校", "学生", "社会"], ["活动", "实践"]],
+  familyMember: [["家庭"], ["成员", "情况", "信息", "关系"]],
+  award: [["获奖", "奖励", "奖项", "荣誉", "奖惩"], ["经历", "经验", "情况", "信息", "记录", "成果", "荣誉"]],
+  certificate: [["证书", "资格", "资质"], ["技能", "专业", "职业", "信息", "情况", "经历", "清单"]],
+  paper: [["论文"], ["学术", "发表", "期刊", "成果", "信息"]],
+  patent: [["专利", "知识产权"], ["成果", "信息", "发明", "情况", "经历", "记录"]]
+});
+
+function semanticSectionTitleMatches(sectionId, context) {
+  const groups = REPEATABLE_SECTION_SEMANTICS[sectionId];
+  return Boolean(groups && groups.every((words) => words.some((word) => context.includes(word))));
+}
+
+function sectionTitleMatches(sectionId, text, fallbackTitles = []) {
+  const context = normalizeText(text);
+  if (!context) return false;
+  const titles = REPEATABLE_SECTION_TITLES[sectionId] ?? fallbackTitles;
+  if (titles.some((title) => context.includes(normalizeText(title)))) return true;
+  return semanticSectionTitleMatches(sectionId, context);
+}
+
 const REPEATABLE_ANCHOR_LABELS = Object.freeze({
-  education: ["学历", "学历层次", "最高学历", "degree"],
-  internship: ["单位名称", "实习单位", "公司", "company"],
-  project: ["项目名称", "项目", "project name"],
-  campusPosition: ["职务名称", "担任职务", "position"],
+  education: ["学历", "学历层次", "最高学历", "学校", "院校名称", "毕业院校", "degree"],
+  internship: ["单位名称", "公司名称", "实习单位", "公司", "company"],
+  project: ["项目名称", "项目", "项目经历", "project name"],
+  campusPosition: ["职务名称", "担任职务", "职位名称", "position"],
   campusActivity: ["活动名称", "实践名称", "项目/活动名称"],
   familyMember: ["姓名", "成员姓名", "name"],
   award: ["奖项类别", "获奖类别", "奖项名称", "获奖名称"],
@@ -256,75 +282,27 @@ const REPEATABLE_ANCHOR_LABELS = Object.freeze({
   patent: ["发表时间", "发表日期", "专利名称"]
 });
 
-const CROSS_SECTION_FIELD_ALIASES = Object.freeze({
-  "campusPosition.activityName": ["活动名称", "实践名称", "项目/活动名称", "项目名称", "学校", "单位名称", "公司名称", "公司", "部门", "所在部门"],
-  "campusPosition.positionName": ["职务名称", "担任职务", "职位名称", "岗位名称", "职位", "岗位"],
-  "campusPosition.level": ["学生干部级别", "干部级别", "职务级别", "级别", "等级"],
-  "campusPosition.description": ["职务描述", "详细内容", "工作内容", "岗位职责", "工作职责", "实习内容", "活动内容", "实践描述"],
-  "internship.companyName": ["活动名称", "实践名称", "项目/活动名称", "所在组织", "学校"],
-  "internship.position": ["职务名称", "担任职务", "学生干部职务"],
-  "internship.details": ["职务描述", "活动内容", "实践描述", "工作内容"],
-  "internship.achievements": ["职务描述", "活动内容", "实践描述", "工作内容"],
-  "project.projectName": ["活动名称", "实践名称", "项目/活动名称", "所在组织"],
-  "project.role": ["职务名称", "担任职务", "职位名称", "职位"],
-  "project.details": ["活动内容", "实践描述", "详细内容", "工作内容"],
-  "project.responsibilities": ["职务描述", "岗位职责", "工作内容", "活动内容"],
-  "project.achievements": ["职务描述", "活动内容", "实践描述", "工作成果"],
-  "campusActivity.activityName": ["单位名称", "公司名称", "实习单位", "所在组织", "学校"],
-  "campusActivity.role": ["职务名称", "担任职务", "职位名称", "职位"],
-  "campusActivity.content": ["职务描述", "详细内容", "工作内容", "岗位职责", "实习内容"],
-  "campusPosition.dateRange": ["任职时间", "工作时间", "活动时间"],
-  "campusActivity.dateRange": ["任职时间", "工作时间", "实习时间"],
-  "award.name": ["项目名称", "活动名称", "实践名称"],
-  "certificate.name": ["证书名称", "证书"],
-  "paper.paperName": ["项目名称", "成果名称", "论文题目"],
-  "patent.patentName": ["项目名称", "成果名称", "专利名称"]
-});
-
 function entryItemIndex(entry) {
   const itemIndex = Number(String(entry?.key || "").split(".")[1]);
   return Number.isInteger(itemIndex) && itemIndex >= 0 ? itemIndex : 0;
 }
 
-function crossSectionScore(entry, metadata) {
-  const aliases = CROSS_SECTION_FIELD_ALIASES[`${entry.sectionId}.${entry.fieldId}`];
-  if (!aliases?.length) return 0;
-  const signals = [
-    [metadata.label, 125, 92],
-    [metadata.visualLabel, 122, 90],
-    [metadata.ariaLabel, 120, 88],
-    [metadata.placeholder, 115, 84],
-    [metadata.name, 78, 62],
-    [metadata.id, 76, 60],
-    [metadata.autocomplete, 95, 68]
-  ];
-  return Math.max(...signals.map(([signal, exactScore, containsScore]) => signalScore(signal, aliases, exactScore, containsScore)), 0);
-}
-
 function scoreEntryForTarget(entry, target) {
-  const normalScore = scoreMatch(entry, target.metadata);
-  if (!target.repeatSectionId || entry.sectionId === target.repeatSectionId) return normalScore;
-  return Math.max(normalScore, crossSectionScore(entry, target.metadata));
+  return scoreMatch(entry, target.metadata);
 }
 
-function sectionTargetMatches(entries, sectionId, target) {
-  const sectionEntries = entries.filter((entry) => entry.sectionId === sectionId);
-  const sectionTitles = REPEATABLE_SECTION_TITLES[sectionId] || (sectionEntries[0]?.sectionTitle ? [sectionEntries[0].sectionTitle] : []);
-  const context = normalizeText([
-    target.metadata?.sectionContext,
-    target.metadata?.nearbyText
-  ].filter(Boolean).join(" "));
-  if (sectionTitles.some((title) => context.includes(normalizeText(title)))) return true;
-  if (!sectionEntries.length) return false;
+function repeatSectionIdForTarget(target) {
+  const matches = Object.entries(REPEATABLE_SECTION_TITLES)
+    .filter(([sectionId, titles]) => sectionTitleMatches(sectionId, target?.metadata?.sectionContext, titles))
+    .map(([sectionId]) => sectionId);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) return "";
+  const aiSectionId = String(target?.aiSectionId || "");
+  return REPEATABLE_SECTION_TITLES[aiSectionId] ? aiSectionId : "";
+}
 
-  const sectionScore = Math.max(...sectionEntries.map((entry) => scoreMatch(entry, target.metadata)));
-  const otherScore = Math.max(
-    0,
-    ...entries
-      .filter((entry) => entry.sectionId !== sectionId)
-      .map((entry) => scoreMatch(entry, target.metadata))
-  );
-  return sectionScore >= 100 && sectionScore > otherScore + 10;
+function sectionTargetMatches(sectionId, target) {
+  return repeatSectionIdForTarget(target) === sectionId;
 }
 
 function targetMatchesAnchorLabel(target, label) {
@@ -336,6 +314,10 @@ function targetMatchesAnchorLabel(target, label) {
   ].filter(Boolean).join(" "));
   const anchor = normalizeText(label);
   return Boolean(meaning && anchor && (meaning === anchor || meaning.includes(anchor) || anchor.includes(meaning)));
+}
+
+function hasRepeatGroupKey(target) {
+  return target?.repeatGroupKey !== undefined && target.repeatGroupKey !== null;
 }
 
 function hasUsefulCurrentValue(value) {
@@ -418,9 +400,30 @@ function repeatTargetGroups(entries, targets) {
 
   for (const [sectionId, anchorLabels] of Object.entries(REPEATABLE_ANCHOR_LABELS)) {
     const sectionTargets = orderedTargets.filter((target) =>
-      !assignedTargets.has(target) && sectionTargetMatches(entries, sectionId, target)
+      !assignedTargets.has(target) && sectionTargetMatches(sectionId, target)
     );
     if (!sectionTargets.length) continue;
+
+    if (sectionTargets.every(hasRepeatGroupKey)) {
+      const physicalGroups = new Map();
+      for (const target of sectionTargets) {
+        const key = target.repeatGroupKey;
+        if (!physicalGroups.has(key)) physicalGroups.set(key, []);
+        physicalGroups.get(key).push(target);
+      }
+      [...physicalGroups.values()]
+        .sort((a, b) => (a[0].top - b[0].top) || (a[0].left - b[0].left))
+        .forEach((groupTargets, repeatGroupIndex) => {
+          groupTargets.forEach((target) => {
+            target.repeatSectionId = sectionId;
+            target.repeatGroupIndex = repeatGroupIndex;
+            assignedTargets.add(target);
+          });
+          groups.push({ sectionId, repeatGroupIndex, targets: groupTargets });
+        });
+      continue;
+    }
+
     const anchorLabel = anchorLabels.find((label) => sectionTargets.some((target) => targetMatchesAnchorLabel(target, label)));
     if (!anchorLabel) continue;
 
@@ -448,6 +451,7 @@ function recordEvidenceScore(groupTargets, record) {
   let score = 0;
   let hits = 0;
   let strongHits = 0;
+  let dateHits = 0;
   for (const target of groupTargets) {
     const currentValue = target.metadata?.currentValue;
     if (!hasUsefulCurrentValue(currentValue)) continue;
@@ -455,29 +459,50 @@ function recordEvidenceScore(groupTargets, record) {
     if (!evidenceScore) continue;
     score += evidenceScore;
     hits += 1;
+    if (record.entries.some((entry) => entry.fieldId === "dateRange"
+      && scoreEntryForTarget(entry, target) >= 70
+      && evidenceValuesMatch(currentValue, entry.value))) dateHits += 1;
     if (isDistinctiveEvidenceValue(currentValue)) strongHits += 1;
   }
-  return { score, hits, strongHits };
+  return { score, hits, strongHits, dateHits };
 }
 
 function setRepeatTargetBinding(group, record) {
   group.targets.forEach((target) => {
+    delete target.repeatSkip;
     target.repeatSourceSectionId = record.sectionId;
     target.repeatItemIndex = record.itemIndex;
   });
 }
 
-function prepareRepeatTargetBindings(entries, targets) {
+function markRepeatTargetSkipped(group) {
+  group.targets.forEach((target) => {
+    delete target.repeatSourceSectionId;
+    delete target.repeatItemIndex;
+    target.repeatSkip = true;
+  });
+}
+
+function repeatGroupHasUsefulValue(group) {
+  return group.targets.some((target) => hasUsefulCurrentValue(target.metadata?.currentValue));
+}
+
+function prepareRepeatTargetBindings(entries, targets, options = {}) {
   for (const target of targets) {
     delete target.repeatSectionId;
     delete target.repeatGroupIndex;
     delete target.repeatSourceSectionId;
     delete target.repeatItemIndex;
+    delete target.repeatSkip;
   }
 
   const groups = repeatTargetGroups(entries, targets);
   const records = repeatableRecords(entries);
-  if (!groups.length || !records.length) return;
+  if (!groups.length) return;
+  if (!records.length) {
+    if (options.strictRepeatBinding) groups.forEach(markRepeatTargetSkipped);
+    return;
+  }
 
   const assignedRecordsByPageSection = new Map();
   const candidates = groups.flatMap((group) => records.map((record) => {
@@ -489,8 +514,9 @@ function prepareRepeatTargetBindings(entries, targets) {
       sameSection: record.sectionId === group.sectionId
     };
   }))
-    .filter((candidate) => candidate.score > 0 && (
-      candidate.sameSection || candidate.strongHits > 0 || candidate.hits >= 2
+    .filter((candidate) => candidate.sameSection && candidate.score > 0 && (options.strictRepeatBinding
+      ? candidate.strongHits > 0 || candidate.dateHits >= 2
+      : true
     ))
     .sort((a, b) => b.score - a.score
       || Number(b.sameSection) - Number(a.sameSection)
@@ -515,7 +541,10 @@ function prepareRepeatTargetBindings(entries, targets) {
     const fallback = records.find((record) =>
       record.sectionId === group.sectionId && !assignedRecords.has(record.key)
     );
-    if (!fallback) continue;
+    if (!fallback || (options.strictRepeatBinding && repeatGroupHasUsefulValue(group))) {
+      if (options.strictRepeatBinding) markRepeatTargetSkipped(group);
+      continue;
+    }
     setRepeatTargetBinding(group, fallback);
     assignedGroups.add(group);
     assignedRecords.add(fallback.key);
@@ -524,12 +553,20 @@ function prepareRepeatTargetBindings(entries, targets) {
 }
 
 function sourceEntryMatchesTargetBinding(sourceEntry, target) {
+  if (target?.repeatSkip) return false;
   if (target?.repeatSourceSectionId) {
     return sourceEntry.sectionId === target.repeatSourceSectionId
       && (target.repeatItemIndex === undefined || entryItemIndex(sourceEntry) === target.repeatItemIndex);
   }
-  if (!target?.repeatSectionId || sourceEntry.sectionId !== target.repeatSectionId) return true;
-  return target.repeatItemIndex === undefined || entryItemIndex(sourceEntry) === target.repeatItemIndex;
+  if (target?.repeatSectionId) {
+    return sourceEntry.sectionId === target.repeatSectionId
+      && (target.repeatItemIndex === undefined || entryItemIndex(sourceEntry) === target.repeatItemIndex);
+  }
+  if (REPEATABLE_SECTION_TITLES[sourceEntry.sectionId]) {
+    const targetSectionId = repeatSectionIdForTarget(target);
+    return Boolean(targetSectionId) && sourceEntry.sectionId === targetSectionId;
+  }
+  return true;
 }
 
 const REGION_FIELD_IDS = new Set([
@@ -621,8 +658,8 @@ function finalizeRegionPlans(matches) {
   });
 }
 
-function matchEntriesToTargets(entries, targets, minimumScore = 70) {
-  prepareRepeatTargetBindings(entries, targets);
+function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}) {
+  prepareRepeatTargetBindings(entries, targets, options);
   const usageCounts = new Map();
   const matches = [];
   for (const target of targets) {
@@ -646,8 +683,8 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70) {
   return finalizeRegionPlans(matches);
 }
 
-function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfidence = 0.78) {
-  prepareRepeatTargetBindings(entries, targets);
+function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfidence = 0.78, options = {}) {
+  prepareRepeatTargetBindings(entries, targets, options);
   const merged = [...ruleMatches];
   const usedTargets = new Set(ruleMatches.map((match) => match.target));
   const usageCounts = new Map();
@@ -692,6 +729,8 @@ globalThis.OfferFieldMatcher = Object.freeze({
   matchEntriesToTargets,
   mergeAiMappings,
   normalizeText,
+  repeatableSectionTitles: REPEATABLE_SECTION_TITLES,
+  sectionTitleMatches,
   valueMatches,
   scoreMatch,
   splitRegionValue,

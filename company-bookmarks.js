@@ -17,6 +17,20 @@ const PHASE_OPTIONS = [
 ];
 const STAGE_VALUES = new Set(STAGE_OPTIONS.map((option) => option.value));
 const PHASE_VALUES = new Set(PHASE_OPTIONS.map((option) => option.value));
+const COMPANY_TITLE_MARKERS = [
+  "公司", "集团", "科技", "股份", "银行", "大学", "研究院", "医院", "工作室", "网络",
+  "软件", "信息", "实业", "有限", "控股", "制造", "教育", "咨询", "基金", "证券", "保险",
+  "汽车", "电商", "航空", "能源", "物流"
+];
+const POSITION_TITLE_MARKERS = [
+  "工程师", "开发", "产品", "运营", "设计", "销售", "经理", "实习", "算法", "测试", "研究员",
+  "专员", "顾问", "教师", "老师", "岗位", "职位", "招聘", "校招", "校园招聘", "engineer", "developer",
+  "manager", "intern", "designer", "analyst", "sales", "marketing", "researcher", "specialist", "consultant"
+];
+const DEFAULT_COMPANY_BLOCKLIST = [
+  "boss直聘", "智联招聘", "猎聘", "拉勾", "前程无忧", "无忧网", "领英", "linkedin", "indeed",
+  "招聘官网", "招聘平台", "职位详情", "公司", "企业", "单位", "公司名称", "单位名称", "用人单位", "雇主", "招聘企业", "offerMate"
+];
 const LEGACY_STATUS_MAP = {
   submitted: { stage: "submitted", phase: "active" },
   screening: { stage: "screening", phase: "active" },
@@ -27,6 +41,101 @@ const LEGACY_STATUS_MAP = {
 
 function cleanText(value, maximum = 80) {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maximum);
+}
+
+function comparableCompanyText(value) {
+  return cleanText(value, 100).toLowerCase().replace(/[\s·•|｜_\-—–:：,，。/\\()[\]{}（）【】]/g, "");
+}
+
+function cleanCompanyCandidate(value) {
+  let text = cleanText(value, 100)
+    .replace(/^[\s【\[（(「『“”"'‘’]+|[\s】\]）)」』“”"'‘’]+$/g, "")
+    .replace(/^(?:公司名称|招聘企业|用人单位|所属公司|企业|雇主)[：:]\s*/i, "")
+    .replace(/(?:招聘官网|招聘平台|招聘信息|招聘岗位|招聘职位|职位详情|校园招聘|招聘|招募)$/i, "")
+    .trim();
+  if (!text || text.length < 2 || text.length > 80) return "";
+  if (/^(?:https?:\/\/|www\.|[a-z0-9.-]+\.[a-z]{2,}(?:\/|$))/i.test(text)) return "";
+  if (/[@#]/.test(text)) return "";
+  return text;
+}
+
+function readStructuredCompanyNames(value, names = [], insideJobPosting = false) {
+  if (typeof value === "string") {
+    try {
+      return readStructuredCompanyNames(JSON.parse(value), names, insideJobPosting);
+    } catch {
+      return names;
+    }
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => readStructuredCompanyNames(item, names, insideJobPosting));
+    return names;
+  }
+  if (!value || typeof value !== "object") return names;
+  const types = Array.isArray(value["@type"]) ? value["@type"] : [value["@type"]];
+  const isJobPosting = insideJobPosting || types.some((type) => String(type || "").toLowerCase() === "jobposting");
+  if (isJobPosting) {
+    const organization = value.hiringOrganization || value.employer || value.company;
+    if (typeof organization === "string") names.push(organization);
+    else if (organization && typeof organization === "object") names.push(organization.name, organization.legalName);
+  }
+  if (value["@graph"]) readStructuredCompanyNames(value["@graph"], names, insideJobPosting);
+  return names;
+}
+
+function titleCompanyCandidates(value) {
+  const title = cleanText(value, 120);
+  if (!title) return [];
+  const candidates = [];
+  const add = (candidate, score = 0) => {
+    const cleaned = cleanCompanyCandidate(candidate);
+    if (cleaned) candidates.push({ value: cleaned, score });
+  };
+  for (const match of title.matchAll(/[【\[]([^】\]]{2,80})[】\]]/g)) add(match[1], 24);
+  const beforeRecruitment = title.match(/^(.{2,60}?)(?:招聘|招募)/);
+  if (beforeRecruitment) add(beforeRecruitment[1], 18);
+  title.split(/\s*(?:\||｜|·|•|—|–|-|_|\/|：|:)\s*/).forEach((part) => add(part));
+  return candidates;
+}
+
+function detectCompanyFromPageData({
+  title = "",
+  metaTitles = [],
+  companyTexts = [],
+  structuredData = [],
+  siteNames = [],
+  position = ""
+} = {}) {
+  const blocked = new Set(
+    [...DEFAULT_COMPANY_BLOCKLIST, ...(Array.isArray(siteNames) ? siteNames : [])]
+      .flatMap((name) => [name, cleanCompanyCandidate(name)])
+      .map(comparableCompanyText)
+      .filter(Boolean)
+  );
+  const candidates = new Map();
+  const add = (value, baseScore, source, titleBonus = 0) => {
+    const company = cleanCompanyCandidate(value);
+    const comparable = comparableCompanyText(company);
+    if (!company || !comparable || blocked.has(comparable)) return;
+    if ([...blocked].some((name) => name.length > 2 && comparable.includes(name) && comparable.length <= name.length + 6)) return;
+    const positionComparable = comparableCompanyText(position);
+    const positionIsLikelyJob = POSITION_TITLE_MARKERS.some((marker) => String(position).toLowerCase().includes(marker.toLowerCase()));
+    if (positionComparable && positionIsLikelyJob && comparable === positionComparable) return;
+    const hasCompanyMarker = COMPANY_TITLE_MARKERS.some((marker) => company.includes(marker));
+    const hasPositionMarker = POSITION_TITLE_MARKERS.some((marker) => company.toLowerCase().includes(marker.toLowerCase()));
+    const score = baseScore + titleBonus + (hasCompanyMarker ? 22 : 0) - (hasPositionMarker && !hasCompanyMarker ? 28 : 0);
+    const previous = candidates.get(comparable);
+    if (!previous || score > previous.score) candidates.set(comparable, { company, score, source });
+  };
+
+  (Array.isArray(companyTexts) ? companyTexts : []).forEach((value) => add(value, 120, "page"));
+  readStructuredCompanyNames(structuredData).forEach((value) => add(value, 116, "structured"));
+  [title, ...(Array.isArray(metaTitles) ? metaTitles : [])].forEach((pageTitle, index) => {
+    titleCompanyCandidates(pageTitle).forEach((candidate) => add(candidate.value, index === 0 ? 72 : 66, index === 0 ? "title" : "meta", candidate.score));
+  });
+
+  const best = [...candidates.values()].sort((left, right) => right.score - left.score || left.company.length - right.company.length)[0];
+  return best ? { company: best.company, source: best.source } : { company: "", source: "" };
 }
 
 function cleanUrl(value) {
@@ -240,6 +349,7 @@ globalThis.OfferCompanyBookmarks = {
   bookmarkId,
   cleanText,
   computeInsights,
+  detectCompanyFromPageData,
   daysSince,
   filterBookmarks,
   findSameBookmark,

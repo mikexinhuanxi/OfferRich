@@ -4,7 +4,7 @@ import "../resume-schema.js";
 import "../content/matcher.js";
 
 const { RESUME_SCHEMA } = globalThis.OfferResumeSchema;
-const { buildProfileEntries, matchEntriesForTitle, matchEntryForTitle, matchEntriesToTargets, mergeAiMappings, normalizeText, scoreMatch, splitRegionValue, valueMatches } = globalThis.OfferFieldMatcher;
+const { buildProfileEntries, matchEntriesForTitle, matchEntryForTitle, matchEntriesToTargets, mergeAiMappings, normalizeText, scoreMatch, sectionTitleMatches, splitRegionValue, valueMatches } = globalThis.OfferFieldMatcher;
 
 function blankProfile() {
   return Object.fromEntries(RESUME_SCHEMA.map((section) => [section.id, section.repeatable ? [] : {}]));
@@ -76,6 +76,59 @@ test("教育形式、项目角色和获奖页面别名可以匹配", () => {
   assert.ok(scoreMatch(find("award", "description"), { label: "详细描述", controlType: "input" }) >= 100);
 });
 
+test("获奖经历大标题支持经历、经验、情况、记录和荣誉等奖励语义", () => {
+  for (const title of ["获奖经历", "获奖经验", "获奖情况", "获奖信息记录", "奖励经历", "奖项经验", "荣誉奖励情况"]) {
+    assert.equal(sectionTitleMatches("award", title), true, title);
+  }
+  assert.equal(sectionTitleMatches("award", "获奖名称"), false);
+  assert.equal(sectionTitleMatches("project", "获奖经验"), false);
+});
+
+test("所有多条分区都支持常见近义大标题，但不会把普通字段标签当成大标题", () => {
+  const semanticTitles = {
+    education: "学习背景情况",
+    internship: "职业履历信息",
+    project: "参与项目实践",
+    campusPosition: "学生干部任职",
+    campusActivity: "校内实践活动",
+    familyMember: "主要家庭成员信息",
+    award: "奖惩情况记录",
+    certificate: "职业资格证书情况",
+    paper: "学术论文发表成果",
+    patent: "发明专利信息"
+  };
+  for (const [sectionId, title] of Object.entries(semanticTitles)) {
+    assert.equal(sectionTitleMatches(sectionId, title), true, `${sectionId}: ${title}`);
+  }
+  for (const [sectionId, fieldLabel] of Object.entries({
+    education: "学校名称",
+    internship: "公司名称",
+    project: "项目名称",
+    campusPosition: "职务名称",
+    campusActivity: "活动名称",
+    familyMember: "成员姓名",
+    award: "获奖名称",
+    certificate: "证书名称",
+    paper: "论文名称",
+    patent: "专利名称"
+  })) {
+    assert.equal(sectionTitleMatches(sectionId, fieldLabel), false, `${sectionId}: ${fieldLabel}`);
+  }
+});
+
+test("AI 只能补充规则尚未识别的大标题，不能覆盖已确认的大标题边界", () => {
+  const profile = blankProfile();
+  profile.project = [{ projectName: "语义检索项目" }];
+  const [projectName] = buildProfileEntries(profile, RESUME_SCHEMA).filter((entry) => entry.sectionId === "project");
+  const unknownHeading = target(100, { label: "项目名称", sectionContext: "相关实践成果" });
+  unknownHeading.aiSectionId = "project";
+  const recognizedInternship = target(200, { label: "项目名称", sectionContext: "实习经历" });
+  recognizedInternship.aiSectionId = "project";
+
+  assert.equal(matchEntriesToTargets([projectName], [unknownHeading]).length, 1);
+  assert.equal(matchEntriesToTargets([projectName], [recognizedInternship]).length, 0);
+});
+
 test("当前招聘页的外语成绩和挂科门数可以匹配", () => {
   const profile = blankProfile();
   profile.education = [{ failedCourseCount: "0" }];
@@ -108,8 +161,8 @@ test("同一重复分区的多条资料按顺序匹配到多个网页条目", ()
     { educationForm: "统招非全日制" }
   ];
   const matches = matchEntriesToTargets(buildProfileEntries(profile, RESUME_SCHEMA), [
-    target(100, { label: "教育形式", controlType: "combobox" }),
-    target(200, { label: "教育形式", controlType: "combobox" })
+    target(100, { label: "教育形式", sectionContext: "教育经历", controlType: "combobox" }),
+    target(200, { label: "教育形式", sectionContext: "教育经历", controlType: "combobox" })
   ]);
   assert.deepEqual(matches.map((match) => match.entry.value), ["统招全日制", "统招非全日制"]);
 });
@@ -122,11 +175,27 @@ test("两条教育学历和两条获奖经历不会互相抢占", () => {
   const matches = matchEntriesToTargets(entries, [
     target(100, { label: "学历", sectionContext: "教育经历", controlType: "combobox" }),
     target(200, { label: "学历", sectionContext: "教育经历", controlType: "combobox" }),
-    target(300, { label: "奖励名称", sectionContext: "获奖情况", controlType: "input" }),
-    target(400, { label: "奖励名称", sectionContext: "获奖情况", controlType: "input" })
+    target(300, { label: "奖励名称", sectionContext: "获奖经验", controlType: "input" }),
+    target(400, { label: "奖励名称", sectionContext: "荣誉奖励情况", controlType: "input" })
   ]);
 
   assert.deepEqual(matches.map((match) => match.entry.value), ["硕士", "本科", "竞赛一", "竞赛二"]);
+});
+
+test("复核后获奖区块为空时会按大标题绑定两条本地获奖资料", () => {
+  const profile = blankProfile();
+  profile.award = [{ name: "竞赛一" }, { name: "竞赛二" }];
+  const firstGroup = {};
+  const secondGroup = {};
+  const matches = matchEntriesToTargets(buildProfileEntries(profile, RESUME_SCHEMA), [
+    { ...target(100, { label: "奖励名称", sectionContext: "获奖经验", currentValue: "" }), repeatGroupKey: firstGroup },
+    { ...target(200, { label: "奖励名称", sectionContext: "获奖经验", currentValue: "" }), repeatGroupKey: secondGroup }
+  ], 70, { strictRepeatBinding: true });
+
+  assert.deepEqual(matches.map((match) => [match.sourceKey, match.entry.value]), [
+    ["award.0.name", "竞赛一"],
+    ["award.1.name", "竞赛二"]
+  ]);
 });
 
 test("教育网页区块按已有学校和学历绑定到对应资料，而不是只按段落顺序", () => {
@@ -207,30 +276,25 @@ test("实习、项目、职务、获奖、证书、论文和专利区块都按�
   );
 });
 
-test("网页把在校职务识别到实习区块时按重复值绑定原记录并填完整", () => {
+test("实习经历大标题不会接收其他经历分区的资料", () => {
   const profile = blankProfile();
-  profile.internship = [{ companyName: "真实实习公司", position: "开发实习生" }];
   profile.campusPosition = [{
     activityName: "学生会",
     positionName: "主席",
     dateRange: { startDate: "2022-09-01", endDate: "2023-06-30" },
     description: "负责组织活动"
   }];
-  const matches = matchEntriesToTargets(buildProfileEntries(profile, RESUME_SCHEMA), [
+  const targets = [
     target(100, { label: "公司名称", sectionContext: "实习/工作经验", currentValue: "学生会" }),
     target(110, { label: "职位名称", sectionContext: "实习/工作经验", currentValue: "主席" }),
     target(120, { label: "开始时间", sectionContext: "实习/工作经验", currentValue: "2022-09-01" }),
     target(130, { label: "结束时间", sectionContext: "实习/工作经验", currentValue: "2023-06-30" }),
     target(140, { label: "详细内容", sectionContext: "实习/工作经验", currentValue: "负责组织活动" })
-  ]);
+  ];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
 
-  assert.deepEqual(matches.map((match) => [match.target.top, match.entry.sectionId, match.entry.fieldId, match.entry.value]), [
-    [100, "campusPosition", "activityName", "学生会"],
-    [110, "campusPosition", "positionName", "主席"],
-    [120, "campusPosition", "dateRange", "2022-09-01"],
-    [130, "campusPosition", "dateRange", "2023-06-30"],
-    [140, "campusPosition", "description", "负责组织活动"]
-  ]);
+  assert.deepEqual(matchEntriesToTargets(entries, targets), []);
+  assert.deepEqual(matchEntriesToTargets(entries, targets, 70, { strictRepeatBinding: true }), []);
 });
 
 test("页面目标按从上到下匹配，同名字段用分区上下文区分", () => {
@@ -256,7 +320,7 @@ test("起止日期会展开为开始和结束两个顺序值", () => {
 test("项目结束日期勾选至今后显示为至今且自动填写会跳过", () => {
   const profile = blankProfile();
   profile.project = [{
-    projectName: "Offer 填写助手",
+    projectName: "校园数据平台",
     dateRange: { startDate: "2025-07-01", endDate: "", endDatePresent: true }
   }];
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
@@ -420,6 +484,196 @@ test("明确填写的应届状态优先匹配是或否单选", () => {
   assert.equal(matches[0]?.entry.fieldId, "isFreshGraduate");
   assert.equal(matches[0]?.entry.value, "否");
 });
+
+test("所有带开始和结束时间的重复经历都绑定同一条本地记录", () => {
+  const profile = blankProfile();
+  profile.education = [{
+    schoolName: "示例大学",
+    educationLevel: "硕士",
+    dateRange: { startDate: "2024-09-01", endDate: "2027-06-30" }
+  }];
+  profile.internship = [{
+    companyName: "实习公司",
+    dateRange: { startDate: "2023-07-01", endDate: "2023-12-31" }
+  }];
+  profile.project = [{
+    projectName: "项目一",
+    dateRange: { startDate: "2022-01-01", endDate: "2022-06-30" }
+  }];
+  profile.campusPosition = [{
+    positionName: "学生会主席",
+    dateRange: { startDate: "2021-09-01", endDate: "2022-06-30" }
+  }];
+  profile.campusActivity = [{
+    activityName: "志愿活动",
+    dateRange: { startDate: "2020-07-01", endDate: "2020-08-31" }
+  }];
+
+  const sections = [
+    ["education", "schoolName", "学校", "教育经历", "示例大学", "2024-09-01", "2027-06-30"],
+    ["internship", "companyName", "公司", "实习经历", "实习公司", "2023-07-01", "2023-12-31"],
+    ["project", "projectName", "项目名称", "项目经历", "项目一", "2022-01-01", "2022-06-30"],
+    ["campusPosition", "positionName", "职务名称", "在校职务", "学生会主席", "2021-09-01", "2022-06-30"],
+    ["campusActivity", "activityName", "活动名称", "校园活动", "志愿活动", "2020-07-01", "2020-08-31"]
+  ];
+  const targets = [];
+  let top = 100;
+  for (const [_sectionId, _fieldId, anchor, sectionContext, anchorValue, startDate, endDate] of sections) {
+    targets.push(target(top++, { label: anchor, sectionContext, currentValue: anchorValue }));
+    targets.push(target(top++, { label: "开始时间", sectionContext, currentValue: startDate }));
+    targets.push(target(top++, { label: "结束时间", sectionContext, currentValue: endDate }));
+  }
+
+  const matches = matchEntriesToTargets(
+    buildProfileEntries(profile, RESUME_SCHEMA),
+    targets,
+    70,
+    { strictRepeatBinding: true }
+  );
+  let offset = 0;
+  for (const [sectionId, fieldId, _anchor, _context, anchorValue, startDate, endDate] of sections) {
+    const sectionMatches = matches.slice(offset, offset + 3);
+    assert.deepEqual(sectionMatches.map((match) => match.sourceKey), [
+      `${sectionId}.0.${fieldId}`,
+      `${sectionId}.0.dateRange.startDate`,
+      `${sectionId}.0.dateRange.endDate`
+    ]);
+    assert.deepEqual(sectionMatches.map((match) => match.entry.value), [anchorValue, startDate, endDate]);
+    offset += 3;
+  }
+});
+
+test("重复经历的物理记录键会把日期和其他字段绑定到同一条资料", () => {
+  const profile = blankProfile();
+  profile.internship = [
+    { companyName: "甲公司", position: "前端实习生", dateRange: { startDate: "2023-07-01", endDate: "2023-09-30" } },
+    { companyName: "乙公司", position: "后端实习生", dateRange: { startDate: "2024-01-01", endDate: "2024-03-31" } }
+  ];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const firstGroup = {};
+  const secondGroup = {};
+  const targets = [
+    target(100, { label: "公司名称", sectionContext: "实习经历", currentValue: "甲公司" }),
+    target(110, { label: "职位", sectionContext: "实习经历", currentValue: "前端实习生" }),
+    target(120, { label: "开始时间", sectionContext: "实习经历", currentValue: "2023-07-01" }),
+    target(130, { label: "结束时间", sectionContext: "实习经历", currentValue: "2023-09-30" }),
+    target(200, { label: "公司名称", sectionContext: "实习经历", currentValue: "乙公司" }),
+    target(210, { label: "职位", sectionContext: "实习经历", currentValue: "后端实习生" }),
+    target(220, { label: "开始时间", sectionContext: "实习经历", currentValue: "2024-01-01" }),
+    target(230, { label: "结束时间", sectionContext: "实习经历", currentValue: "2024-03-31" })
+  ];
+  targets.slice(0, 4).forEach((item) => { item.repeatGroupKey = firstGroup; });
+  targets.slice(4).forEach((item) => { item.repeatGroupKey = secondGroup; });
+
+  const matches = matchEntriesToTargets(entries, targets, 70, { strictRepeatBinding: true });
+  assert.deepEqual(matches.map((match) => match.sourceKey), [
+    "internship.0.companyName",
+    "internship.0.position",
+    "internship.0.dateRange.startDate",
+    "internship.0.dateRange.endDate",
+    "internship.1.companyName",
+    "internship.1.position",
+    "internship.1.dateRange.startDate",
+    "internship.1.dateRange.endDate"
+  ]);
+});
+
+test("复核扫描时只有同一段经历的开始和结束日期同时一致才允许日期证据绑定", () => {
+  const profile = blankProfile();
+  profile.project = [{
+    projectName: "我的项目",
+    dateRange: { startDate: "2023-01-01", endDate: "2023-06-30" }
+  }];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const group = {};
+  const matches = matchEntriesToTargets(entries, [
+    { ...target(100, { label: "开始时间", sectionContext: "项目经历", currentValue: "2023-01-01" }), repeatGroupKey: group },
+    { ...target(110, { label: "结束时间", sectionContext: "项目经历", currentValue: "2023-06-30" }), repeatGroupKey: group }
+  ], 70, { strictRepeatBinding: true });
+  assert.deepEqual(matches.map((match) => match.sourceKey), [
+    "project.0.dateRange.startDate",
+    "project.0.dateRange.endDate"
+  ]);
+
+  const singleDateMatches = matchEntriesToTargets(entries, [
+    { ...target(100, { label: "开始时间", sectionContext: "项目经历", currentValue: "2023-01-01" }), repeatGroupKey: {} }
+  ], 70, { strictRepeatBinding: true });
+  assert.deepEqual(singleDateMatches, []);
+});
+
+test("本地没有实习经历时不会把项目日期写进上传后自动生成的实习区块", () => {
+  const profile = blankProfile();
+  profile.project = [{
+    projectName: "我的项目",
+    role: "负责人",
+    dateRange: { startDate: "2023-01-01", endDate: "2023-06-30" }
+  }];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const wrongInternship = {};
+  const deletedInternship = {};
+  const projectGroup = {};
+  const targets = [
+    { ...target(100, { label: "公司名称", sectionContext: "实习经历", currentValue: "我的项目" }), repeatGroupKey: wrongInternship },
+    { ...target(110, { label: "开始时间", sectionContext: "实习经历", currentValue: "2023-01-01" }), repeatGroupKey: wrongInternship },
+    { ...target(120, { label: "结束时间", sectionContext: "实习经历", currentValue: "2023-06-30" }), repeatGroupKey: wrongInternship },
+    { ...target(200, { label: "公司名称", sectionContext: "实习经历", currentValue: "" }), repeatGroupKey: deletedInternship },
+    { ...target(210, { label: "开始时间", sectionContext: "实习经历", currentValue: "" }), repeatGroupKey: deletedInternship },
+    { ...target(220, { label: "结束时间", sectionContext: "实习经历", currentValue: "" }), repeatGroupKey: deletedInternship },
+    { ...target(300, { label: "项目名称", sectionContext: "项目经历", currentValue: "我的项目" }), repeatGroupKey: projectGroup },
+    { ...target(310, { label: "开始时间", sectionContext: "项目经历", currentValue: "2023-01-01" }), repeatGroupKey: projectGroup },
+    { ...target(320, { label: "结束时间", sectionContext: "项目经历", currentValue: "2023-06-30" }), repeatGroupKey: projectGroup }
+  ];
+
+  const matches = matchEntriesToTargets(entries, targets, 70, { strictRepeatBinding: true });
+  assert.deepEqual(matches.map((match) => [match.target.top, match.sourceKey]), [
+    [300, "project.0.projectName"],
+    [310, "project.0.dateRange.startDate"],
+    [320, "project.0.dateRange.endDate"]
+  ]);
+});
+
+test("重复经历大标题无法确认时不猜测日期所属分区", () => {
+  const profile = blankProfile();
+  profile.project = [{
+    projectName: "我的项目",
+    dateRange: { startDate: "2023-01-01", endDate: "2023-06-30" }
+  }];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const matches = matchEntriesToTargets(entries, [
+    target(100, { label: "开始时间", sectionContext: "第 1 条", currentValue: "2023-01-01" }),
+    target(110, { label: "结束时间", sectionContext: "第 1 条", currentValue: "2023-06-30" })
+  ]);
+
+  assert.deepEqual(matches, []);
+});
+
+test("复核后没有对应本地记录的整段重复经历会被跳过", () => {
+  const profile = blankProfile();
+  profile.internship = [{
+    companyName: "我的实习公司",
+    position: "开发实习生",
+    dateRange: { startDate: "2023-07-01", endDate: "2023-12-31" }
+  }];
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const matches = matchEntriesToTargets(entries, [
+    target(100, { label: "公司", sectionContext: "实习经历", currentValue: "我的实习公司" }),
+    target(110, { label: "职位", sectionContext: "实习经历", currentValue: "开发实习生" }),
+    target(120, { label: "开始时间", sectionContext: "实习经历", currentValue: "2023-07-01" }),
+    target(130, { label: "结束时间", sectionContext: "实习经历", currentValue: "2023-12-31" }),
+    target(200, { label: "公司", sectionContext: "实习经历", currentValue: "不属于我的经历" }),
+    target(210, { label: "职位", sectionContext: "实习经历", currentValue: "其他职位" }),
+    target(220, { label: "开始时间", sectionContext: "实习经历", currentValue: "2020-01-01" }),
+    target(230, { label: "结束时间", sectionContext: "实习经历", currentValue: "2020-12-31" })
+  ], 70, { strictRepeatBinding: true });
+
+  assert.deepEqual(matches.map((match) => [match.target.top, match.entry.value]), [
+    [100, "我的实习公司"],
+    [110, "开发实习生"],
+    [120, "2023-07-01"],
+    [130, "2023-12-31"]
+  ]);
+});
+
 test("AI 只补充规则未覆盖且达到置信度阈值的字段", () => {
   const profile = blankProfile();
   profile.basicInfo = { religion: "无", hobbies: "摄影" };

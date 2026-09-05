@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async () => {
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
+  assert.equal(manifest.name, "OfferMate");
+  assert.equal(manifest.action.default_title, "打开 OfferMate");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.optional_host_permissions, [
@@ -102,15 +104,37 @@ test("内容脚本支持原生和自定义单选组", async () => {
 
 test("内容脚本会自动新增重复经历并重新扫描页面控件", async () => {
   const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const matcher = await readFile(new URL("../content/matcher.js", import.meta.url), "utf8");
   assert.match(content, /REPEATABLE_SECTION_ALIASES/);
   assert.match(content, /findRepeatableAddControl/);
   assert.match(content, /clickRepeatableAddControl/);
   assert.match(content, /ensureRepeatableTargets/);
+  assert.match(content, /rescanAfterReview/);
+  assert.match(content, /strictRepeatBinding/);
+  assert.match(content, /repeatGroupKeyForElement/);
+  assert.match(content, /repeatGroupKey:/);
+  assert.match(content, /knownSectionTitle/);
+  assert.match(content, /analysis = await ensureRepeatableTargets\(profile, effectiveOptions\)/);
+  assert.match(matcher, /markRepeatTargetSkipped/);
+  assert.match(matcher, /repeatSectionIdForTarget/);
+  assert.match(matcher, /candidate.sameSection &&/);
+  assert.match(matcher, /candidate.strongHits > 0/);
   assert.match(content, /await prepare\(profile, effectiveOptions\)/);
   assert.match(content, /resolveCurrentTaskTarget/);
   assert.match(content, /task\.target\?\.element\?\.isConnected && isVisible\(task\.target\.element\)/);
   assert.match(content, /task\.target = resolveCurrentTaskTarget\(task\)/);
   assert.match(content, /添加|新增/);
+});
+
+test("填写完成后会在手动填写左侧导航标记本次未使用资料", async () => {
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  assert.match(content, /usedEntryKeys/);
+  assert.match(content, /unusedEntries: unusedProfileEntries\(\)/);
+  assert.match(floatingUi, /data-unused-count/);
+  assert.match(floatingUi, /updateUnusedProfileMarkers/);
+  assert.match(floatingUi, /unused-entry/);
+  assert.match(floatingUi, /左侧快速导航已标出/);
 });
 
 test("附件可以从设置页本地保存并在网页上传入口注入", async () => {
@@ -159,28 +183,36 @@ test("简历上传后进入逐处识别复核，只定位变动区域并支持�
   const popup = await readFile(new URL("../popup/popup.js", import.meta.url), "utf8");
   const popupHtml = await readFile(new URL("../popup/popup.html", import.meta.url), "utf8");
   assert.match(content, /pageTargetsChanged/);
+  assert.match(content, /rescanAfterReview: true/);
+  assert.match(content, /overwrite: true/);
   assert.match(content, /reviewPending/);
   assert.match(content, /buildReviewItems/);
-  assert.match(content, /targetChangedSinceUpload/);
-  assert.match(content, /for \(const target of analysis\.targets\)/);
+  assert.match(content, /targetNeedsReview/);
+  assert.match(content, /const changedTargets = analysis\.targets\.filter/);
+  assert.match(content, /for \(const target of changedTargets\)/);
+  assert.match(content, /const fallbackArea = document\.querySelector/);
+  assert.match(content, /runtime\.reviewPending = true/);
   assert.match(content, /item\.targets/);
+  assert.match(content, /const liveTargets = item\.targets \|\| item\.matches\.map/);
+  assert.match(content, /liveTargets\.some\(\(target\) => target\?\.element\?\.isConnected\)/);
   assert.match(content, /focusReviewItem/);
   assert.match(content, /OFFER_AUTOFILL_REVIEW_NEXT/);
   assert.match(content, /OFFER_AUTOFILL_REVIEW_CONTINUE/);
   assert.doesNotMatch(content, /reviewDelete|reviewClear|clearTarget/);
   assert.match(floatingUi, /data-review-card/);
-  assert.match(floatingUi, /招聘网站已识别并更新了部分信息/);
+  assert.match(floatingUi, /简历上传完成后会先暂停填写/);
   assert.doesNotMatch(floatingUi, /data-review-delete|data-review-clear/);
   assert.match(popup, /#review-next/);
-  assert.match(popup, /招聘网站已识别并更新了部分信息/);
+  assert.match(popup, /简历上传完成后会先暂停填写/);
   assert.doesNotMatch(popup, /review-delete|review-clear/);
   assert.match(popupHtml, /id="review-continue"/);
-  assert.match(popupHtml, /招聘网站已识别并更新了部分信息/);
+  assert.match(popupHtml, /简历上传后暂不自动填写/);
 });
 
 test("AI 语义补全使用结构化输出且不会把简历值放进请求上下文", async () => {
   const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
   const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
   const proxy = await readFile(new URL("../server/ai-proxy.js", import.meta.url), "utf8");
   const sanitizer = background.slice(background.indexOf("function sanitizeAiContext"), background.indexOf("async function matchFieldsWithAi"));
   const proxySanitizer = proxy.slice(proxy.indexOf("function sanitizeContext"), proxy.indexOf("function authorized"));
@@ -197,6 +229,14 @@ test("AI 语义补全使用结构化输出且不会把简历值放进请求上�
   assert.doesNotMatch(proxySanitizer, /\bvalue\b/);
   assert.match(content, /buildAiContext/);
   assert.match(content, /fieldType:\s*entry\.fieldType/);
+  assert.match(content, /pageSections/);
+  assert.match(content, /repeatableSections/);
+  assert.match(background, /sectionMappings/);
+  assert.match(background, /Number\(candidate\.confidence\) >= 0\.86/);
+  assert.match(proxy, /sectionMappings/);
+  assert.match(floatingUi, /data-use-ai/);
+  assert.match(floatingUi, /使用 AI 理解网页标题和字段（不发送简历内容）/);
+  assert.match(floatingUi, /requestAiSemantics/);
 });
 
 test("设置页可以选择阿里云百炼或 OpenAI", async () => {

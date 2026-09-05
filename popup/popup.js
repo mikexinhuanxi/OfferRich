@@ -18,7 +18,7 @@ const message = document.querySelector("#message");
 let activeTabId;
 let activeFrameId = 0;
 let lastStatus = "idle";
-const REVIEW_NOTICE = "简历上传后，招聘网站已识别并更新了部分信息。请检查页面更新内容是否正确，否则可能影响后续自动填写质量。若发现错误，请先在招聘网站自行修改或删除；即使暂未处理，继续填写时也会将本地简历与当前页面内容重新匹配，尽量补全正确字段。";
+const REVIEW_NOTICE = "简历上传完成后会先暂停填写。请检查招聘网站当前识别结果；确认后才会重新扫描整个页面，并按本地资料覆盖填写。若发现本地没有的自动打开经历，确认后会整段跳过。";
 
 function chromeCall(call) {
   return new Promise((resolve, reject) => {

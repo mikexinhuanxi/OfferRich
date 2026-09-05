@@ -1,198 +1,381 @@
 <!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Offer 简历自动填写插件资料设置" />
-    <title>Offer 简历资料</title>
-    <link rel="stylesheet" href="./styles.css" />
+<html lang="zh-CN" data-page-node-id="SJb6AEHHfjelFVPujR8MjX">
+  <head data-page-node-id="sASPrCAZ709MYd3Zsq6Enj">
+    <meta charset="UTF-8" data-page-node-id="fJ7WhsGW9BFgWgb223b6Ed" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="p0hKSZUcndxPngtvOzUtlp" />
+    <meta name="description" content="OfferMate 简历助手资料设置" data-page-node-id="qVppTNGEGoQdIOkMRvU1V5" />
+    <title>OfferMate 简历资料</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" data-page-node-id="LLGpiUClu1Pwz7qMrC2jbb" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin data-page-node-id="K0NLvNkwiKWxYlx8PO9FYX" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Serif+SC:wght@400;500&display=swap" data-page-node-id="xufIPkNsOJrXOsoA6Rqfpt" />
+    <link rel="stylesheet" href="./styles.css" data-page-node-id="MpunAA8BHj92kp0BMv2VBU" />
   </head>
-  <body>
-    <header class="topbar">
-      <div class="topbar-title">
-        <p class="eyebrow" id="page-eyebrow">RESUME PROFILE</p>
-        <h1 id="page-title">编辑简历</h1>
+  <body data-page-node-id="c5EPishesip7hAcPro882f">
+    <header class="topbar" data-page-node-id="QqjeIztGweDF38EzQiGBlc">
+      <div class="topbar-title" data-page-node-id="RJb8bu2NRaRWhNJTuPfCij">
+        <p class="eyebrow" id="page-eyebrow" data-page-node-id="x75tbWYhFNk2nPfChH23Ox">RESUME PROFILE</p>
+        <h1 id="page-title" data-page-node-id="r0349rkvm7aYoH9wk1CF3J">OfferMate</h1>
       </div>
-      <nav class="view-tabs" aria-label="切换页面">
-        <button class="view-tab active" type="button" data-view-tab="resume">编辑简历</button>
-        <button class="view-tab" type="button" data-view-tab="bookmarks">投递记录</button>
+      <nav class="view-tabs" aria-label="切换页面" data-page-node-id="TwcPK40RS8jwjLjLyuS8tq">
+        <button class="view-tab active" type="button" data-view-tab="resume" data-page-node-id="J5JpTnBRvuv7GK0sLPJXlf">编辑简历</button>
+        <button class="view-tab" type="button" data-view-tab="bookmarks" data-page-node-id="VdAKVgvALwC7obFErWyeZp">投递记录</button>
+        <button class="view-tab" type="button" data-view-tab="visualization" data-page-node-id="TGRiCCoQYaodQeGeunbBSO">offer可视化</button>
+        <button class="view-tab" type="button" data-view-tab="about" data-page-node-id="xJIu5UjcCVa69QpJ0FUZbD">关于</button>
       </nav>
-      <div class="topbar-actions">
-        <span id="save-status" class="save-status">正在载入…</span>
-        <button id="save-profile" class="save-button" type="button">保存资料</button>
-        <span class="scope-badge">顺序自动填写插件</span>
+      <div class="topbar-actions" data-page-node-id="ITQNoGmKqcpiDkLu8bERbu">
+        <span id="save-status" class="save-status" data-page-node-id="tHQcgLyzt0EgOrI4M6gE8g">正在载入…</span>
+        <button id="save-profile" class="save-button" type="button" data-page-node-id="25d3HtTMvuS57xqI4vtDJ9">保存资料</button>
+        <span class="scope-badge" data-page-node-id="dMJG3O7QXLUlDBx8t999TS">顺序自动填写插件</span>
       </div>
     </header>
 
-    <main>
-      <div class="layout" id="view-resume">
-        <aside class="sidebar" aria-label="简历分区导航">
-          <div class="sidebar-title">简历目录</div>
-          <nav id="section-nav"></nav>
+    <main data-page-node-id="mVDdZULULWBlFHEGUK6E74">
+      <div class="layout" id="view-resume" data-page-node-id="f12NtD9MnbZSqlE27N8Nq9">
+        <aside class="sidebar" aria-label="简历分区导航" data-page-node-id="dh3dyFSttIaVYWX0SLGZCF">
+          <div class="sidebar-title" data-page-node-id="qMvTLTL9XUWxwrf1OZWPeq">简历目录</div>
+          <nav id="section-nav" data-page-node-id="fgdFZXhf5AnH3ksGPiOAqo"></nav>
         </aside>
 
-        <div class="content">
-          <section class="notice" aria-label="资料保存说明">
-            <strong>填写的信息只保存在 Chrome 扩展本地。</strong>
-            <span>打开招聘网页后点击插件图标，即可按页面从上到下逐项识别并填写；默认不会覆盖网页中已有的内容。</span>
+        <div class="content" data-page-node-id="iyLzNbAwKC3vdTQ5WbXrJp">
+          <section class="notice" aria-label="资料保存说明" data-page-node-id="IRwd79TrAJIbBCQQuuCndT">
+            <strong data-page-node-id="v4rWiRjY2Ecifs4h4sqFr0">填写的信息只保存在 Chrome 扩展本地。</strong>
+            <span data-page-node-id="4O4nC1iWJtLZoyeIbmgu9T">打开招聘网页后点击插件图标，即可按页面从上到下逐项识别并填写；默认不会覆盖网页中已有的内容。</span>
           </section>
 
-          <section class="attachment-card" aria-labelledby="attachment-title">
-            <div class="attachment-heading">
-              <div>
-                <span class="section-kicker">LOCAL ATTACHMENT</span>
-                <h2 id="attachment-title">附件材料</h2>
+          <section class="attachment-card" aria-labelledby="attachment-title" data-page-node-id="BlPjhcUWMlowFBbyI0V2Sc">
+            <div class="attachment-heading" data-page-node-id="njiTguoIsejv0FOZNqtTFc">
+              <div data-page-node-id="McKQ6fuDYGuHdaVc3tn5Vj">
+                <span class="section-kicker" data-page-node-id="wz4gzBnStVhH0xA0SnqGga">LOCAL ATTACHMENT</span>
+                <h2 id="attachment-title" data-page-node-id="oWS6UOE0ELPeDsnDRd0nQy">附件材料</h2>
               </div>
             </div>
-            <p class="attachment-description">材料只保存在扩展本地；开始填写时会按网页上传控件的名称分别上传，不会发送到 AI 服务。</p>
-            <div class="attachment-list">
-              <div class="attachment-row" data-attachment-row="resume">
-                <div class="attachment-row-heading"><strong>附件简历</strong><button id="clear-attachment" class="ghost-button" data-clear-attachment="resume" type="button" hidden>移除</button></div>
-                <div class="attachment-picker-row">
-                  <label class="file-picker"><span>选择文件</span><input id="resume-attachment" data-attachment-input="resume" type="file" accept=".pdf,.doc,.docx,image/*" /></label>
-                  <span id="attachment-status" data-attachment-status="resume" class="attachment-status">尚未选择附件</span>
+            <p class="attachment-description" data-page-node-id="eFCUi2bW7GLz0ARPoMOQqF">材料只保存在扩展本地；开始填写时会按网页上传控件的名称分别上传，不会发送到 AI 服务。</p>
+            <div class="attachment-list" data-page-node-id="Kt3IZhWAycNkrWh5ccfRrV">
+              <div class="attachment-row" data-attachment-row="resume" data-page-node-id="m7NxmzHBS00aqUi1vU7IwR">
+                <div class="attachment-row-heading" data-page-node-id="9gGscwUUbJuS7VCOfQulfo"><strong data-page-node-id="0QLK7rSy8H802AD7QUvOad">附件简历</strong><button id="clear-attachment" class="ghost-button" data-clear-attachment="resume" type="button" hidden data-page-node-id="uRYR8FzcGztwH1ZdJrlGOK">移除</button></div>
+                <div class="attachment-picker-row" data-page-node-id="1cPPIVn16xyHoDHwNPAb8t">
+                  <label class="file-picker" data-page-node-id="QIfDnQPFeUhITSNG8PoKgF"><span data-page-node-id="pMWMEj93bWZT0nIa4ln5BU">选择文件</span><input id="resume-attachment" data-attachment-input="resume" type="file" accept=".pdf,.doc,.docx,image/*" data-page-node-id="pu9egQhHAABvIsVCQ4bJfx" /></label>
+                  <span id="attachment-status" data-attachment-status="resume" class="attachment-status" data-page-node-id="olOLeEn21sMJRhrmWRNTSM">尚未选择附件</span>
                 </div>
-                <span class="attachment-format">支持 PDF、Word（.doc/.docx）或图片</span>
+                <span class="attachment-format" data-page-node-id="RHKKLQxLLfAqTDDsjnTnDM">支持 PDF、Word（.doc/.docx）或图片</span>
               </div>
-              <div class="attachment-row" data-attachment-row="cetCertificate">
-                <div class="attachment-row-heading"><strong>四六级证书</strong><button id="clear-cet-certificate" class="ghost-button" data-clear-attachment="cetCertificate" type="button" hidden>移除</button></div>
-                <div class="attachment-picker-row">
-                  <label class="file-picker"><span>选择文件</span><input id="cet-certificate-attachment" data-attachment-input="cetCertificate" type="file" accept=".pdf,application/pdf" /></label>
-                  <span id="cet-certificate-status" data-attachment-status="cetCertificate" class="attachment-status">尚未选择附件</span>
+              <div class="attachment-row" data-attachment-row="cetCertificate" data-page-node-id="TWHH2jAYg3yP27Xp1NZjIB">
+                <div class="attachment-row-heading" data-page-node-id="dpsSxTiUXySJUvSkdoWltU"><strong data-page-node-id="vfzbpR8d7FTbhFFZFiDuGk">四六级证书</strong><button id="clear-cet-certificate" class="ghost-button" data-clear-attachment="cetCertificate" type="button" hidden data-page-node-id="yz1BtFGArRsk5cxNNhly92">移除</button></div>
+                <div class="attachment-picker-row" data-page-node-id="V96vb2RBDledioibJ89H0k">
+                  <label class="file-picker" data-page-node-id="EvVSN5X3oBfkS8cmkkIcql"><span data-page-node-id="TmHQZDRmwj2IMjLPp6GYtp">选择文件</span><input id="cet-certificate-attachment" data-attachment-input="cetCertificate" type="file" accept=".pdf,application/pdf" data-page-node-id="pcHQPuC1ICuc99LPhAAUT9" /></label>
+                  <span id="cet-certificate-status" data-attachment-status="cetCertificate" class="attachment-status" data-page-node-id="xgbrE7n67cJ3bv7kVwHFXE">尚未选择附件</span>
                 </div>
-                <span class="attachment-format">仅支持 PDF</span>
+                <span class="attachment-format" data-page-node-id="f0A9C6kFXt9eZal7FGDLMN">仅支持 PDF</span>
               </div>
-              <div class="attachment-row" data-attachment-row="studentStatusReport">
-                <div class="attachment-row-heading"><strong>学籍在线验证报告</strong><button id="clear-student-status-report" class="ghost-button" data-clear-attachment="studentStatusReport" type="button" hidden>移除</button></div>
-                <div class="attachment-picker-row">
-                  <label class="file-picker"><span>选择文件</span><input id="student-status-report-attachment" data-attachment-input="studentStatusReport" type="file" accept=".pdf,application/pdf" /></label>
-                  <span id="student-status-report-status" data-attachment-status="studentStatusReport" class="attachment-status">尚未选择附件</span>
+              <div class="attachment-row" data-attachment-row="studentStatusReport" data-page-node-id="ds4IDvRUwaiNOUL0IRTGaL">
+                <div class="attachment-row-heading" data-page-node-id="V4baum1ZY6krDTvsoY49rg"><strong data-page-node-id="fv2lKnaqDXGE46kq4qubsp">学籍在线验证报告</strong><button id="clear-student-status-report" class="ghost-button" data-clear-attachment="studentStatusReport" type="button" hidden data-page-node-id="rRDdmzB6aIwDzK8MSZfp9L">移除</button></div>
+                <div class="attachment-picker-row" data-page-node-id="y2aQDT4V0mm1Ew43zLt0ws">
+                  <label class="file-picker" data-page-node-id="6FUEWa7CB3y1sgZc1Qiuji"><span data-page-node-id="o9tfQW1CdjKJiE2nznrmuw">选择文件</span><input id="student-status-report-attachment" data-attachment-input="studentStatusReport" type="file" accept=".pdf,application/pdf" data-page-node-id="EJUGeMthQlv3sEL2QzvhE5" /></label>
+                  <span id="student-status-report-status" data-attachment-status="studentStatusReport" class="attachment-status" data-page-node-id="huyVU2KhNaoz2LIMnFs1u8">尚未选择附件</span>
                 </div>
-                <span class="attachment-format">仅支持 PDF</span>
+                <span class="attachment-format" data-page-node-id="0evTzVCXDGRFjaThzv0FBC">仅支持 PDF</span>
               </div>
             </div>
-            <p class="attachment-hint">浏览器出于安全限制不能通过粘贴路径读取文件；如果你只有电脑中的地址，可在网页上传时由我协助打开文件选择器并选中它。</p>
+            <p class="attachment-hint" data-page-node-id="TuDLmQUStMAS3ivxJXU0Mk">浏览器出于安全限制不能通过粘贴路径读取文件；如果你只有电脑中的地址，可在网页上传时由我协助打开文件选择器并选中它。</p>
           </section>
 
-          <section class="ai-settings-card" aria-labelledby="ai-settings-title">
-          <div class="ai-settings-heading">
-            <div>
-              <span class="section-kicker">AI FALLBACK</span>
-              <h2 id="ai-settings-title">AI 语义补全</h2>
+          <section class="ai-settings-card" aria-labelledby="ai-settings-title" data-page-node-id="qfLPOyH2mxqncZIkL3RKQz">
+          <div class="ai-settings-heading" data-page-node-id="dnF4qeT8wrz89FyiEH9sD9">
+            <div data-page-node-id="yvAaCqxecQInVye5O65cW3">
+              <span class="section-kicker" data-page-node-id="uOBhz8W7ybOSyCB9fZTOpS">AI FALLBACK</span>
+              <h2 id="ai-settings-title" data-page-node-id="jLZV37df260Xt3gYRMrM5X">AI 语义补全</h2>
             </div>
-            <label class="ai-switch"><input id="ai-enabled" type="checkbox" /><span>启用</span></label>
+            <label class="ai-switch" data-page-node-id="AFcXzHREUTG9rV56gN1V4Q"><input id="ai-enabled" type="checkbox" data-page-node-id="cWOHtIghf8mKWA6ioM5COn" /><span data-page-node-id="u1hIInh9e75vCzGsizYaXx">启用</span></label>
           </div>
-          <p class="ai-description">规则引擎优先处理；只有未确定的网页标签会交给 AI，不会上传姓名、身份证号、电话、邮箱或地址内容。选择阿里云时由扩展直接调用百炼 API，API Key 保存在 Chrome 扩展本地存储并只发送给所选阿里云域名。</p>
-          <div class="ai-settings-grid">
-            <label><span>AI 服务商</span><select id="ai-provider"><option value="aliyun" selected>阿里云百炼</option><option value="openai">OpenAI</option></select></label>
-            <label><span>模型</span><input id="ai-model" type="text" value="qwen-plus" autocomplete="off" /></label>
-            <label><span id="ai-endpoint-label">阿里云 OpenAI 兼容 Base URL</span><input id="ai-endpoint" type="url" value="https://dashscope.aliyuncs.com/compatible-mode/v1" autocomplete="off" /></label>
-            <label class="ai-settings-full"><span id="ai-token-label">阿里云 API Key</span><input id="ai-access-token" type="password" placeholder="填写百炼 API Key；留空表示不修改已保存值" autocomplete="off" /></label>
+          <p class="ai-description" data-page-node-id="MgzFZG2Ab93p17JpYGq5rg">规则引擎优先处理；只有未确定的网页标签会交给 AI，不会上传姓名、身份证号、电话、邮箱或地址内容。选择阿里云时由扩展直接调用百炼 API，API Key 保存在 Chrome 扩展本地存储并只发送给所选阿里云域名。</p>
+          <div class="ai-settings-grid" data-page-node-id="pla0uA1QYMzeQKZrc9TAaa">
+            <label data-page-node-id="YEgdMAdEjlLfZ7ejXFZIkC"><span data-page-node-id="Edjn6mHtCqbxgimrbfJa3F">AI 服务商</span><select id="ai-provider" data-page-node-id="qYYOikDJc8BbAxE5TimTja"><option value="aliyun" selected data-page-node-id="p5R8OSbL1K2BY7sHfxoBkF">阿里云百炼</option><option value="openai" data-page-node-id="AkddTTGrbMJWPaYxkg3jF8">OpenAI</option></select></label>
+            <label data-page-node-id="8tDITFsOgCbFjKC4XfrWpx"><span data-page-node-id="qUFlXFJC2yH5mfHCz7BBOt">模型</span><input id="ai-model" type="text" value="qwen-plus" autocomplete="off" data-page-node-id="jVYA0G5hgUfMUK3IPZu3Jb" /></label>
+            <label data-page-node-id="BPFsYqz4B1isM67kL1uHmx"><span id="ai-endpoint-label" data-page-node-id="xE1B77WIMAmSHNwAD8HEoj">阿里云 OpenAI 兼容 Base URL</span><input id="ai-endpoint" type="url" value="https://dashscope.aliyuncs.com/compatible-mode/v1" autocomplete="off" data-page-node-id="29MCXYnIBFz3iI1Khgztyt" /></label>
+            <label class="ai-settings-full" data-page-node-id="2Xbf5GE7lCsVQJZpelVwz6"><span id="ai-token-label" data-page-node-id="LOcBJbb8L7yMZcwXq3gvuI">阿里云 API Key</span><input id="ai-access-token" type="password" placeholder="填写百炼 API Key；留空表示不修改已保存值" autocomplete="off" data-page-node-id="Q0446oAVwyLMXasBMF9SAD" /></label>
           </div>
-          <p id="ai-security-hint" class="ai-security-hint">长期 API Key 存在浏览器客户端有泄露风险；条件允许时建议使用权限受限或短期密钥。</p>
-          <div class="ai-settings-actions">
-            <span id="ai-save-status">AI 当前未启用</span>
-            <button id="save-ai-settings" type="button">保存 AI 设置</button>
+          <p id="ai-security-hint" class="ai-security-hint" data-page-node-id="YHHrnZV2NWrdKDKCknbGvo">长期 API Key 存在浏览器客户端有泄露风险；条件允许时建议使用权限受限或短期密钥。</p>
+          <div class="ai-settings-actions" data-page-node-id="eadI8wL4W6o1Wtntti2XyP">
+            <span id="ai-save-status" data-page-node-id="1idLwPbAcfUVG3iJg2PuES">AI 当前未启用</span>
+            <button id="save-ai-settings" type="button" data-page-node-id="D8t4uudBiD5ZFBsGD3qiGD">保存 AI 设置</button>
           </div>
           </section>
 
-          <form id="resume-form" novalidate></form>
+          <form id="resume-form" novalidate data-page-node-id="Ukzbic1NERb2EH0KlWO5QQ"></form>
         </div>
       </div>
 
-      <div class="tracker-view" id="view-bookmarks" hidden>
-        <h2 class="tracker-title">求职工作台</h2>
-        <div class="tracker-toolbar">
-          <div class="tracker-toolbar-left" id="tracker-toolbar-left">
-            <span class="tracker-count-pill"><b id="bookmark-count">0</b><span>个职位</span></span>
-            <nav class="tracker-tabs" aria-label="投递阶段">
-              <button class="tracker-tab active" type="button" data-phase-tab="active">进行中</button>
-              <button class="tracker-tab" type="button" data-phase-tab="ended">已结束</button>
-              <button class="tracker-tab" type="button" data-phase-tab="archived">已归档</button>
+      <div class="tracker-view" id="view-bookmarks" hidden data-page-node-id="JkSTTLKt6eQSeXrGhOKOz0">
+        <div class="tracker-toolbar" data-page-node-id="YbZST4okd5yw0BQL0LfWvo">
+          <div class="tracker-toolbar-left" id="tracker-toolbar-left" data-page-node-id="Y7pEQMjbRN907aha45Hblt">
+            <span class="tracker-count-pill" data-page-node-id="dWE1FC0ORBR7SiR9X9vsaB"><b id="bookmark-count" data-page-node-id="rc13Q6YHXbl4HgoTaSvWUT">0</b><span data-page-node-id="NWeCabctOyzxYCa1PczBIZ">个职位</span></span>
+            <nav class="tracker-tabs" aria-label="投递阶段" data-page-node-id="RRXPfYEhtnEaHGJ9qaSmWy">
+              <button class="tracker-tab active" type="button" data-phase-tab="active" data-page-node-id="k78MES59Hp8qzPCBVliQjr">进行中</button>
+              <button class="tracker-tab" type="button" data-phase-tab="ended" data-page-node-id="2OcdsQeHRgowFtYGu81XEP">已结束</button>
+              <button class="tracker-tab" type="button" data-phase-tab="archived" data-page-node-id="Uj6DCqbPsU0xiyhJ40rLc7">已归档</button>
             </nav>
           </div>
-          <div class="tracker-toolbar-right">
-            <div class="tracker-segment" role="group" aria-label="工作台视图">
-              <button class="segment-btn active" type="button" data-tracker-tab="board">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /></svg>
-                申请看板
-              </button>
-              <button class="segment-btn" type="button" data-tracker-tab="insights">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V13M10 19.5V4.5M16 19.5v-9M21 19.5H3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-                数据洞察
-              </button>
-            </div>
-            <button id="bookmark-add" class="tracker-add" type="button"><span aria-hidden="true">＋</span>添加申请</button>
+          <div class="tracker-toolbar-right" data-page-node-id="6EM37yYu8dh3ljSb9FwUaA">
+            <button id="bookmark-add" class="tracker-add" type="button" data-page-node-id="PnpAnVXQbBlhAEcVQ8vXs6"><span aria-hidden="true" data-page-node-id="F7UZZ5GccHodaCvK1oiDgu">＋</span>添加申请</button>
           </div>
         </div>
 
-        <div class="tracker-filters" id="tracker-filters">
-          <label class="tracker-search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" /><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-            <input id="bookmark-search" type="search" placeholder="搜索职位、公司或地点" autocomplete="off" />
+        <div class="tracker-filters" id="tracker-filters" data-page-node-id="VosL7X2WfZ8rOrhDxVUxE5">
+          <label class="tracker-search" data-page-node-id="flyl03hyX5CUHxAZXetR4H">
+            <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="OEpfDeShynEBF2JxhN9tEy"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="s1RVJG40qmYMP430USlmyD" /><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" data-page-node-id="WrXzP5j71hDXpJ8hSvGN3F" /></svg>
+            <input id="bookmark-search" type="search" placeholder="搜索职位、公司或地点" autocomplete="off" data-page-node-id="1KRLOCqGeLZJmWCA3qhLHo" />
           </label>
-          <div class="tracker-daterange">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
-            <input id="bookmark-from" type="date" aria-label="投递开始日期" />
-            <span>至</span>
-            <input id="bookmark-to" type="date" aria-label="结束日期" />
+          <div class="tracker-daterange" id="bookmark-date-range" data-page-node-id="8sfdXqMgeH7yZ4nug6dn0N">
+            <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="gECdLAZjZAxOyFA2EiioPj"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" data-page-node-id="CYTO2xCESFRdsu80ePXP1u" /><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" data-page-node-id="lodsMrNVnlIk0c8RAaZIo8" /></svg>
+            <button id="bookmark-from-display" class="date-range-value" type="button" aria-label="选择开始日期" data-page-node-id="qCv3LSmqUqPqTaHnl2hvGn">开始日期</button>
+            <span class="date-range-separator" data-page-node-id="93ANOQ8u0vU8VQJze1ax3k">至</span>
+            <button id="bookmark-to-display" class="date-range-value" type="button" aria-label="选择结束日期" data-page-node-id="3i8oyQ0QzV4uu01PSDhG2U">结束日期</button>
+            <input id="bookmark-from" type="hidden" aria-hidden="true" data-page-node-id="yfMGItaMDzvPVNi5UQfHHR" />
+            <input id="bookmark-to" type="hidden" aria-hidden="true" data-page-node-id="THmqfcYvh3vspbwIlwB4P2" />
+            <div id="bookmark-date-picker" class="date-range-picker" hidden data-page-node-id="18hzBp789g633pk0PuyTxw">
+              <div class="date-range-picker-head" data-page-node-id="8FgxWUYUCw9DoX47C4OdDM">
+                <strong data-page-node-id="98W7Lnyxo1T4n1KSgjJf9d">选择投递日期</strong>
+                <button id="bookmark-date-picker-close" class="date-picker-close" type="button" aria-label="关闭日期选择器" data-page-node-id="kU8pDU3lUKCwmhUCESYUHk">×</button>
+              </div>
+              <div class="date-picker-panels" data-page-node-id="HEaI9pCiHFLEVecjsRnZlR">
+                <section class="date-picker-panel" aria-labelledby="bookmark-start-calendar-label" data-page-node-id="hdAYxqwbdtuFkNwnImVVhU">
+                  <div class="date-picker-panel-label" id="bookmark-start-calendar-label" data-page-node-id="cf6zww6uGRXjvFfLFVbzv2">开始时间</div>
+                  <div class="date-picker-panel-head" data-page-node-id="DCzlK9LjNastQkcC0Pna6D">
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="start" aria-label="开始时间上个月" data-page-node-id="dMg9Bx0Tsg91D0rafPXvSY">‹</button>
+                    <strong data-calendar-title="start" data-page-node-id="uLjKRGHWFO2E2vit6tYFga"></strong>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="start" aria-label="开始时间下个月" data-page-node-id="8k2DFULEgCJcffRb93aUCI">›</button>
+                  </div>
+                  <div class="calendar-weekdays" aria-hidden="true" data-page-node-id="atOAKiYFPs0yVEqrMDIbFF"><span data-page-node-id="CXdePJO8qXlnus1Eih0Czq">一</span><span data-page-node-id="kjkEhXFd7c1BpioxVhrK3P">二</span><span data-page-node-id="Fb0zwfBRR7Zs8ALM7Hy72v">三</span><span data-page-node-id="TWk5W0jcnKNwucBjClW94T">四</span><span data-page-node-id="Ivm2xMlAIUJNb4m07p82eY">五</span><span data-page-node-id="cAifBelkjlaz6CuMEgn1az">六</span><span data-page-node-id="L5hHGA3Pq4YsF5LorhZltn">日</span></div>
+                  <div id="bookmark-calendar-start" class="calendar-grid" role="grid" aria-label="开始日期日历" data-page-node-id="oCkzW93GBipDaOYRZeq3jv"></div>
+                </section>
+                <section class="date-picker-panel" aria-labelledby="bookmark-end-calendar-label" data-page-node-id="GEHkUK9ObiichwVI7Gt1Gb">
+                  <div class="date-picker-panel-label" id="bookmark-end-calendar-label" data-page-node-id="thFHbbwU7SDeQ5nHj2D4Sf">结束时间</div>
+                  <div class="date-picker-panel-head" data-page-node-id="XGIaGB2n0zpIFJcQmltqyF">
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="end" aria-label="结束时间上个月" data-page-node-id="FUg2ETl5tZ0YdIUUTG8fOS">‹</button>
+                    <strong data-calendar-title="end" data-page-node-id="EsTGDytvRwQYfBupU463MZ"></strong>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="end" aria-label="结束时间下个月" data-page-node-id="dZr6yK3jkoKUPTdFUzaFMp">›</button>
+                  </div>
+                  <div class="calendar-weekdays" aria-hidden="true" data-page-node-id="w1aqI1OlJFV7exAMCx1RCV"><span data-page-node-id="q3cYA5gU3wBBQe1knj7fAl">一</span><span data-page-node-id="TD5olgkN5A8xmVb9SJR2SR">二</span><span data-page-node-id="UYfuTrMc10XBNpDWHrtxkh">三</span><span data-page-node-id="sVY20OOSuCiiybFUjvUJwj">四</span><span data-page-node-id="tLYcSVUzknU4Usv9wZDRMp">五</span><span data-page-node-id="DyWs9RK2ZC2ZjcBG7Ubkgm">六</span><span data-page-node-id="K2vN9hlppb9tDyDFhOimyb">日</span></div>
+                  <div id="bookmark-calendar-end" class="calendar-grid" role="grid" aria-label="结束日期日历" data-page-node-id="bYQ0Hsa5meK9qtzzRt1O90"></div>
+                </section>
+              </div>
+              <div class="date-picker-footer" data-page-node-id="IhcY7l0CECHiaB59o4D1aG">
+                <span id="bookmark-date-picker-hint" data-page-node-id="tI2zFS0CCk86NBP6AB6Dhk">先选开始时间，再选结束时间</span>
+                <div data-page-node-id="87nvTpSZL0h7HPby95nTsb">
+                  <button id="bookmark-date-picker-clear" class="ghost-button" type="button" data-page-node-id="qN5jyh9uQ2ENFcCtFCqggI">清除日期</button>
+                  <button id="bookmark-date-picker-done" class="save-button" type="button" data-page-node-id="AgR2ro96X5DUBFMOP8C6aK">完成</button>
+                </div>
+              </div>
+            </div>
           </div>
-          <select id="bookmark-filter" aria-label="申请状态"></select>
-          <button id="filter-clear" class="tracker-filter-btn" type="button" title="清空筛选">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.2v5.2L10.2 20v-7.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          <select id="bookmark-filter" aria-label="申请状态" data-page-node-id="ZzjSEvHsvVLFEGPMRGkaMr"></select>
+          <button id="filter-clear" class="tracker-filter-btn" type="button" title="清空筛选" data-page-node-id="jLDuPROnaX1iegxAkzvxxb">
+            <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="Cdw9pX9dIrLM4rkMH6dZaN"><path d="M4 5h16l-6.2 7.2v5.2L10.2 20v-7.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" data-page-node-id="Nk1NRnbwJ2tsrZv5f3w7fS" /></svg>
           </button>
         </div>
 
-        <div class="tracker-meta" id="tracker-meta">
-          <span id="bookmark-result" class="tracker-result">0 个结果</span>
-          <span id="bookmark-message" class="bookmarks-message"></span>
-          <div class="tracker-meta-right">
-            <details class="stage-picker" id="stage-picker">
-              <summary>显示阶段（<span id="stage-visible-count">6</span>）
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <div class="tracker-meta" id="tracker-meta" data-page-node-id="f1KscibBLlaJ6tJFYTZ2ir">
+          <span id="bookmark-result" class="tracker-result" data-page-node-id="XbltWe9aBHpEzr3jN67E13">0 个结果</span>
+          <span id="bookmark-message" class="bookmarks-message" data-page-node-id="8inDFh3qGKBA7erI1oiTXA"></span>
+          <div class="tracker-meta-right" data-page-node-id="rZE7wCxjR6MF1Svj3NHuMD">
+            <details class="stage-picker" id="stage-picker" data-page-node-id="M7z45PVI3C3oIQ07bFHEWz">
+              <summary data-page-node-id="PP7O1IWOJKs7iVD59H3IXK">显示阶段（<span id="stage-visible-count" data-page-node-id="YFxOm40yMNljlhy1GnFzNL">6</span>）
+                <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="iCnGeI8YWenNINDDwefC8e"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="Gr8FroDR7uNyH6UyHZ4YdO" /></svg>
               </summary>
-              <div class="stage-picker-menu" id="stage-picker-menu"></div>
+              <div class="stage-picker-menu" id="stage-picker-menu" data-page-node-id="DchGMokDQNKdH8Au7Jq7DX"></div>
             </details>
-            <div class="tracker-viewmode" role="group" aria-label="视图切换">
-              <button class="viewmode-btn active" type="button" data-viewmode="board">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /></svg>
+            <div class="tracker-viewmode" role="group" aria-label="视图切换" data-page-node-id="YSyqQIZgG3IYYRuqY4Uh2l">
+              <button class="viewmode-btn active" type="button" data-viewmode="board" data-page-node-id="fUekTy1j8WAoH61jtibYxO">
+                <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="HiEXeCHbqzENaOq9nqRS6T"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" data-page-node-id="sPhJ3uNV6d7gSaBAu5RdSH" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" data-page-node-id="vU16Hfnt0A4OFA6MzEPVbz" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" data-page-node-id="PMxG8NAtrzd0S1EENEoC3J" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" data-page-node-id="mv3ipnrZ23cZSI8CYbgHQo" /></svg>
                 看板
               </button>
-              <span class="viewmode-divider" aria-hidden="true">/</span>
-              <button class="viewmode-btn" type="button" data-viewmode="list">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><circle cx="4.2" cy="6" r="1.4" fill="currentColor" /><circle cx="4.2" cy="12" r="1.4" fill="currentColor" /><circle cx="4.2" cy="18" r="1.4" fill="currentColor" /></svg>
+              <span class="viewmode-divider" aria-hidden="true" data-page-node-id="K2wyej49CCB4ZoXpyPepyu">/</span>
+              <button class="viewmode-btn" type="button" data-viewmode="list" data-page-node-id="QMmWAK7unhD8YoFgKIdxH5">
+                <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="BodbWGm950xUvphldHOQ5x"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" data-page-node-id="gCQFgYOFNVCtZYbAF4TM2f" /><circle cx="4.2" cy="6" r="1.4" fill="currentColor" data-page-node-id="ndVt7ZFd5t6EzuBH8sb0AW" /><circle cx="4.2" cy="12" r="1.4" fill="currentColor" data-page-node-id="E4ltn3rsMznhMXN7wzGL9S" /><circle cx="4.2" cy="18" r="1.4" fill="currentColor" data-page-node-id="i1lKo935gAhzOwsZvkhAD9" /></svg>
                 列表
               </button>
             </div>
           </div>
         </div>
 
-        <div id="bookmark-board" class="tracker-board"></div>
-        <div id="bookmark-list" class="tracker-list" hidden></div>
-        <section id="bookmark-insights" class="insights-view" hidden></section>
+        <div class="tracker-drag-hint" id="tracker-drag-hint" role="note" data-page-node-id="IjqrBwPs5N2el8TWewony2">
+          <span class="tracker-drag-hint-icon" aria-hidden="true" data-page-node-id="qFIxOAb9LjWtg3Fx2Hvzgf">↔</span>
+          <span data-page-node-id="281vb7wxVyMfvQ3m26stwv"><strong data-page-node-id="yD5sZqO3lDVw3N5XCnCdJN">拖动提示</strong> 在看板视图中按住职位卡片，拖到其他阶段栏后松手即可更新阶段；列表视图仍可通过“编辑”修改。</span>
+        </div>
 
-        <div class="tracker-modal" id="bookmark-modal" hidden>
-          <div class="tracker-modal-mask" data-modal-close></div>
-          <div class="tracker-modal-card" role="dialog" aria-modal="true" aria-labelledby="bookmark-modal-title">
-            <div class="tracker-modal-head">
-              <h3 id="bookmark-modal-title">添加申请</h3>
-              <button class="tracker-modal-close" type="button" data-modal-close aria-label="关闭">×</button>
+        <div id="bookmark-board" class="tracker-board" aria-describedby="tracker-drag-hint" data-page-node-id="IQwdTXGsWJsBjDdNbTDvEq"></div>
+        <div id="bookmark-list" class="tracker-list" hidden data-page-node-id="ntD3jlgB2esxWkTJfymqQW"></div>
+
+        <div class="tracker-drawer" id="bookmark-edit-drawer" hidden data-page-node-id="QHTuHMzj5aoVKKSVKK3abt">
+          <div class="tracker-drawer-mask" data-edit-drawer-close data-page-node-id="g6ESCBpALSwXXL4t2HMBMb"></div>
+          <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-edit-drawer-title" aria-describedby="bookmark-edit-drawer-subtitle" data-page-node-id="87e9962NZC3JEnVnvyV7Cw">
+            <header class="tracker-drawer-head" data-page-node-id="2CgPzle9kwF2VqyBEHxUyp">
+              <div data-page-node-id="mv4BH9bSsUw5ywRYvKbcKa">
+                <span class="section-kicker" data-page-node-id="yTPlavfDW4KiBVugnpDXXZ">APPLICATION DETAIL</span>
+                <h3 id="bookmark-edit-drawer-title" data-page-node-id="p4gUhNAWY7FGdrEqqeJ3ac">编辑投递记录</h3>
+                <p id="bookmark-edit-drawer-subtitle" data-page-node-id="pnrbguzlvchyyM3W9HdL8o"></p>
+              </div>
+              <button class="tracker-drawer-close" type="button" data-edit-drawer-close aria-label="关闭编辑面板" data-page-node-id="QB4EE7RKgOWbcQ6bKjS6NR">×</button>
+            </header>
+            <div class="tracker-drawer-body" id="bookmark-edit-drawer-content" data-page-node-id="unNH7lhnPssbhesmI6mHcQ"></div>
+          </aside>
+        </div>
+
+        <div class="tracker-modal" id="bookmark-modal" hidden data-page-node-id="69iXFt7PiQtim4fiQlPojU">
+          <div class="tracker-modal-mask" data-modal-close data-page-node-id="yI5Br4zqYpWsYhM3EqbgPA"></div>
+          <div class="tracker-modal-card" role="dialog" aria-modal="true" aria-labelledby="bookmark-modal-title" data-page-node-id="6bGFzBirN2ChSDydHAcab0">
+            <div class="tracker-modal-head" data-page-node-id="XFMEASVWKbFbNEAXRcogg4">
+              <h3 id="bookmark-modal-title" data-page-node-id="FH16FkU1Pc2WqntDzxh2qJ">添加申请</h3>
+              <button class="tracker-modal-close" type="button" data-modal-close aria-label="关闭" data-page-node-id="twqYt2w6pXWwVspNxD8zKA">×</button>
             </div>
-            <form id="bookmark-form" class="bookmarks-form" novalidate>
-              <label><span>公司名称 *</span><input id="bookmark-company" type="text" placeholder="例如：字节跳动" autocomplete="off" /></label>
-              <label><span>投递岗位</span><input id="bookmark-position" type="text" placeholder="例如：前端工程师" autocomplete="off" /></label>
-              <label><span>地点</span><input id="bookmark-location" type="text" placeholder="例如：北京" autocomplete="off" /></label>
-              <label><span>阶段</span><select id="bookmark-status"></select></label>
-              <label class="bookmarks-full"><span>投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" /></label>
-              <label class="bookmarks-full"><span>备注</span><input id="bookmark-note" type="text" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" /></label>
-              <div class="bookmarks-form-actions bookmarks-full">
-                <button id="bookmark-save" class="save-button" type="submit">添加申请</button>
-                <button class="ghost-button" type="button" data-modal-close>取消</button>
-                <span class="bookmarks-message" data-modal-message></span>
+            <form id="bookmark-form" class="bookmarks-form" novalidate data-page-node-id="cFD3srAPLDsmjnkVjAgqwC">
+              <label data-page-node-id="4he5IHc7ZF1Cg1oPs7CgEU"><span data-page-node-id="3hkV8LLaynknmvC8lYSsQ7">公司名称 *</span><input id="bookmark-company" type="text" placeholder="例如：字节跳动" autocomplete="off" data-page-node-id="E6H6dEN683mLVZmbeF3p5S" /></label>
+              <label data-page-node-id="H8cD3bMpWkjcIc7hro2rdd"><span data-page-node-id="FDPAnmcNl2YAmF5pfr3WR6">投递岗位</span><input id="bookmark-position" type="text" placeholder="例如：前端工程师" autocomplete="off" data-page-node-id="AgPci9Ge5PkfYA92oXJrFm" /></label>
+              <label data-page-node-id="U3o1b1PemqigPwcnCD64FP"><span data-page-node-id="3WuPLka5GBeBS62RfwypNu">地点</span><input id="bookmark-location" type="text" placeholder="例如：北京" autocomplete="off" data-page-node-id="LKE2odsRlncJIs9O3QVaRF" /></label>
+              <label data-page-node-id="avLa7ixxxDlLSmCe677Wk9"><span data-page-node-id="6AiisKsIa6V0Oarszqgu8C">阶段</span><select id="bookmark-status" data-page-node-id="1k2NWClrBCyinhHCxprV6G"></select></label>
+              <label class="bookmarks-full" data-page-node-id="2xR5EBAWSi9KS5k21onFzv"><span data-page-node-id="qGmszbjGcah3JHmkzPO4Un">投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" data-page-node-id="d10Qd3AzxXWD3S3ATLuVWf" /></label>
+              <label class="bookmarks-full" data-page-node-id="vynf419G0YKaaZz97tB4fW"><span data-page-node-id="oJq8LkQjtJPKS03Wz0eMa3">备注</span><input id="bookmark-note" type="text" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" data-page-node-id="jaMpe5onXjcwLQYqLetusc" /></label>
+              <div class="bookmarks-form-actions bookmarks-full" data-page-node-id="FTlmQxXBm5mdGRGeIndpxs">
+                <button id="bookmark-save" class="save-button" type="submit" data-page-node-id="MsCgdIY2zDMFPzDXBa5LKe">添加申请</button>
+                <button class="ghost-button" type="button" data-modal-close data-page-node-id="DRgdoPDLYCk9zyqr84uFLs">取消</button>
+                <span class="bookmarks-message" data-modal-message data-page-node-id="leaEMco5Aa0PNwpF54w4L3"></span>
               </div>
             </form>
           </div>
         </div>
+      </div>
+
+      <div class="visualization-view" id="view-visualization" hidden data-page-node-id="Qt3rRYbXZgcS7GPj5y4z8T">
+        <header class="visualization-intro" data-page-node-id="hKzcAkXnkQ2FBTFBf13sY1">
+          <div data-page-node-id="0LWc3FmSNkGqo5FPZd0UZg">
+            <span class="section-kicker" data-page-node-id="0r3HhpvhnArsKmU5PoGF1j">OFFER VISUALIZATION</span>
+            <h2 data-page-node-id="Tm58tMAOSTgfridvteQ08s">offer可视化</h2>
+            <p data-page-node-id="tDTgvwzaA3G9D7SzyFzYUh">把本地投递记录转换成求职节奏、阶段分布、求职漏斗和申请流向。</p>
+          </div>
+          <span class="visualization-badge" data-page-node-id="jCUfScBHxXBscUclFY3fCs">本地数据 · 自动更新</span>
+        </header>
+        <section id="bookmark-insights" class="insights-view" data-page-node-id="uEZgD6a7qsiFLXJF6mq5YU"></section>
+      </div>
+
+      <div class="about-view" id="view-about" hidden data-page-node-id="SLrbGbO83YA6pLTIbSyv8l">
+        <div class="about-page" data-page-node-id="4LAQksGUXwUMZIuu7iYk28">
+          <section class="about-hero" id="about-top" aria-labelledby="about-title" data-page-node-id="EbqffDwH8kynnTSZNvU5lZ">
+            <canvas class="about-canvas" id="about-canvas" aria-hidden="true" data-page-node-id="W7zNJsre9ZBipyaiNF1yDZ"></canvas>
+            <header class="about-page-nav" data-page-node-id="QNfLepD4A3kF1ATdAeCVRh">
+              <a class="about-brand" href="#about-top" data-page-node-id="CZ4Xp0tqyLsV95c9WKYndR">OfferMate<span data-page-node-id="Xd7xy6rltnPeqL2ec6Rche">°</span></a>
+              <span class="about-nav-note" data-page-node-id="Rd72GyQd43lQ7mO3ekRcQT">LOCAL-FIRST RESUME AUTOMATION</span>
+              <span class="about-nav-rule" aria-hidden="true" data-page-node-id="wqaf6Ja1bT7avT4fahAnpf"></span>
+              <a href="#about-capabilities" data-page-node-id="xiEBrJmBK5DfUQKSwrxri7">能力</a>
+              <a href="#about-workflow" data-page-node-id="UvRbCWeskb9nlsFwdYBJbP">路径</a>
+            </header>
+            <div class="about-hero-body" data-page-node-id="NhlzhstgHxdAU8foScYkNE">
+              <div class="about-hero-copy" data-page-node-id="zYc0eTYWDFTvSSPtpJx2PL">
+                <span class="about-index" data-page-node-id="QzZ66fUMklBtnjrmWWDJ7E">01 / INTRODUCTION</span>
+                <h2 id="about-title" data-page-node-id="HzDsn3Czy04EkE0Q11XWfo">让每一次投递，<br  data-page-node-id="XY7GYW5Rg1lrPhy1EyfGBo"/><em data-page-node-id="eTZ1pkCLceGMZExo5lbdr6">都成为通往理想 Offer 的一场远征。</em></h2>
+                <p data-page-node-id="xWsXg32A9ti4HLTmmrZoA0">OfferMate 把简历资料、网页识别与投递节奏，收束成一条清晰而坚定的路径。少一点重复操作，多一点专注，把每一次机会都交到自己手中。</p>
+              </div>
+              <div class="about-hero-figure" aria-hidden="true" data-page-node-id="dC3irTVZ36UG8cWBZu7c8g">
+                <span class="about-float-tag float-tag-blue" data-depth="26" data-page-node-id="QWhze9ThOOkE2lXm3kj1hQ">页面识别</span>
+                <span class="about-float-tag float-tag-gold" data-depth="34" data-page-node-id="B6z1gGGYdN1Pdt31eW6ej0">投递记录</span>
+                <span class="about-float-tag float-tag-mint" data-depth="40" data-page-node-id="6zRK52SqyiDKB3Lvenxv4o">顺序填写</span>
+                <span class="about-float-tag float-tag-rose" data-depth="30" data-page-node-id="ctX1Ritc8haBZBGwnuFCYK">逐项确认</span>
+                <span class="about-float-tag float-tag-indigo" data-depth="36" data-page-node-id="HjgrsuXIIT7MBJQW5ZtitT">本地存储</span>
+                <span class="about-float-tag float-tag-small" data-depth="48" data-page-node-id="caoalcd1KDSnzBcBqYMic3">PROFILE</span>
+                <span class="about-float-blur float-blur-blue" data-depth="18" data-page-node-id="bnyCnX0Vs8aEXLiH8armoL"></span><span class="about-float-blur float-blur-gold" data-depth="24" data-page-node-id="tXmV7z1ctOPAhrDbHznZtD"></span><span class="about-float-blur float-blur-mint" data-depth="21" data-page-node-id="qW3DPovx1ilhXAWiDUjo15"></span><span class="about-float-blur float-blur-soft" data-depth="15" data-page-node-id="bkh6wFJElWxPiG7vzn4ZPz"></span>
+              </div>
+            </div>
+            <div class="about-signal-row" aria-label="OfferMate 核心特点" data-page-node-id="uALnif9bBEQFoECaqTX7Yf">
+              <span data-page-node-id="AXh8vBqaInl6y0070OjqEE"><b data-page-node-id="pLEDpqB1QxOMZSU2N3s6Gq">01</b>本地优先</span><span data-page-node-id="UHbXBlFKatp3XtTH4mlCZ4"><b data-page-node-id="sG369A3DoKJ29Vej2EbKXK">02</b>顺序识别</span><span data-page-node-id="QM8UcAoRP3E5oS9gOeOtOA"><b data-page-node-id="dkGw7jr4HzYIRoxQvc34yU">03</b>逐项确认</span><span class="about-signal-end" data-page-node-id="oj98wjfIpQLyHy4gA1Hqn9">OFFERMATE / 2026</span>
+            </div>
+          </section>
+
+          <section class="about-section" id="about-capabilities" aria-labelledby="capabilities-title" data-page-node-id="MFUIWgf0evAVTS2gYCXsVb">
+            <div class="about-section-head" data-page-node-id="vV6NeB5IPwqp1YLRKaUho2">
+              <span class="about-index" data-page-node-id="jy48FjpCkaUHwTDtmkDpdy">02 / WHAT WE DO</span>
+              <div data-page-node-id="o1RbuUcSWFqAvMpPdpjt6G">
+                <h3 id="capabilities-title" data-page-node-id="YDxPM8WXqNCPZ5nXLqSqT0">把重复的工作交给工具，<br  data-page-node-id="TQBAXlJM2oUyWIG1zrFDPt"/><em data-page-node-id="e5nveORZ0EBxmCA8pSchQq">把重要的决定留给自己。</em></h3>
+                <p data-page-node-id="QJVvN7cVaaiNFKVXW6MRQE">从准备资料到记录进展，OfferMate 让每一个动作都更清楚、更可控。</p>
+              </div>
+            </div>
+            <div class="about-capability-grid" data-page-node-id="dtuo8HC36YeFDnB3Egl0Pg">
+              <article class="about-capability about-capability-wide" data-page-node-id="9gwJ9dEIJo2e1V3sq8glAn">
+                <div class="about-card-top" data-page-node-id="W85BzaNrtn7IzyeEKGH2CL"><span data-page-node-id="4eiKp3OaJr2X1KatTkuJgL">01 / PROFILE</span><span aria-hidden="true" data-page-node-id="GI2H48dS0K5fiVFqHaPqiC">↗</span></div>
+                <h4 data-page-node-id="nleonuPnRG8OM5Dk2GgnYB">一份资料，贯穿每一次机会。</h4>
+                <p data-page-node-id="HEjjBVPLqiTk57DbLLc9VE">结构化保存你的简历、附件与关键信息，编辑一次，长期复用。</p>
+                <div class="about-profile-preview" aria-hidden="true" data-page-node-id="NXOZ1hbtNv0AYApBYXaB5t"><span data-page-node-id="TfAHFse1ns7rJO2n789g4W">PROFILE</span><b data-page-node-id="IwlNtif3XfQNnEDssXuZRL">基本信息</b><i data-page-node-id="8Fn3GUD25hhsJte1MyID5Z"></i><b data-page-node-id="qm3Gmj97AiQUhIAksPTzjn">教育经历</b><i data-page-node-id="kQhykBs0hBR2FMLiKLHHJn"></i><b data-page-node-id="CwnkVQEJhFkR1fFIQm0tH3">项目经历</b><i data-page-node-id="EIZAAfHnVGyqyOkoFhOHwH"></i></div>
+              </article>
+              <article class="about-capability" data-page-node-id="F9Jvzg4AHAVL6EcBBKniDU">
+                <div class="about-card-top" data-page-node-id="HEALaUbfz5MOF1jryPkRLY"><span data-page-node-id="fGqMP2Gt93iVBGNERJic8J">02 / FILL</span><span aria-hidden="true" data-page-node-id="Ho1Qu1CKHVUdcTh7q1mGUG">↗</span></div>
+                <h4 data-page-node-id="FRQBk9yc6FoNkhZtvZ8LDC">从上到下，逐项抵达。</h4>
+                <p data-page-node-id="doiygX4jQKlzFdVbakLLuG">识别页面字段，按视觉顺序填写。每一步都有状态，也都由你掌握节奏。</p>
+                <div class="about-sequence-preview" aria-hidden="true" data-page-node-id="1BAByC8QSZYLqmcdvSz5FE"><span class="is-done" data-page-node-id="x4ojFoI6oJaTAkUEaQCD51">01</span><span class="is-done" data-page-node-id="egUMbPyD1SemG5STuQIKSR">02</span><span data-page-node-id="vr226QdHFxBpcAu2zCKgHz">03</span><span data-page-node-id="zZ39OpeDH4AbDm5SUvrBT5">04</span><b data-page-node-id="LQTc3LRthDtPYuRITtRCwl">PAGE ORDER</b></div>
+              </article>
+              <article class="about-capability" data-page-node-id="gFn8ffG2PEBf6tLZ0PTMCh">
+                <div class="about-card-top" data-page-node-id="FXUA0t3KjyekjADG1c74iq"><span data-page-node-id="swOt2nHRMtyszmSPDjaUoE">03 / TRACK</span><span aria-hidden="true" data-page-node-id="3vO0RDUDjHSf6xTHwx6KxE">↗</span></div>
+                <h4 data-page-node-id="4mZCCjzM6y9gmzFotAA1T7">把投递，变成一条可见的路径。</h4>
+                <p data-page-node-id="OacypKG8AXnkroUAsTulUF">记录公司、岗位和阶段，看到节奏，也看到下一步该去哪里。</p>
+                <div class="about-track-preview" aria-hidden="true" data-page-node-id="beTtA8w20iPUaIGluddu7k"><i data-page-node-id="EtPt8kgKD10y6SQrRSFT0Q"></i><i data-page-node-id="eMUCtOF6EE0jdjUeibj2oe"></i><i data-page-node-id="3EJFEgeGD42892UasTkQIo"></i><i data-page-node-id="G0BtG1ojaOuCAFDV5OAh0M"></i><span data-page-node-id="A63bwxmCPCeolePkTX97yj"></span></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="about-outcomes" aria-labelledby="outcomes-title" data-page-node-id="1Fqv0gMixFMLuNxhK8Uu2P">
+            <div class="about-section-head about-section-head-compact" data-page-node-id="ouemIPtItclgXbQWhwLbv3">
+              <span class="about-index" data-page-node-id="8e2wYMFYjONpkgOsHSdQjZ">03 / OUTCOMES</span>
+              <h3 id="outcomes-title" data-page-node-id="IsjYN7wehP7fEa7P0HxWsb">清晰、准确，随时准备出发。</h3>
+            </div>
+            <div class="about-outcome-grid" data-page-node-id="qJlVBVaa0gpAJe5K4yeOur">
+              <div data-page-node-id="WnvBHAFER0Xux01oEeNRyC"><strong data-page-node-id="V7GQ14RI2oCzXbiEi5x1gW">14</strong><span data-page-node-id="MabKEGkiltS70nmZetjfqs">资料分区</span></div>
+              <div data-page-node-id="1nQ0OjTXlgu3ksdW9RcDJ1"><strong data-page-node-id="6bviMFHc0g8D6dPpXsAPic">0</strong><span data-page-node-id="k8SiVG0esnpcLui0aicOy9">简历值发送给 AI</span></div>
+              <div data-page-node-id="8M1qbm14fkAT0eEnAuejjl"><strong data-page-node-id="J0Z1S7Jzol2hDv5ZdeYRr2">1</strong><span data-page-node-id="Jzh4cKBuzBTlG2y9sJMrwn">条顺序填写路径</span></div>
+              <div class="about-outcome-note" data-page-node-id="R6YORAjnZQMHkhU8JLaqos"><span data-page-node-id="03qWSJszXqVuJUx5cBV2Ev">LOCAL CONTROL</span><p data-page-node-id="r9tKiYYE0eclmkLFQV7Fpp">你的资料留在浏览器本地。识别、确认与写入，都在你的视线之内。</p></div>
+            </div>
+          </section>
+
+          <section class="about-section about-workflow" id="about-workflow" aria-labelledby="workflow-title" data-page-node-id="e0ny8Hng9Vq52Xjx3ETEe3">
+            <div class="about-section-head" data-page-node-id="NjmIVy0z18Nc8GqKNf6bPv">
+              <span class="about-index" data-page-node-id="5fTcvoNiTDoxWNEHabLxGz">04 / HOW IT WORKS</span>
+              <div data-page-node-id="pbEEl62qSuCpcjlcum4km5">
+                <h3 id="workflow-title" data-page-node-id="rTrRGFupp0kPk8ssTSkcCI">从资料到进展，<br  data-page-node-id="a4XhHtJ74PqjN2KChdv4NC"/><em data-page-node-id="kyiq7bzFjI7aZvFznxgHQA">每一步都有回应。</em></h3>
+                <p data-page-node-id="CDIJnEmWvWjNY8YWaSTRo7">把复杂流程拆成四个清晰动作，保持人在环，保持始终可控。</p>
+              </div>
+            </div>
+            <ol class="about-step-list" data-page-node-id="XYCbE25WP9p2vHVAlroLX0">
+              <li data-page-node-id="EOAlOTvLOPpE4tnLN5ev3x"><span data-page-node-id="ImRgP1Bjo0p8Kxz4hSmhXg">01</span><div data-page-node-id="aZUHiYyZBGpaZLG9wQi1ot"><h4 data-page-node-id="7OQHzBEmZq8K4Q8Cm4lmg7">保存资料</h4><p data-page-node-id="Jk2GyBleYGzZzvjvrFELHQ">在编辑简历页建立你的本地资料库。</p></div><b data-page-node-id="KFbT3auOR0EaNPNF7y8BNl">↘</b></li>
+              <li data-page-node-id="AA4Ow1ko5CDGHW8alcDF24"><span data-page-node-id="ulBtjXjK3bfEMVKo44ZBGR">02</span><div data-page-node-id="bSeaH42ZCwuxWTJneblFaP"><h4 data-page-node-id="YzpMooB0uPoHbcQPqmwupQ">识别页面</h4><p data-page-node-id="UH08wwDpSkDqAAHeQERqU7">打开招聘网页，让 OfferMate 读取可见字段。</p></div><b data-page-node-id="eeRHBtnnwGKXgevH0hzKFD">↘</b></li>
+              <li data-page-node-id="HFDKZMsEinA9PQIsymQKMD"><span data-page-node-id="rAzXEozmfBKJ29kuin85vg">03</span><div data-page-node-id="M1W4kPNa6wGJ3XEwhsGTOK"><h4 data-page-node-id="F45xrkf1mt3vyO6Sq5fbH2">逐项确认</h4><p data-page-node-id="M3h8SGMG3J5U73DA7Ts8dw">默认跳过已有内容，必要时由你决定是否覆盖。</p></div><b data-page-node-id="ItsjeknZJ5cnD9aPIKYIZJ">↘</b></li>
+              <li data-page-node-id="TDVADqEQYLUckGGvAY2wzM"><span data-page-node-id="c68BFDQS10MPr1lwBHV9yD">04</span><div data-page-node-id="mFdX0KtHSa62xyTRlDSwvJ"><h4 data-page-node-id="4qVtmV66pZpzQxWvyNapKJ">追踪投递</h4><p data-page-node-id="F6hhHb4dEXXPfW8h3xwBQN">记录每次申请，观察节奏，走向下一站。</p></div><b data-page-node-id="3VffQEBmb4uHQWoCMF2zn6">→</b></li>
+            </ol>
+          </section>
+
+          <section class="about-privacy" aria-labelledby="privacy-title" data-page-node-id="wZf2GoOcbBgDfdlN3ti1SD">
+            <span class="about-index" data-page-node-id="qfMuV9zITbmKbNy5Cyd0YH">05 / YOUR CONTROL</span>
+            <div data-page-node-id="IXE1F68Nr4L4X7XMBMgain"><h3 id="privacy-title" data-page-node-id="53HiGKG09c6kAXxOIxaog4">简历是你的，<br  data-page-node-id="Z0QBGhwPclSg8eohrtj5pc"/>每一次写入也应该由你决定。</h3><p data-page-node-id="tzBQngSr2zaeeaDOVmcN9X">OfferMate 的设计原则很简单：本地优先、规则优先、用户确认优先。</p></div>
+            <a class="about-hero-action" href="#about-top" data-page-node-id="L9qtf3a12CsEPFzBOpYrlb"><span data-page-node-id="9iy166LGXEj18tPRcHKKZU">回到顶部</span><span aria-hidden="true" data-page-node-id="qdE0MUwRJxfcNpPlxpnfbv">↑</span></a>
+          </section>
+
+          <footer class="about-footer" data-page-node-id="Rj9BNoWLPSR00CTcoTilP7"><span data-page-node-id="Ey5p9hiVX6z5LDmZUuI80H">OFFERMATE / A CLEARER WAY FORWARD</span><span data-page-node-id="EWWRz8wa2l0cBffu0OhrB6">© 2026</span></footer>
+        </div>
+
+        <aside class="about-support-dock" id="about-support" aria-label="赞赏与意见反馈" data-page-node-id="j1HEHMcyHfOxAaikdv74j6">
+          <div class="about-dock-label" data-page-node-id="Gs4ecn1EA7meJ7Yh1dl6HR"><span data-page-node-id="NnmvzrQXZPqPQIKOQDHJIG">支持与反馈</span><i aria-hidden="true" data-page-node-id="a1OHPaD2D6ozHe1RKdqHMX"></i></div>
+          <details class="about-dock-item" open data-page-node-id="rypeTfk7w8dSgqtGqB1kxb">
+            <summary data-page-node-id="FZQEGpS8bpoQm8ZNCJM9cJ"><span data-page-node-id="grSOMFClnpoW6CEmTgiKuM">赞赏 OfferMate</span><b aria-hidden="true" data-page-node-id="H7dMBzKs5iIfF0vTNKTY3Z">−</b></summary>
+            <div class="about-dock-body" data-page-node-id="GwySCeQgDgm2CMf4jgIRpD">
+              <p data-page-node-id="Tydbnk8DknJcZt3knCeCWI">如果它帮你省下了一点时间，欢迎请我喝杯咖啡。</p>
+              <div class="support-qr-crop" data-page-node-id="S4GE4AKTgCUSK5GCJoDmrI"><img src="./assets/reward-code.jpg" alt="OfferMate 赞赏码" data-page-node-id="R6RHjoB3Zd5ZzpYFd4v7wy" /></div>
+              <small data-page-node-id="w0E3TjSFNbUIgYYln4hzcK">扫码支持继续打磨</small>
+            </div>
+          </details>
+          <details class="about-dock-item" data-page-node-id="xYxlStpd3G4MOOiFeIwEGo">
+            <summary data-page-node-id="PjbAygSXCJDT7ySpN3hxJU"><span data-page-node-id="giIfiWmvcQKQ43wC2D8CBJ">意见反馈</span><b aria-hidden="true" data-page-node-id="AGC78YKLRjW66EUV3lBFA6">＋</b></summary>
+            <div class="about-dock-body" data-page-node-id="B3cfjUwgnlTl5wGzXmyuvQ">
+              <p data-page-node-id="29tdI2kJ8JLRqlDlIE5JrI">字段不匹配、页面适配或任何新想法，都欢迎留下。</p>
+              <a class="about-dock-link" href="https://my.feishu.cn/share/base/form/shrcnw5QcksYMFfc0nqChR2HIML" target="_blank" rel="noopener noreferrer" data-page-node-id="CxIS3J6LM5DQiDLRDpKeC6"><span data-page-node-id="DIwxAtrpw55iNHv6m6W7qY">打开反馈表</span><b aria-hidden="true" data-page-node-id="B3sTH3wwDYA5X4WxuEhSf4">↗</b></a>
+            </div>
+          </details>
+        </aside>
+      </div>
       </div>
     </main>
 
@@ -200,6 +383,7 @@
     <script defer src="./resume-schema.js"></script>
     <script defer src="./company-bookmarks.js"></script>
     <script defer src="./ai-permissions.js"></script>
+    <script defer src="./about-effects.js"></script>
     <script defer src="./app.js"></script>
   </body>
 </html>
