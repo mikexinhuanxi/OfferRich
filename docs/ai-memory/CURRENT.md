@@ -5,7 +5,7 @@
 - 路径：`/Users/mike/Desktop/vibe_coding/offer`
 - 代码版本：`package.json` / `manifest.json` 均为 `1.0.0`（正式版）
 - Git 基线：`master`，`66e0467 feat: 发布 OfferMate 1.0.0 正式版`
-- 工作区状态：1.0.0 正式版已完成静态验证、提交并推送 GitHub；Edge 压缩包待交付
+- 工作区状态：1.0.0 正式版已完成静态验证、提交并推送 GitHub；Edge 压缩包已生成：`dist/Offer-Edge-1.0.0.zip`
 
 ## 一句话状态
 
