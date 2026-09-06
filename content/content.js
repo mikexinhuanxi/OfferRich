@@ -901,7 +901,7 @@ function ensureOverlay() {
       .box{width:290px;padding:14px 16px;color:#172033;background:rgba(255,255,255,.98);border:1px solid #dbe3ef;border-radius:14px;box-shadow:0 16px 42px rgba(18,29,53,.2);font:13px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
       .title{font-weight:750;margin-bottom:6px}.line{display:flex;justify-content:space-between;gap:10px;color:#667085}.current{margin-top:8px;padding:8px 10px;color:#2446b7;background:#eef2ff;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     </style>
-    <div class="box"><div class="title">OfferMate</div><div class="line"><span data-status>准备中</span><span data-progress>0 / 0</span></div><div class="current" data-current>正在识别页面字段…</div></div>`;
+    <div class="box"><div class="title">OfferRich</div><div class="line"><span data-status>准备中</span><span data-progress>0 / 0</span></div><div class="current" data-current>正在识别页面字段…</div></div>`;
   document.documentElement.append(host);
   runtime.overlay = host;
   return host;

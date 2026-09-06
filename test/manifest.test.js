@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
 test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async () => {
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, "OfferMate");
-  assert.equal(manifest.action.default_title, "打开 OfferMate");
+  assert.equal(manifest.name, "OfferRich");
+  assert.equal(manifest.version, "1.0.1");
+  assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.optional_host_permissions, [
@@ -47,11 +48,17 @@ test("不支持的页面点击图标会打开引导弹窗，并可跳转简历�
   assert.match(app, /location\.hash/);
 });
 
-test("悬浮窗支持拖动、自动填写、标题匹配、资料行定位和双击手动填写", async () => {
+test("悬浮窗支持拖动、自动填写、标题匹配、资料行定位、单击复制和双击手动填写", async () => {
   const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
   assert.match(floatingUi, /data-drag-handle/);
   assert.match(floatingUi, /data-tab="auto"/);
   assert.match(floatingUi, /data-tab="manual"/);
+  assert.match(floatingUi, /copyManualValue/);
+  assert.match(floatingUi, /navigator\.clipboard\?\.writeText/);
+  assert.match(floatingUi, /document\.execCommand\("copy"\)/);
+  assert.match(floatingUi, /offerClipboardFallback/);
+  assert.match(floatingUi, /event\.detail === 1/);
+  assert.match(floatingUi, /单击复制/);
   assert.match(floatingUi, /addEventListener\("dblclick"/);
   assert.match(floatingUi, /fillEntryIntoElement/);
   assert.match(floatingUi, /data-resume-nav/);

@@ -272,7 +272,7 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   assert.match(html, /company-bookmarks\.js/);
   assert.match(html, /data-view-tab="bookmarks"/);
   assert.match(html, /id="view-bookmarks"/);
-  assert.match(html, /<h1 id="page-title"[^>]*>OfferMate<\/h1>/);
+  assert.match(html, /<h1 id="page-title"[^>]*>OfferRich<\/h1>/);
   assert.doesNotMatch(html, /class="tracker-title"/);
   assert.match(html, /id="bookmark-date-range"/);
   assert.match(html, /id="bookmark-calendar-start"/);
@@ -302,8 +302,8 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   assert.match(app, /OfferCompanyBookmarks/);
   assert.match(app, /findSameBookmark/);
   assert.match(app, /showView/);
-  assert.match(app, /resume: \{ title: "OfferMate"/);
-  assert.match(app, /bookmarks: \{ title: "OfferMate"/);
+  assert.match(app, /resume: \{ title: "OfferRich"/);
+  assert.match(app, /bookmarks: \{ title: "OfferRich"/);
   assert.match(app, /function renderDatePicker\(\)/);
   assert.match(app, /data-calendar-side/);
   assert.match(app, /selectBookmarkDate/);

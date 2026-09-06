@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "OfferMate",
-  "version": "1.0.0",
+  "name": "OfferRich",
+  "version": "1.0.1",
   "description": "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。",
   "permissions": [
     "activeTab",
@@ -18,7 +18,7 @@
     "https://*.maas.aliyuncs.com/*"
   ],
   "action": {
-    "default_title": "打开 OfferMate"
+    "default_title": "打开 OfferRich"
   },
   "background": {
     "service_worker": "background.js"

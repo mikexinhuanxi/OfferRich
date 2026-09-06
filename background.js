@@ -246,7 +246,7 @@ async function openGatePopup() {
       height: 340
     }, done));
   } catch (error) {
-    console.warn("OfferMate 引导弹窗打开失败：", error);
+    console.warn("OfferRich 引导弹窗打开失败：", error);
   }
 }
 
@@ -262,7 +262,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   try {
     await injectAndToggleFloatingUi(tab.id);
   } catch (error) {
-    console.warn("OfferMate 浮窗打开失败：", error);
+    console.warn("OfferRich 浮窗打开失败：", error);
   }
 });
 

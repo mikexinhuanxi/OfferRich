@@ -242,10 +242,10 @@ function renderNav() {
 }
 
 const VIEW_META = {
-  resume: { title: "OfferMate", eyebrow: "RESUME PROFILE" },
-  bookmarks: { title: "OfferMate", eyebrow: "APPLICATION TRACKER" },
+  resume: { title: "OfferRich", eyebrow: "RESUME PROFILE" },
+  bookmarks: { title: "OfferRich", eyebrow: "APPLICATION TRACKER" },
   visualization: { title: "offer可视化", eyebrow: "OFFER VISUALIZATION" },
-  about: { title: "OfferMate", eyebrow: "ABOUT OFFERMATE" }
+  about: { title: "OfferRich", eyebrow: "ABOUT OFFERRICH" }
 };
 const VIEW_STORAGE_KEY = "offerOptionsView";
 

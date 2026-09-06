@@ -59,7 +59,7 @@ if ((!OPENAI_API_KEY && !DASHSCOPE_API_KEY) || !PROXY_TOKEN) {
   process.exitCode = 1;
 } else {
   createServer(handleRequest).listen(PORT, HOST, () => {
-    console.log(`OfferMate AI 代理已启动：http://${HOST}:${PORT}`);
+    console.log(`OfferRich AI 代理已启动：http://${HOST}:${PORT}`);
   });
 }
 
