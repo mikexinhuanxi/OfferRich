@@ -1,4 +1,4 @@
-const { MAJOR_CATEGORY_OPTIONS, OPTION_SETS, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const { CUSTOM_RESUME_SECTION, MAJOR_CATEGORY_OPTIONS, OPTION_SETS, RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { endpointToPermissionPattern, isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
 const {
@@ -110,13 +110,15 @@ let suppressCardClick = false;
 let state = createInitialState();
 
 function createInitialState() {
-  return Object.fromEntries(
+  const initial = Object.fromEntries(
   RESUME_SCHEMA.map((section) => [
     section.id,
     section.repeatable
       ? Array.from({ length: section.initialItems ?? 1 }, () => makeItem(section))
       : makeItem(section)
   ]));
+  initial[CUSTOM_RESUME_SECTION.id] = [makeItem(CUSTOM_RESUME_SECTION)];
+  return initial;
 }
 
 function makeItem(section) {
@@ -209,7 +211,43 @@ function renderItem(section, item, itemIndex) {
     </article>`;
 }
 
+function renderCustomItem(section, item, itemIndex) {
+  const fields = section.fields.map((field) => `
+    <div class="field ${field.fullWidth ? "field-full" : ""}">
+      <label for="${section.id}.${itemIndex}.${field.id}">${escapeHtml(field.label)}</label>
+      ${renderControl(section, field, item, itemIndex)}
+    </div>`).join("");
+  const removeButton = state[section.id].length > 1
+    ? `<button class="remove-button" type="button" data-action="remove" data-section="${section.id}" data-index="${itemIndex}">删除本条</button>`
+    : "";
+
+  return `
+    <article class="custom-item">
+      <div class="item-heading"><span>${String(itemIndex + 1).padStart(2, "0")}</span>${removeButton}</div>
+      <div class="field-grid">${fields}</div>
+    </article>`;
+}
+
+function renderCustomSection(section) {
+  const items = Array.isArray(state[section.id]) ? state[section.id] : [];
+  const itemMarkup = items.map((item, index) => renderCustomItem(section, item, index)).join("");
+  return `
+    <section class="form-section custom-section" id="section-${section.id}">
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">LOCAL ONLY</span>
+          <h2>${escapeHtml(section.title)}</h2>
+        </div>
+        <span class="field-count">${section.fields.length} 个文本字段 · 仅本地</span>
+      </div>
+      <p class="custom-description">可自由添加小标题和内容，仅作为本地简历资料保存，不参与网页字段匹配、手动填写或自动填写。</p>
+      ${itemMarkup}
+      <button class="add-button" type="button" data-action="add" data-section="${section.id}"><span>＋</span>添加一项</button>
+    </section>`;
+}
+
 function renderSection(section) {
+  if (section.customRows) return renderCustomSection(section);
   const items = section.repeatable ? state[section.id] : [state[section.id]];
   const itemMarkup = items.map((item, index) => renderItem(section, item, index)).join("");
   const addText = items.length ? section.continueLabel ?? section.addLabel : section.addLabel;
@@ -232,11 +270,11 @@ function renderSection(section) {
 }
 
 function render() {
-  form.innerHTML = RESUME_SCHEMA.map(renderSection).join("");
+  form.innerHTML = RESUME_EDITOR_SCHEMA.map(renderSection).join("");
 }
 
 function renderNav() {
-  nav.innerHTML = RESUME_SCHEMA
+  nav.innerHTML = RESUME_EDITOR_SCHEMA
     .map((section) => `<a href="#section-${section.id}">${escapeHtml(section.title)}</a>`)
     .join("");
 }
@@ -310,6 +348,10 @@ function mergeStoredState(stored) {
     } else if (stored[section.id] && typeof stored[section.id] === "object") {
       initial[section.id] = mergeStoredItem(section, stored[section.id]);
     }
+  }
+  if (Array.isArray(stored[CUSTOM_RESUME_SECTION.id]) && stored[CUSTOM_RESUME_SECTION.id].length) {
+    initial[CUSTOM_RESUME_SECTION.id] = stored[CUSTOM_RESUME_SECTION.id]
+      .map((item) => mergeStoredItem(CUSTOM_RESUME_SECTION, item));
   }
   return initial;
 }
@@ -536,7 +578,15 @@ form.addEventListener("input", (event) => {
   const control = event.target.closest("[data-field]");
   if (!control) return;
   const { section, index, field } = control.dataset;
+  if (section === CUSTOM_RESUME_SECTION.id) {
+    const item = state[section]?.[Number(index)];
+    if (!item || !Object.prototype.hasOwnProperty.call(item, field)) return;
+    item[field] = control.value;
+    scheduleSave();
+    return;
+  }
   const target = RESUME_SCHEMA.find((item) => item.id === section);
+  if (!target) return;
   const item = target.repeatable ? state[section][Number(index)] : state[section];
   const isCheckbox = control.type === "checkbox";
   if (control.dataset.subfield) {
@@ -561,7 +611,18 @@ form.addEventListener("input", (event) => {
 form.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
-  const section = RESUME_SCHEMA.find((item) => item.id === button.dataset.section);
+  const section = RESUME_EDITOR_SCHEMA.find((item) => item.id === button.dataset.section);
+  if (!section) return;
+  if (section.customRows) {
+    if (button.dataset.action === "add") state[section.id].push(makeItem(section));
+    if (button.dataset.action === "remove" && state[section.id].length > 1) {
+      state[section.id].splice(Number(button.dataset.index), 1);
+    }
+    render();
+    scheduleSave();
+    document.querySelector(`#section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   if (button.dataset.action === "add") {
     state[section.id].push(makeItem(section));
   }

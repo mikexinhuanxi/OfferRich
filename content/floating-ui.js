@@ -294,8 +294,6 @@ function targetName(element) {
   return label || aria || placeholder || name || element.tagName.toLowerCase();
 }
 
-let locateTimer = 0;
-
 function scrollManualEntryIntoView(button) {
   const preview = root.querySelector("[data-resume-preview]");
   if (!preview || !button) return;
@@ -304,29 +302,6 @@ function scrollManualEntryIntoView(button) {
   const rowTop = preview.scrollTop + buttonRect.top - previewRect.top;
   const centerOffset = Math.max(8, (preview.clientHeight - buttonRect.height) / 2);
   preview.scrollTo({ top: Math.max(0, rowTop - centerOffset), behavior: "smooth" });
-}
-
-function locateSelectedTarget() {
-  if (!root || !profile) return;
-  const manualPanel = root.querySelector('[data-panel="manual"]');
-  if (manualPanel.hidden || !selectedTarget?.isConnected) return;
-  const analysis = engine.analyze(profile, {});
-  const match = analysis.matches.find((item) => item.target?.element === selectedTarget);
-  if (!match) return;
-  const button = root.querySelector('[data-entry-key="' + CSS.escape(match.sourceKey || match.entry.key) + '"]');
-  if (!button) return;
-  root.querySelectorAll("[data-entry-key].matched-title").forEach((node) => node.classList.remove("matched-title"));
-  root.querySelectorAll("[data-section-link].active").forEach((node) => node.classList.remove("active"));
-  button.classList.add("matched-title");
-  root.querySelector('[data-section-link="' + CSS.escape(match.entry.sectionId) + '"]')?.classList.add("active");
-  scrollManualEntryIntoView(button);
-  setMessage("已定位到“" + match.entry.sectionTitle + " · " + match.entry.label + "”，双击即可填入。");
-  window.setTimeout(() => button.classList.remove("matched-title"), 2400);
-}
-
-function scheduleLocateSelectedTarget() {
-  window.clearTimeout(locateTimer);
-  locateTimer = window.setTimeout(locateSelectedTarget, 180);
 }
 
 function updateSelectedTarget(element) {
@@ -338,17 +313,12 @@ function updateSelectedTarget(element) {
   const badge = root.querySelector("[data-selected-target]");
   badge.textContent = "已选择：" + selectedTargetLabel;
   badge.classList.add("selected");
-  scheduleLocateSelectedTarget();
 }
 
 function trackPageTarget(event) {
   if (event.target?.dataset?.offerClipboardFallback) return;
   if (event.target === host || host?.contains?.(event.target)) return;
   updateSelectedTarget(event.target);
-}
-
-function elementFromSelectionNode(node) {
-  return node instanceof Element ? node : node?.parentElement ?? null;
 }
 
 function selectionSectionContext(element) {
@@ -373,7 +343,7 @@ function selectionSectionContext(element) {
 }
 
 function directTargetNearTitle(selectionElement) {
-  const controlSelector = 'input:not([type="hidden"]):not([type="file"]),textarea,select,[contenteditable="true"],[role="combobox"]';
+  const controlSelector = 'input:not([type="hidden"]):not([type="file"]),textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"]';
   const label = selectionElement.closest("label");
   const labelledControl = label?.control || label?.querySelector(controlSelector);
   if (engine.targetFromElement(labelledControl)) return labelledControl;
@@ -384,6 +354,60 @@ function directTargetNearTitle(selectionElement) {
   ].join(","));
   const nearbyControl = container?.querySelector(controlSelector);
   return engine.targetFromElement(nearbyControl) ? nearbyControl : null;
+}
+
+const FIELD_TITLE_SELECTOR = [
+  "label", "legend", ".el-form-item__label", ".ant-form-item-label", ".arco-form-item-label",
+  ".form-label", ".FormLabel", "[class*='form-label']", "[class*='FormLabel']",
+  ".field-label", ".field-title", "[class*='fieldLabel']", "[class*='fieldTitle']"
+].join(",");
+const FIELD_TITLE_CONTROL_SELECTOR = 'input:not([type="hidden"]):not([type="file"]),textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"]';
+
+function cleanFieldTitleText(element) {
+  return String(element?.textContent ?? "")
+    .replace(/^[\s*＊•·]+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function titleIsNearControl(titleElement, control) {
+  if (!titleElement || !control) return false;
+  const titleRect = titleElement.getBoundingClientRect();
+  const controlRect = control.getBoundingClientRect();
+  if (!titleRect.width || !titleRect.height || !controlRect.width || !controlRect.height) return false;
+
+  const titleCenterY = titleRect.top + titleRect.height / 2;
+  const controlCenterY = controlRect.top + controlRect.height / 2;
+  const horizontalGap = controlRect.left - titleRect.right;
+  const verticalDistance = Math.abs(controlCenterY - titleCenterY);
+  if (horizontalGap >= -12 && horizontalGap <= 380 && verticalDistance <= Math.max(34, controlRect.height * 0.8)) return true;
+
+  const verticalGap = controlRect.top - titleRect.bottom;
+  const horizontalOverlap = Math.min(titleRect.right, controlRect.right) - Math.max(titleRect.left, controlRect.left);
+  return verticalGap >= -10
+    && verticalGap <= 90
+    && (horizontalOverlap > 0 || Math.abs((titleRect.left + titleRect.width / 2) - (controlRect.left + controlRect.width / 2)) <= controlRect.width * 0.65);
+}
+
+function fieldTitleElementForClick(element) {
+  if (!(element instanceof Element) || element.closest(FIELD_TITLE_CONTROL_SELECTOR)) return null;
+  const semanticTitle = element.closest(FIELD_TITLE_SELECTOR);
+  if (semanticTitle) {
+    const nestedControls = semanticTitle.querySelectorAll(FIELD_TITLE_CONTROL_SELECTOR);
+    if (![...nestedControls].some((control) => control.matches('input[type="radio"],input[type="checkbox"],[role="radio"]'))) {
+      const target = directTargetNearTitle(semanticTitle);
+      if (target && titleIsNearControl(semanticTitle, target)) return semanticTitle;
+    }
+  }
+
+  for (let node = element, depth = 0; node && depth < 3; node = node.parentElement, depth += 1) {
+    if (node.querySelector(FIELD_TITLE_CONTROL_SELECTOR)) continue;
+    const title = cleanFieldTitleText(node);
+    if (title.length < 2 || title.length > 80) continue;
+    const target = directTargetNearTitle(node);
+    if (target && titleIsNearControl(node, target)) return node;
+  }
+  return null;
 }
 
 function chooseTitleMatch(titleMatches, selectionElement) {
@@ -429,22 +453,19 @@ function focusMatchedEntry(entry, selectedTitle, target) {
   return true;
 }
 
-function trackSelectedTitle() {
+function trackFieldTitleClick(event) {
   if (!root || !host || host.style.display === "none" || !profile) return;
-  window.requestAnimationFrame(() => {
-    const selection = window.getSelection();
-    const selectedTitle = selection?.toString().replace(/\s+/g, " ").trim() || "";
-    if (selection?.isCollapsed || selectedTitle.length < 2 || selectedTitle.length > 80) return;
-    const selectionElement = elementFromSelectionNode(selection.anchorNode);
-    if (!selectionElement || selectionElement.closest("#offer-sequential-autofill-overlay")) return;
-    const match = chooseTitleMatch(
-      matchEntriesForTitle(manualEntries, selectedTitle, selectionSectionContext(selectionElement)),
-      selectionElement
-    );
-    if (!match || !focusMatchedEntry(match.entry, selectedTitle, match.target)) {
-      setMessage('没有找到与标题“' + selectedTitle + '”对应的已填写资料。', true);
-    }
-  });
+  if (event.target?.dataset?.offerClipboardFallback || event.target === host || host.contains?.(event.target)) return;
+  const titleElement = fieldTitleElementForClick(event.target);
+  if (!titleElement) return;
+  const title = cleanFieldTitleText(titleElement);
+  const match = chooseTitleMatch(
+    matchEntriesForTitle(manualEntries, title, selectionSectionContext(titleElement)),
+    titleElement
+  );
+  if (!match || !focusMatchedEntry(match.entry, title, match.target)) {
+    setMessage('没有找到与标题“' + title + '”对应的已填写资料。', true);
+  }
 }
 
 function bindDrag() {
@@ -563,7 +584,6 @@ function showTab(tabName) {
   root.querySelectorAll("[data-panel]").forEach((panel) => {
     panel.hidden = panel.dataset.panel !== tabName;
   });
-  if (tabName === "manual") scheduleLocateSelectedTarget();
 }
 
 function detectCompanyContext() {
@@ -886,7 +906,7 @@ function create() {
     '<div class="actions"><button class="primary" type="button" data-start>开始顺序填写</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div>',
     "</div>",
     '<div class="panel manual-panel" data-panel="manual" hidden>',
-    '<div class="manual-tip"><span data-selected-target>尚未选择网页输入框</span><small>单击资料值复制；先点击输入框，再双击资料即可填入</small></div>',
+    '<div class="manual-tip"><span data-selected-target>尚未选择网页输入框</span><small>先点击要填写的输入框，再直接点击前面的字段标题定位资料；单击资料值复制，双击资料即可填入</small></div>',
     '<div class="resume-layout"><nav class="resume-nav" data-resume-nav></nav><main class="resume-preview" data-resume-preview></main></div>',
     "</div>",
     '<div class="panel bookmarks-panel" data-panel="bookmarks" hidden>',
@@ -906,7 +926,7 @@ function create() {
   bindEvents();
   document.addEventListener("focusin", trackPageTarget, true);
   document.addEventListener("pointerdown", trackPageTarget, true);
-  document.addEventListener("pointerup", trackSelectedTitle, true);
+  document.addEventListener("click", trackFieldTitleClick, true);
 }
 
 function styles() {

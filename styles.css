@@ -546,6 +546,8 @@ button, input, select, textarea { font: inherit; }
 .upload-area span { font-size: 13px; }
 
 .experience-item + .experience-item { margin-top: 18px; padding-top: 24px; border-top: 1px solid var(--line); }
+.custom-description { margin: -8px 0 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.custom-item + .custom-item { margin-top: 18px; padding-top: 24px; border-top: 1px solid var(--line); }
 .item-heading { margin-bottom: 18px; }
 .item-heading > span { display: grid; place-items: center; width: 34px; height: 34px; color: var(--primary); background: var(--primary-soft); border-radius: 10px; font-weight: 800; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }

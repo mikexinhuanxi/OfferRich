@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "../resume-schema.js";
 import "../content/matcher.js";
 
-const { RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const { RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 const { buildProfileEntries, matchEntriesForTitle, matchEntryForTitle, matchEntriesToTargets, mergeAiMappings, normalizeText, scoreMatch, sectionTitleMatches, splitRegionValue, valueMatches } = globalThis.OfferFieldMatcher;
 
 function blankProfile() {
@@ -29,6 +29,17 @@ test("简历条目保持 schema 从上到下的顺序", () => {
     "education.0.failedCourseCount",
     "englishAbility.0.level"
   ]);
+});
+
+test("自定义信息只保存在设置页，不生成可匹配的简历条目", () => {
+  const profile = blankProfile();
+  profile.customInfo = [{ subtitle: "个人主页", content: "https://example.com" }];
+  const entries = buildProfileEntries(profile, RESUME_EDITOR_SCHEMA);
+
+  assert.equal(entries.some((entry) => entry.sectionId === "customInfo"), false);
+  assert.deepEqual(matchEntriesToTargets(entries, [
+    target(100, { label: "个人主页", controlType: "input" })
+  ]), []);
 });
 
 test("中文标签、英文 name 和占位文案都能参与匹配", () => {
@@ -375,7 +386,7 @@ test("下拉选项的内部数值和显示文字分别匹配，地区后缀可�
   assert.equal(valueMatches("河北省", 0, "河南"), false);
 });
 
-test("选中网页标题后会匹配资料项，并用分区上下文消除同名歧义", () => {
+test("网页标题匹配资料项，并用分区上下文消除同名歧义", () => {
   const profile = blankProfile();
   profile.basicInfo = { name: "张三", phone: "13800000000" };
   profile.familyMember = [{ name: "张父" }];

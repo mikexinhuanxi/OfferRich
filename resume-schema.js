@@ -304,12 +304,28 @@ const RESUME_SCHEMA = Object.freeze([
   }
 ]);
 
+// 这是设置页专用的本地补充分区。它不属于目标网页的在线简历字段，
+// 因此不会放进 RESUME_SCHEMA，也不会被内容脚本消费或参与匹配。
+const CUSTOM_RESUME_SECTION = Object.freeze({
+  id: "customInfo",
+  title: "自定义信息",
+  editorOnly: true,
+  customRows: true,
+  fields: [
+    text("subtitle", "小标题", "请输入小标题"),
+    textarea("content", "内容", "请输入内容", { fullWidth: true })
+  ]
+});
+
+const RESUME_EDITOR_SCHEMA = Object.freeze([...RESUME_SCHEMA, CUSTOM_RESUME_SECTION]);
 const FIELD_COUNT = RESUME_SCHEMA.reduce((total, section) => total + section.fields.length, 0);
 
 globalThis.OfferResumeSchema = Object.freeze({
+  CUSTOM_RESUME_SECTION,
   FIELD_COUNT,
   MAJOR_CATEGORY_OPTIONS,
   OPTION_SETS,
+  RESUME_EDITOR_SCHEMA,
   RESUME_SCHEMA
 });
 })();

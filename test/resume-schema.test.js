@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "../resume-schema.js";
 
-const { FIELD_COUNT, OPTION_SETS, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const { CUSTOM_RESUME_SECTION, FIELD_COUNT, OPTION_SETS, RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 
 const EXPECTED_SECTIONS = [
   "基本信息", "求职期望", "教育经历", "实习经历", "项目经历", "在校职务", "校园活动",
@@ -15,6 +15,18 @@ test("包含 OfferLink 的 14 个在线简历信息分区", () => {
 
 test("字段总数包含邮编和教育形式字段", () => {
   assert.equal(FIELD_COUNT, 113);
+});
+
+test("简历目录只增加一个不参与填写的自定义信息分区", () => {
+  assert.equal(RESUME_EDITOR_SCHEMA.filter((section) => section.id === CUSTOM_RESUME_SECTION.id).length, 1);
+  assert.equal(RESUME_SCHEMA.some((section) => section.id === CUSTOM_RESUME_SECTION.id), false);
+  assert.equal(CUSTOM_RESUME_SECTION.editorOnly, true);
+  assert.equal(CUSTOM_RESUME_SECTION.customRows, true);
+  assert.deepEqual(CUSTOM_RESUME_SECTION.fields.map((field) => [field.label, field.type]), [
+    ["小标题", "text"],
+    ["内容", "textarea"]
+  ]);
+  assert.equal(CUSTOM_RESUME_SECTION.fields.some((field) => ["select", "radio", "dependent-select", "region"].includes(field.type)), false);
 });
 
 test("基本信息包含姓名全拼、婚姻状况、健康状况和通信地址", () => {

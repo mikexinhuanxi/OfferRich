@@ -48,7 +48,7 @@ test("不支持的页面点击图标会打开引导弹窗，并可跳转简历�
   assert.match(app, /location\.hash/);
 });
 
-test("悬浮窗支持拖动、自动填写、标题匹配、资料行定位、单击复制和双击手动填写", async () => {
+test("悬浮窗支持拖动、自动填写、点击标题匹配、资料行定位、单击复制和双击手动填写", async () => {
   const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
   assert.match(floatingUi, /data-drag-handle/);
   assert.match(floatingUi, /data-tab="auto"/);
@@ -62,9 +62,11 @@ test("悬浮窗支持拖动、自动填写、标题匹配、资料行定位、�
   assert.match(floatingUi, /addEventListener\("dblclick"/);
   assert.match(floatingUi, /fillEntryIntoElement/);
   assert.match(floatingUi, /data-resume-nav/);
-  assert.match(floatingUi, /trackSelectedTitle/);
+  assert.match(floatingUi, /trackFieldTitleClick/);
   assert.match(floatingUi, /matchEntriesForTitle/);
-  assert.match(floatingUi, /addEventListener\("pointerup"/);
+  assert.match(floatingUi, /addEventListener\("click", trackFieldTitleClick, true\)/);
+  assert.match(floatingUi, /先点击要填写的输入框，再直接点击前面的字段标题定位资料/);
+  assert.doesNotMatch(floatingUi, /scheduleLocateSelectedTarget/);
   assert.match(floatingUi, /scrollManualEntryIntoView\(button\)/);
   assert.match(floatingUi, /buttonRect\.top - previewRect\.top/);
 });

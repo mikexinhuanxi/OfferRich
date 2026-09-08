@@ -126,6 +126,7 @@ function buildProfileEntries(profile, schema) {
   const entries = [];
   let order = 0;
   for (const section of schema) {
+    if (section.editorOnly) continue;
     const raw = profile?.[section.id];
     const items = section.repeatable ? (Array.isArray(raw) ? raw : []) : [raw ?? {}];
     items.forEach((item, itemIndex) => {
