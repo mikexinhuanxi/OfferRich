@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OfferRich",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。",
   "permissions": [
     "activeTab",

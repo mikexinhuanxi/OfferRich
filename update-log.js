@@ -3,7 +3,7 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
-  "1.0.2": Object.freeze({
+  "1.1.0": Object.freeze({
     title: "简历管理、日历弹层与自定义信息",
     date: "2026-09-13",
     summary: "OfferRich 支持保存多份简历并一键上锁，简历里的日期全部改为可跨年跨月的日历弹层，自定义资料也能带进浮窗手动填写。",
