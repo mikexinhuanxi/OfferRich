@@ -71,6 +71,7 @@ const FIELD_ALIASES = Object.freeze({
   "familyMember.location": ["所在地", "家庭所在地", "location"],
   "award.category": ["获奖类别", "奖项类别", "award category"],
   "award.name": ["获奖名称", "奖项名称", "奖励名称", "award name"],
+  "award.awardingUnit": ["颁奖单位", "授予单位", "颁发机构", "awarding unit", "awarding organization", "award issuer"],
   "award.date": ["获奖日期", "获奖时间", "award date"],
   "award.level": ["获奖级别", "奖项级别", "级别", "award level"],
   "award.grade": ["获奖等级", "奖项等级", "award grade"],
@@ -122,14 +123,33 @@ function aliasesFor(section, field, subfield) {
   return [...new Set(aliases.map(normalizeText).filter((item) => item.length >= 2))];
 }
 
-function buildProfileEntries(profile, schema) {
+function buildProfileEntries(profile, schema, options = {}) {
   const entries = [];
   let order = 0;
+  const includeEditorOnly = options.includeEditorOnly === true;
   for (const section of schema) {
-    if (section.editorOnly) continue;
+    if (section.editorOnly && !includeEditorOnly) continue;
     const raw = profile?.[section.id];
     const items = section.repeatable ? (Array.isArray(raw) ? raw : []) : [raw ?? {}];
     items.forEach((item, itemIndex) => {
+      if (section.customRows) {
+        const value = item?.content;
+        if (!isUsefulValue(value)) return;
+        const subtitle = String(item?.subtitle ?? "").trim();
+        const label = subtitle || section.title;
+        entries.push({
+          key: `${section.id}.${itemIndex}.content`,
+          sectionId: section.id,
+          sectionTitle: section.title,
+          fieldId: "content",
+          fieldType: "textarea",
+          label,
+          value: String(value),
+          aliases: [...new Set([subtitle, section.title, "内容"].map(normalizeText).filter((alias) => alias.length >= 2))],
+          order: order++
+        });
+        return;
+      }
       for (const field of section.fields) {
         if (field.type === "date-range") {
           const untilNow = item?.[field.id]?.endDatePresent === true;

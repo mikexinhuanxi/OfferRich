@@ -4,9 +4,11 @@ import { readFile } from "node:fs/promises";
 
 test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async () => {
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.0.1");
+  assert.equal(manifest.version, "1.0.2");
+  assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
   assert.equal(manifest.host_permissions, undefined);
@@ -29,6 +31,23 @@ test("点击插件图标会按需注入并切换网页悬浮窗", async () => {
   assert.match(background, /chrome\.action\.onClicked/);
   assert.match(background, /content\/floating-ui\.js/);
   assert.match(background, /OFFER_FLOATING_UI_TOGGLE/);
+});
+
+test("扩展更新后会保存并弹出当前版本更新日志", async () => {
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  const updateLog = await readFile(new URL("../update-log.js", import.meta.url), "utf8");
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(background, /chrome\.runtime\.onInstalled/);
+  assert.match(background, /details\.reason !== "update"/);
+  assert.match(background, /UPDATE_LOG_STORAGE_KEY/);
+  assert.match(background, /chrome\.runtime\.openOptionsPage/);
+  assert.match(updateLog, /"1\.0\.2"/);
+  assert.match(updateLog, /自定义信息/);
+  assert.match(html, /id="update-log-modal"/);
+  assert.match(app, /loadPendingUpdateLog/);
+  assert.match(app, /showUpdateLog\(pendingUpdateLog\)/);
+  assert.match(app, /storage\.onChanged/);
 });
 
 test("不支持的页面点击图标会打开引导弹窗，并可跳转简历页与投递记录页", async () => {
@@ -69,6 +88,9 @@ test("悬浮窗支持拖动、自动填写、点击标题匹配、资料行定�
   assert.doesNotMatch(floatingUi, /scheduleLocateSelectedTarget/);
   assert.match(floatingUi, /scrollManualEntryIntoView\(button\)/);
   assert.match(floatingUi, /buttonRect\.top - previewRect\.top/);
+  assert.match(floatingUi, /RESUME_EDITOR_SCHEMA/);
+  assert.match(floatingUi, /includeEditorOnly: true/);
+  assert.match(floatingUi, /custom-manual-section/);
 });
 
 test("简历编辑页的起止日期支持将项目结束日期设为至今", async () => {

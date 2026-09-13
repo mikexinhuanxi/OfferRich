@@ -1,6 +1,28 @@
 const { CUSTOM_RESUME_SECTION, MAJOR_CATEGORY_OPTIONS, OPTION_SETS, RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const { UPDATE_LOG_STORAGE_KEY } = globalThis.OfferUpdateLog;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { endpointToPermissionPattern, isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
+const {
+  ACTIVE_PROFILE_KEY,
+  DEFAULT_RESUME_NAME,
+  MAX_RESUMES,
+  addResume,
+  cleanResumeName,
+  countFilledValues,
+  duplicateResume,
+  ensureLibrary,
+  getActiveResume,
+  getDefaultResume,
+  loadResumeLibrary,
+  normalizeLibrary,
+  removeResume: removeStoredResume,
+  renameResume,
+  saveResumeLibrary,
+  selectResume,
+  setDefaultResume,
+  setResumeLock,
+  updateResumeProfile
+} = globalThis.OfferResumeLibrary;
 const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
   PHASE_OPTIONS: BOOKMARK_PHASE_OPTIONS,
@@ -19,7 +41,26 @@ const form = document.querySelector("#resume-form");
 const nav = document.querySelector("#section-nav");
 const saveButton = document.querySelector("#save-profile");
 const saveStatus = document.querySelector("#save-status");
-const STORAGE_KEY = "offerResumeProfile";
+const resumeLibraryList = document.querySelector("#resume-library-list");
+const resumeLibraryMessage = document.querySelector("#resume-library-message");
+const resumeCreateButton = document.querySelector("#resume-create");
+const resumeModal = document.querySelector("#resume-modal");
+const resumeModalTitle = document.querySelector("#resume-modal-title");
+const resumeModalHint = document.querySelector("#resume-modal-hint");
+const resumeModalSubmit = document.querySelector("#resume-modal-submit");
+const resumeModalMessage = document.querySelector("#resume-modal-message");
+const resumeNameForm = document.querySelector("#resume-name-form");
+const resumeNameInput = document.querySelector("#resume-name-input");
+const formLockedHint = document.querySelector("#form-locked-hint");
+const formLockedTitle = document.querySelector("#form-locked-title");
+const formLockedText = document.querySelector("#form-locked-text");
+const lockDeniedMessage = document.querySelector("#lock-denied-message");
+const lockHintAction = document.querySelector("#lock-hint-action");
+const lockCatcher = document.querySelector("#resume-lock-catcher");
+const backToTopButton = document.querySelector("#back-to-top");
+const lockAlert = document.querySelector("#lock-alert");
+const lockAlertText = document.querySelector("#lock-alert-text");
+const lockAlertAction = document.querySelector(".lock-alert-action");
 const ATTACHMENT_STORAGE_KEY = "offerResumeAttachment";
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 const attachmentInputs = Object.fromEntries(
@@ -65,9 +106,11 @@ const bookmarkCalendarGrids = {
   start: document.querySelector("#bookmark-calendar-start"),
   end: document.querySelector("#bookmark-calendar-end")
 };
-const bookmarkCalendarTitles = {
-  start: document.querySelector('[data-calendar-title="start"]'),
-  end: document.querySelector('[data-calendar-title="end"]')
+// 双月历面板的头部与网格都从 grid 自身往上找，避免再维护一组按属性名全局查询的引用
+// （编辑简历的弹层用的是 data-resume-calendar-* ，全局属性选择器会串到投递记录上）。
+const bookmarkCalendarPanels = {
+  start: bookmarkCalendarGrids.start?.closest(".date-picker-panel") ?? null,
+  end: bookmarkCalendarGrids.end?.closest(".date-picker-panel") ?? null
 };
 const bookmarkFilter = document.querySelector("#bookmark-filter");
 const bookmarkModal = document.querySelector("#bookmark-modal");
@@ -94,6 +137,12 @@ const viewAbout = document.querySelector("#view-about");
 const pageTitle = document.querySelector("#page-title");
 const pageEyebrow = document.querySelector("#page-eyebrow");
 const scopeBadge = document.querySelector(".scope-badge");
+const updateLogModal = document.querySelector("#update-log-modal");
+const updateLogVersion = document.querySelector("#update-log-version");
+const updateLogDate = document.querySelector("#update-log-date");
+const updateLogTitle = document.querySelector("#update-log-title");
+const updateLogSummary = document.querySelector("#update-log-summary");
+const updateLogList = document.querySelector("#update-log-list");
 let storedAiAccessToken = "";
 let saveTimer;
 let bookmarks = [];
@@ -102,10 +151,14 @@ let bookmarkPhase = "active";
 let bookmarkStageFilter = "";
 let bookmarkStageVisibility = null;
 let bookmarkViewMode = "board";
-let bookmarkCalendarMonths = {};
+let bookmarkCalendar = { start: null, end: null };
 let draggedBookmarkId = "";
 let dragOverStage = "";
 let suppressCardClick = false;
+let resumeLibrary = normalizeLibrary(null);
+let activeResumeId = "";
+let resumeModalMode = "create";
+let resumeModalTargetId = "";
 
 let state = createInitialState();
 
@@ -151,15 +204,25 @@ function renderControl(section, field, item, itemIndex) {
 
   if (field.type === "date-range") {
     const present = Boolean(value.endDatePresent);
+    const startSelected = Boolean(value.startDate);
+    const endSelected = present || Boolean(value.endDate);
+    // 起止日期改用两个「触发按钮 + 共享双月历弹层」，不再各自弹出原生日期控件；
+    // 按钮只负责显示和定位目标字段，真正的取值写入由简历日期弹层完成。
+    const trigger = (subfield, selected) => `type="button" class="date-range-value${selected ? " has-value" : ""}" data-resume-date-trigger data-section="${section.id}" data-index="${itemIndex}" data-field="${field.id}" data-subfield="${subfield}"`;
     return `
-      <div class="date-range" id="${path}">
-        <input type="date" name="${path}.startDate" value="${escapeHtml(value.startDate ?? "")}" aria-label="开始日期" data-section="${section.id}" data-index="${itemIndex}" data-field="${field.id}" data-subfield="startDate" />
+      <div class="date-range" id="${path}" data-section="${section.id}" data-index="${itemIndex}" data-field="${field.id}">
+        <button ${trigger("startDate", startSelected)} aria-label="选择开始日期">${escapeHtml(value.startDate ? String(value.startDate) : "开始日期")}</button>
         <span>至</span>
         <div class="date-end">
-          <input type="date" name="${path}.endDate" value="${escapeHtml(present ? "" : value.endDate ?? "")}" aria-label="结束日期" data-section="${section.id}" data-index="${itemIndex}" data-field="${field.id}" data-subfield="endDate" ${present ? "disabled" : ""} />
+          <button ${trigger("endDate", endSelected)} aria-label="选择结束日期" ${present ? "disabled" : ""}>${escapeHtml(present ? "至今" : value.endDate ? String(value.endDate) : "结束日期")}</button>
           <label class="present-toggle"><input type="checkbox" data-section="${section.id}" data-index="${itemIndex}" data-field="${field.id}" data-subfield="endDatePresent" ${present ? "checked" : ""} /><span>至今</span></label>
         </div>
       </div>`;
+  }
+
+  if (field.type === "date") {
+    // 单个日期也走弹层选择，和起止日期保持同一种交互（同一套年/月导航）。
+    return `<button type="button" class="date-single-trigger${value ? " has-value" : ""}" ${common} data-resume-day-trigger aria-label="选择${escapeHtml(field.label)}">${escapeHtml(value ? String(value) : field.placeholder)}</button>`;
   }
 
   if (field.type === "textarea") {
@@ -185,7 +248,7 @@ function renderControl(section, field, item, itemIndex) {
     return `<select ${common} ${disabled}><option value="">${escapeHtml(placeholder)}</option>${optionMarkup}</select>`;
   }
 
-  const htmlType = field.type === "date" ? "date" : field.type === "number" ? "number" : field.inputMode === "email" ? "email" : field.inputMode === "url" ? "url" : "text";
+  const htmlType = field.type === "number" ? "number" : field.inputMode === "email" ? "email" : field.inputMode === "url" ? "url" : "text";
   const inputMode = field.inputMode ? `inputmode="${field.inputMode}"` : "";
   const min = field.min !== undefined ? `min="${field.min}"` : "";
   return `<input ${common} type="${htmlType}" value="${escapeHtml(value)}" placeholder="${escapeHtml(field.placeholder)}" ${inputMode} ${min} />`;
@@ -240,7 +303,7 @@ function renderCustomSection(section) {
         </div>
         <span class="field-count">${section.fields.length} 个文本字段 · 仅本地</span>
       </div>
-      <p class="custom-description">可自由添加小标题和内容，仅作为本地简历资料保存，不参与网页字段匹配、手动填写或自动填写。</p>
+      <p class="custom-description">可自由添加小标题和内容，仅保存在本地；不会自动填写，但可在招聘网页浮窗的“手动填写”中复制或双击使用。</p>
       ${itemMarkup}
       <button class="add-button" type="button" data-action="add" data-section="${section.id}"><span>＋</span>添加一项</button>
     </section>`;
@@ -270,7 +333,10 @@ function renderSection(section) {
 }
 
 function render() {
+  // 表单会整体重建，先收起挂在字段里的日期弹层，避免留下指向旧节点的引用。
+  closeResumeDatePickers();
   form.innerHTML = RESUME_EDITOR_SCHEMA.map(renderSection).join("");
+  applyLockState();
 }
 
 function renderNav() {
@@ -291,6 +357,7 @@ function showView(view) {
   const current = ["bookmarks", "visualization", "about"].includes(view) ? view : "resume";
   const meta = VIEW_META[current];
   document.body.classList.toggle("about-view-active", current === "about");
+  document.body.classList.toggle("resume-view-active", current === "resume");
   viewTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.viewTab === current));
   viewResume.hidden = current !== "resume";
   viewBookmarks.hidden = current !== "bookmarks";
@@ -301,6 +368,10 @@ function showView(view) {
   if (current !== "bookmarks") {
     closeBookmarkDatePicker();
     closeBookmarkEditor();
+  }
+  if (current !== "resume") {
+    closeResumeModal();
+    closeResumeDatePickers();
   }
   saveStatus.hidden = current !== "resume";
   saveButton.hidden = current !== "resume";
@@ -359,14 +430,76 @@ function mergeStoredState(stored) {
 function loadProfile() {
   if (globalThis.chrome?.storage?.local) {
     return new Promise((resolve) => {
-      chrome.storage.local.get([STORAGE_KEY], (result) => resolve(result[STORAGE_KEY]));
+      chrome.storage.local.get([ACTIVE_PROFILE_KEY], (result) => resolve(result[ACTIVE_PROFILE_KEY]));
     });
   }
   try {
-    return Promise.resolve(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
+    return Promise.resolve(JSON.parse(localStorage.getItem(ACTIVE_PROFILE_KEY) || "null"));
   } catch {
     return Promise.resolve(null);
   }
+}
+
+// 内容脚本和弹窗只读 `offerResumeProfile`，因此“当前使用简历”的资料始终同步写回这个键。
+function writeActiveProfileSnapshot(profile) {
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve) => {
+      chrome.storage.local.set({ [ACTIVE_PROFILE_KEY]: profile ?? {} }, resolve);
+    });
+  }
+  try {
+    localStorage.setItem(ACTIVE_PROFILE_KEY, JSON.stringify(profile ?? {}));
+  } catch {}
+  return Promise.resolve();
+}
+
+function loadPendingUpdateLog() {
+  if (!globalThis.chrome?.storage?.local) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    chrome.storage.local.get([UPDATE_LOG_STORAGE_KEY], (result) => resolve(result[UPDATE_LOG_STORAGE_KEY] || null));
+  });
+}
+
+function dismissUpdateLog() {
+  if (!updateLogModal) return;
+  updateLogModal.hidden = true;
+  document.body.classList.remove("update-log-open");
+  if (globalThis.chrome?.storage?.local?.remove) {
+    chrome.storage.local.remove([UPDATE_LOG_STORAGE_KEY]);
+  }
+}
+
+function showUpdateLog(updateLog) {
+  if (!updateLogModal || !updateLog) return;
+  updateLogVersion.textContent = updateLog.version ? `v${updateLog.version}` : "";
+  updateLogDate.textContent = updateLog.date ? `更新日期：${updateLog.date}` : "";
+  updateLogTitle.textContent = updateLog.title || "更新日志";
+  updateLogSummary.textContent = updateLog.summary || "扩展已更新，欢迎查看最新功能。";
+  updateLogList.innerHTML = (Array.isArray(updateLog.items) ? updateLog.items : [])
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join("");
+  updateLogModal.hidden = false;
+  document.body.classList.add("update-log-open");
+  updateLogModal.querySelector("button[data-update-log-close]")?.focus();
+}
+
+document.querySelectorAll("[data-update-log-close]").forEach((element) => {
+  element.addEventListener("click", dismissUpdateLog);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (updateLogModal && !updateLogModal.hidden) {
+    dismissUpdateLog();
+    return;
+  }
+  closeResumeModal();
+});
+if (globalThis.chrome?.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[UPDATE_LOG_STORAGE_KEY]?.newValue) {
+      showUpdateLog(changes[UPDATE_LOG_STORAGE_KEY].newValue);
+    }
+  });
 }
 
 function loadAttachments() {
@@ -553,19 +686,21 @@ async function saveAiConfig() {
   aiSaveStatus.classList.remove("error");
 }
 
-function persistProfile() {
-  saveStatus.textContent = "正在保存…";
-  const finish = () => {
+function persistProfile({ silent = false } = {}) {
+  window.clearTimeout(saveTimer);
+  if (!activeResumeId) return Promise.resolve();
+  if (!silent) saveStatus.textContent = "正在保存…";
+  return (async () => {
+    resumeLibrary = updateResumeProfile(resumeLibrary, activeResumeId, state);
+    await saveResumeLibrary(resumeLibrary);
+    // 快照键只跟随“默认简历”：设置页临时查看其他简历不会改变网页填写使用的资料。
+    await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
+    renderResumeLibrary();
+    if (silent) return;
     saveStatus.textContent = "已保存到本地";
-    window.setTimeout(() => { saveStatus.textContent = "修改会自动保存"; }, 1600);
-  };
-
-  if (globalThis.chrome?.storage?.local) {
-    chrome.storage.local.set({ [STORAGE_KEY]: state }, finish);
-    return;
-  }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  finish();
+    saveStatus.classList.remove("is-locked");
+    window.setTimeout(syncSaveStatusIdle, 1600);
+  })();
 }
 
 function scheduleSave() {
@@ -574,9 +709,410 @@ function scheduleSave() {
   saveTimer = window.setTimeout(persistProfile, 450);
 }
 
+function setResumeMessage(text, error = false) {
+  if (!resumeLibraryMessage) return;
+  resumeLibraryMessage.textContent = text;
+  resumeLibraryMessage.classList.toggle("error", error);
+}
+
+function setResumeModalMessage(text, error = false) {
+  if (!resumeModalMessage) return;
+  resumeModalMessage.textContent = text;
+  resumeModalMessage.classList.toggle("error", error);
+}
+
+function formatResumeTime(value) {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  return new Date(value).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function isActiveResumeLocked() {
+  return getActiveResume(resumeLibrary)?.locked === true;
+}
+
+function resumeRowMarkup(resume) {
+  const isDefault = resume.id === resumeLibrary.defaultResumeId;
+  const isEditing = resume.id === activeResumeId;
+  const filled = countFilledValues(resume.profile);
+  const updated = formatResumeTime(resume.updatedAt);
+  const lockedTitle = ' disabled title="已锁定的简历需要先解锁"';
+  const deleteDisabled = resume.locked || resumeLibrary.items.length <= 1
+    ? ` disabled title="${resume.locked ? "已锁定的简历需要先解锁" : "至少保留一份简历"}"`
+    : "";
+  return `
+    <article class="resume-row${isEditing ? " is-editing" : ""}${resume.locked ? " is-locked" : ""}" data-resume-id="${escapeHtml(resume.id)}">
+      <div class="resume-row-main">
+        <div class="resume-row-name">
+          <strong>${escapeHtml(resume.name)}</strong>
+          ${isDefault ? '<span class="resume-badge resume-badge-default">默认简历</span>' : ""}
+          ${isEditing && !isDefault ? '<span class="resume-badge resume-badge-editing">编辑中</span>' : ""}
+          ${resume.locked ? '<span class="resume-badge resume-badge-locked">已锁定</span>' : ""}
+        </div>
+        <span class="resume-row-meta">已保存 ${filled} 项资料值${updated ? ` · 更新于 ${escapeHtml(updated)}` : ""}</span>
+      </div>
+      <div class="resume-row-actions">
+        ${isDefault ? "" : '<button class="ghost-button" type="button" data-resume-action="default">设为默认</button>'}
+        ${isEditing ? "" : '<button class="ghost-button" type="button" data-resume-action="edit">编辑</button>'}
+        <button class="ghost-button" type="button" data-resume-action="rename"${resume.locked ? lockedTitle : ""}>重命名</button>
+        <button class="ghost-button" type="button" data-resume-action="duplicate">复制</button>
+        <button class="ghost-button" type="button" data-resume-action="lock">${resume.locked ? "解锁" : "上锁"}</button>
+        <button class="ghost-button" type="button" data-resume-action="delete"${deleteDisabled}>删除</button>
+      </div>
+    </article>`;
+}
+
+function renderResumeLibrary() {
+  if (!resumeLibraryList) return;
+  resumeLibraryList.innerHTML = resumeLibrary.items.map(resumeRowMarkup).join("");
+  if (resumeCreateButton) {
+    const full = resumeLibrary.items.length >= MAX_RESUMES;
+    resumeCreateButton.disabled = full;
+    resumeCreateButton.title = full ? `最多保存 ${MAX_RESUMES} 份简历` : "";
+  }
+}
+
+// 锁定只影响设置页：资料表单整体只读，保存按钮禁用；网页填写仍然可以正常使用这份简历。
+// 注意：只在锁定时追加 disabled，解锁时不能把控件改回 enabled —— “至今”的结束日期和未选学历的
+// “专业分类”本来就是 disabled，强行改成可用会绕过它们自己的规则。解锁路径依赖 render() 重建表单。
+function applyLockState() {
+  const locked = isActiveResumeLocked();
+  if (locked) {
+    // 锁定前先收起日期弹层，避免它在只读表单上仍可交互。
+    closeResumeDatePickers();
+    form.querySelectorAll("input, select, textarea, button").forEach((control) => {
+      control.disabled = true;
+    });
+  }
+  saveButton.disabled = locked;
+  syncLockAlert();
+  // 蒙层覆盖只读表单，专门用来接住“用户仍然想编辑”的点击（disabled 控件本身不会派发鼠标事件）。
+  if (lockCatcher) lockCatcher.hidden = !locked;
+  if (formLockedHint) {
+    formLockedHint.hidden = !locked;
+    formLockedHint.classList.remove("is-denied");
+  }
+  resetLockDenied();
+  if (!locked) return;
+  const name = getActiveResume(resumeLibrary)?.name || DEFAULT_RESUME_NAME;
+  if (formLockedTitle) formLockedTitle.textContent = `「${name}」已锁定，当前无法编辑`;
+  if (formLockedText) {
+    formLockedText.textContent = "这份简历在“简历管理”里被上锁，资料表单已变为只读。解锁后才能编辑、重命名或删除；网页自动填写仍会使用它。";
+  }
+}
+
+// 保存状态文案集中在一处：锁定后不能再声称“修改会自动保存”，锁定信息由右上角的动态提醒承担。
+function syncSaveStatusIdle() {
+  const locked = isActiveResumeLocked();
+  saveStatus.textContent = locked ? "资料只读" : "修改会自动保存";
+  saveStatus.classList.toggle("is-locked", locked);
+}
+
+// 顶栏的锁定提醒常驻显示（锁定和未锁定都在），刚切换状态的那一刻播一次强调动画，
+// 锁定后保持低频脉冲；只有“锁定状态 + 简历名”变化时才重播，避免每次 render 都闪。
+// 常驻不隐藏是为了让顶栏中列宽度恒定 —— tab 栏不会因为提醒的显隐而左右移动。
+let lockAlertSignature = null;
+// 首次同步只记录状态、不播动画，否则每次打开设置页提醒都会闪一下。
+let lockAlertPrimed = false;
+
+function syncLockAlert() {
+  if (!lockAlert) return;
+  const resume = getActiveResume(resumeLibrary);
+  const name = resume?.name || DEFAULT_RESUME_NAME;
+  const locked = resume?.locked === true;
+  lockAlert.classList.toggle("is-locked", locked);
+  lockAlert.classList.remove("is-denied", "is-unlocked");
+  lockAlertText.textContent = locked ? `已锁定「${name}」` : `未锁定「${name}」`;
+  if (lockAlertAction) lockAlertAction.textContent = locked ? "解锁" : "上锁";
+  lockAlert.title = locked ? `点击解锁「${name}」` : `点击上锁「${name}」`;
+  const signature = `${locked ? "locked" : "open"}:${name}`;
+  if (lockAlertSignature === signature) return;
+  lockAlertSignature = signature;
+  if (!lockAlertPrimed) {
+    lockAlertPrimed = true;
+    return;
+  }
+  lockAlert.classList.remove("is-flash");
+  void lockAlert.offsetWidth;
+  lockAlert.classList.add("is-flash");
+}
+
+// 顶栏提醒是一个常驻的锁定开关：未锁定显示“未锁定…上锁”，已锁定显示“已锁定…解锁”，
+// 点一下就在两者之间切换。顶栏是 sticky 的，所以在页面任何位置都能看到并操作。
+async function toggleActiveResumeLock() {
+  const resume = getActiveResume(resumeLibrary);
+  if (!resume) return;
+  const name = resume.name;
+  const wasLocked = resume.locked === true;
+  await toggleResumeLock(resume.id);
+  // 解锁后表单可能已经滚出视野，补一次短暂的成功确认。
+  if (wasLocked) flashUnlockedAlert(name);
+}
+
+// 解锁成功后表单可能已经滚出视野，用顶栏短暂显示“已解锁”确认这次操作确实生效。
+let lockUnlockNoticeTimer = null;
+
+function flashUnlockedAlert(name) {
+  if (!lockAlert) return;
+  clearTimeout(lockUnlockNoticeTimer);
+  lockAlert.classList.remove("is-locked", "is-denied", "is-flash");
+  lockAlert.classList.add("is-unlocked");
+  lockAlertText.textContent = `已解锁「${name}」`;
+  lockAlert.title = "";
+  lockUnlockNoticeTimer = setTimeout(() => {
+    lockAlert.classList.remove("is-unlocked");
+    syncLockAlert();
+  }, 2200);
+}
+
+lockAlert?.addEventListener("click", () => {
+  void toggleActiveResumeLock();
+});
+
+// 提示块里的“去简历管理解锁”仍是显式的导航入口，滚到“简历管理”卡片并高亮。
+function focusResumeLibrary() {
+  const card = document.querySelector("#resume-library");
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  card.classList.remove("is-highlight");
+  void card.offsetWidth;
+  card.classList.add("is-highlight");
+}
+
+lockHintAction?.addEventListener("click", focusResumeLibrary);
+
+const LOCK_DENIED_TEXT = "该简历已锁定，无法编辑——可点击顶栏的「解锁」，或到上方“简历管理”里解锁。";
+const LOCK_DENIED_ALERT_TEXT = "已锁定，无法编辑 · 点此解锁";
+const LOCK_DENIED_HOLD_MS = 2600;
+
+let lockDeniedTimer = null;
+
+function resetLockDenied() {
+  clearTimeout(lockDeniedTimer);
+  lockDeniedTimer = null;
+  if (lockDeniedMessage) lockDeniedMessage.textContent = "";
+  if (formLockedHint) formLockedHint.classList.remove("is-denied");
+  syncLockAlert();
+}
+
+// 用户在被锁定的简历上尝试编辑时给一次明确拒绝：抖动提示块 + 临时拒绝文案。
+// 关键点：**不滚动页面**。用户此刻就在表单上，强行把他弹到顶部会打断操作；
+// 顶栏是 sticky 的，所以拒绝反馈放到常驻的顶栏提醒里，不滚动也能看到，而且那个按钮本身就能解锁。
+function emphasizeLockDenied() {
+  if (!isActiveResumeLocked()) return;
+  if (formLockedHint) {
+    formLockedHint.classList.remove("is-denied");
+    void formLockedHint.offsetWidth;
+    formLockedHint.classList.add("is-denied");
+  }
+  if (lockDeniedMessage) lockDeniedMessage.textContent = LOCK_DENIED_TEXT;
+  if (lockAlert) {
+    clearTimeout(lockUnlockNoticeTimer);
+    lockAlert.classList.remove("is-unlocked");
+    lockAlert.classList.add("is-denied");
+    lockAlertText.textContent = LOCK_DENIED_ALERT_TEXT;
+    lockAlert.classList.remove("is-flash");
+    void lockAlert.offsetWidth;
+    lockAlert.classList.add("is-flash");
+  }
+  clearTimeout(lockDeniedTimer);
+  lockDeniedTimer = setTimeout(resetLockDenied, LOCK_DENIED_HOLD_MS);
+}
+
+lockCatcher?.addEventListener("click", emphasizeLockDenied);
+
+function closeResumeModal() {
+  if (!resumeModal || resumeModal.hidden) return;
+  resumeModal.hidden = true;
+  setResumeModalMessage("");
+}
+
+function openResumeModal(mode, targetId = "") {
+  if (!resumeModal) return;
+  const resume = resumeLibrary.items.find((item) => item.id === targetId);
+  resumeModalMode = ["rename", "duplicate"].includes(mode) ? mode : "create";
+  resumeModalTargetId = resume ? resume.id : "";
+  const title = { create: "新建简历", rename: "重命名简历", duplicate: "复制简历" }[resumeModalMode];
+  const submit = { create: "创建并切换", rename: "保存名称", duplicate: "创建副本" }[resumeModalMode];
+  const hint = {
+    create: "新简历是一份空白资料，创建后会立即切换为当前使用；附件材料由所有简历共用。",
+    rename: "只修改这份简历的名称，已填写的资料不受影响。",
+    duplicate: `完整复制「${resume?.name || DEFAULT_RESUME_NAME}」的全部资料字段，并把副本加入简历管理。`
+  }[resumeModalMode];
+  resumeModalTitle.textContent = title;
+  resumeModalSubmit.textContent = submit;
+  resumeModalHint.textContent = hint;
+  resumeNameInput.value = resumeModalMode === "rename"
+    ? (resume?.name || DEFAULT_RESUME_NAME)
+    : resumeModalMode === "duplicate"
+      ? cleanResumeName(`${resume?.name || DEFAULT_RESUME_NAME} 副本`, "")
+      : "";
+  setResumeModalMessage("");
+  resumeModal.hidden = false;
+  resumeNameInput.focus();
+  resumeNameInput.select();
+}
+
+// 切换前必须先把当前编辑内容写回原简历，并清掉尚未触发的防抖保存，
+// 否则延迟保存会把旧简历的资料写进刚切换的简历。
+// 只切换设置页正在查看的简历，不改默认简历，也不改网页填写使用的快照。
+async function editResume(id) {
+  const target = resumeLibrary.items.find((item) => item.id === id);
+  if (!target || id === activeResumeId) return;
+  await persistProfile({ silent: true });
+  resumeLibrary = selectResume(resumeLibrary, id);
+  activeResumeId = resumeLibrary.activeResumeId;
+  await saveResumeLibrary(resumeLibrary);
+  state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
+  render();
+  renderResumeLibrary();
+  syncSaveStatusIdle();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  const isDefault = id === resumeLibrary.defaultResumeId;
+  setResumeMessage(target.locked
+    ? `正在查看「${target.name}」（已锁定，只读）`
+    : `正在编辑「${target.name}」${isDefault ? "" : "，网页填写仍使用默认简历「" + (getDefaultResume(resumeLibrary)?.name || "") + "」"}`);
+}
+
+// 默认简历决定网页自动填写和浮窗使用哪一份资料，切换后立即同步快照键。
+async function makeDefaultResume(id) {
+  const target = resumeLibrary.items.find((item) => item.id === id);
+  if (!target || id === resumeLibrary.defaultResumeId) return;
+  await persistProfile({ silent: true });
+  resumeLibrary = setDefaultResume(resumeLibrary, id);
+  await saveResumeLibrary(resumeLibrary);
+  await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
+  renderResumeLibrary();
+  setResumeMessage(`已将「${target.name}」设为默认简历，网页自动填写和浮窗会使用这份资料`);
+}
+
+async function toggleResumeLock(id) {
+  const resume = resumeLibrary.items.find((item) => item.id === id);
+  if (!resume) return;
+  const locked = !resume.locked;
+  if (locked && id === activeResumeId) await persistProfile({ silent: true });
+  resumeLibrary = setResumeLock(resumeLibrary, id, locked);
+  await saveResumeLibrary(resumeLibrary);
+  if (id === activeResumeId) {
+    render();
+    syncSaveStatusIdle();
+  }
+  renderResumeLibrary();
+  setResumeMessage(locked
+    ? `已锁定「${resume.name}」，资料变为只读，也无法删除`
+    : `已解锁「${resume.name}」，现在可以继续编辑`);
+}
+
+async function deleteResume(id) {
+  const resume = resumeLibrary.items.find((item) => item.id === id);
+  if (!resume) return;
+  if (resume.locked) {
+    setResumeMessage(`「${resume.name}」已锁定，先解锁才能删除。`, true);
+    return;
+  }
+  if (resumeLibrary.items.length <= 1) {
+    setResumeMessage("至少保留一份简历，无法删除最后一份。", true);
+    return;
+  }
+  if (!window.confirm(`确定删除简历「${resume.name}」吗？这份简历的资料会一并删除，且无法恢复。`)) return;
+  const wasActive = id === activeResumeId;
+  const wasDefault = id === resumeLibrary.defaultResumeId;
+  window.clearTimeout(saveTimer);
+  resumeLibrary = removeStoredResume(resumeLibrary, id);
+  activeResumeId = resumeLibrary.activeResumeId;
+  await saveResumeLibrary(resumeLibrary);
+  if (wasDefault) await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
+  if (wasActive) {
+    state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
+    render();
+    syncSaveStatusIdle();
+  }
+  renderResumeLibrary();
+  setResumeMessage(wasDefault
+    ? `已删除「${resume.name}」，默认简历改为「${getDefaultResume(resumeLibrary)?.name || DEFAULT_RESUME_NAME}」`
+    : `已删除「${resume.name}」`);
+}
+
+async function submitResumeName() {
+  const name = cleanResumeName(resumeNameInput.value, "");
+  if (!name) {
+    setResumeModalMessage("请先填写简历名称。", true);
+    resumeNameInput.focus();
+    return;
+  }
+  const taken = resumeLibrary.items.some((item) => item.id !== resumeModalTargetId && item.name === name);
+  if (taken) {
+    setResumeModalMessage("已有同名简历，请换一个名称。", true);
+    resumeNameInput.focus();
+    return;
+  }
+  if (resumeModalMode !== "rename" && resumeLibrary.items.length >= MAX_RESUMES) {
+    setResumeModalMessage(`最多保存 ${MAX_RESUMES} 份简历，请先删除一份。`, true);
+    return;
+  }
+  if (resumeModalMode === "rename") {
+    if (resumeLibrary.items.find((item) => item.id === resumeModalTargetId)?.locked) {
+      setResumeModalMessage("该简历已锁定，先解锁才能重命名。", true);
+      return;
+    }
+    resumeLibrary = renameResume(resumeLibrary, resumeModalTargetId, name);
+    await saveResumeLibrary(resumeLibrary);
+    renderResumeLibrary();
+    setResumeMessage(`已重命名为「${name}」`);
+    closeResumeModal();
+    return;
+  }
+  if (resumeModalMode === "duplicate") {
+    resumeLibrary = duplicateResume(resumeLibrary, resumeModalTargetId, { name });
+    await saveResumeLibrary(resumeLibrary);
+    renderResumeLibrary();
+    setResumeMessage(`已复制为「${name}」，需要网页填写用它时再点「设为默认」`);
+    closeResumeModal();
+    return;
+  }
+  await persistProfile({ silent: true });
+  resumeLibrary = addResume(resumeLibrary, { name, profile: {} });
+  const created = resumeLibrary.items[resumeLibrary.items.length - 1];
+  resumeLibrary = selectResume(resumeLibrary, created.id);
+  activeResumeId = resumeLibrary.activeResumeId;
+  await saveResumeLibrary(resumeLibrary);
+  state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
+  render();
+  renderResumeLibrary();
+  syncSaveStatusIdle();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  setResumeMessage(`已新建「${name}」并开始编辑；填完后点「设为默认」即可用于网页自动填写`);
+  closeResumeModal();
+}
+
+resumeNameForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitResumeName();
+});
+document.querySelectorAll("[data-resume-modal-close]").forEach((element) => {
+  element.addEventListener("click", closeResumeModal);
+});
+viewResume.addEventListener("click", (event) => {
+  if (event.target.closest("#resume-create")) {
+    openResumeModal("create");
+    return;
+  }
+  const actionButton = event.target.closest("[data-resume-action]");
+  const row = actionButton?.closest("[data-resume-id]");
+  if (!actionButton || !row) return;
+  const id = row.dataset.resumeId;
+  const action = actionButton.dataset.resumeAction;
+  if (action === "default") void makeDefaultResume(id);
+  else if (action === "edit") void editResume(id);
+  else if (action === "rename") openResumeModal("rename", id);
+  else if (action === "duplicate") openResumeModal("duplicate", id);
+  else if (action === "lock") void toggleResumeLock(id);
+  else if (action === "delete") void deleteResume(id);
+});
+
 form.addEventListener("input", (event) => {
   const control = event.target.closest("[data-field]");
-  if (!control) return;
+  // 日期触发按钮带有 data-field，但取值一律由日期弹层写入，这里直接跳过。
+  if (!control || control.dataset.resumeDateTrigger !== undefined || control.dataset.resumeDayTrigger !== undefined) return;
   const { section, index, field } = control.dataset;
   if (section === CUSTOM_RESUME_SECTION.id) {
     const item = state[section]?.[Number(index)];
@@ -634,7 +1170,53 @@ form.addEventListener("click", (event) => {
   document.querySelector(`#section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-saveButton.addEventListener("click", persistProfile);
+form.addEventListener("click", (event) => {
+  const dateTrigger = event.target.closest("[data-resume-date-trigger]");
+  if (dateTrigger) {
+    if (!dateTrigger.disabled) openResumeDatePicker(dateTrigger);
+    return;
+  }
+  const dayTrigger = event.target.closest("[data-resume-day-trigger]");
+  if (dayTrigger) {
+    if (!dayTrigger.disabled) openResumeDayPicker(dayTrigger);
+    return;
+  }
+  if (resumeDatePicker && event.target.closest(".resume-date-range-picker")) {
+    if (handleCalendarPanelViewClick(event, resumeCalendar)) {
+      renderResumeDatePicker();
+      return;
+    }
+    const rangeButton = event.target.closest("[data-calendar-date]");
+    if (rangeButton && !rangeButton.disabled) {
+      selectResumeDate(rangeButton.dataset.calendarSide, rangeButton.dataset.calendarDate);
+      return;
+    }
+    if (event.target.closest("[data-resume-picker-close]") || event.target.closest("[data-resume-picker-done]")) {
+      closeResumeDatePicker();
+      return;
+    }
+    if (event.target.closest("[data-resume-picker-clear]")) clearResumeDateRange();
+    return;
+  }
+  if (resumeDayPicker && event.target.closest(".resume-day-picker")) {
+    if (handleCalendarPanelViewClick(event, resumeDayCalendar)) {
+      renderResumeDayPicker();
+      return;
+    }
+    const dayButton = event.target.closest("[data-calendar-date]");
+    if (dayButton && !dayButton.disabled) {
+      selectResumeDay(dayButton.dataset.calendarDate);
+      return;
+    }
+    if (event.target.closest("[data-resume-picker-close]") || event.target.closest("[data-resume-picker-done]")) {
+      closeResumeDayPicker();
+      return;
+    }
+    if (event.target.closest("[data-resume-picker-clear]")) clearResumeDay();
+  }
+});
+
+saveButton.addEventListener("click", () => void persistProfile());
 aiSaveButton.addEventListener("click", () => void saveAiConfig());
 aiProvider.addEventListener("change", () => {
   const nextProvider = aiProvider.value === "aliyun" ? "aliyun" : "openai";
@@ -832,34 +1414,87 @@ function addCalendarMonths(date, amount) {
   return new Date(date.getFullYear(), date.getMonth() + amount, 1);
 }
 
-function formatCalendarMonth(date) {
-  return `${date.getFullYear()}年${date.getMonth() + 1}月`;
+// 单个日历面板的状态：当前显示月份、当前视图（日期 / 月份 / 年份）和年份页起始年。
+// 投递记录与编辑简历各持有一份 { start, end }，导航、切换视图和选中逻辑完全共用。
+const CALENDAR_VIEW_DAYS = "days";
+const CALENDAR_VIEW_MONTHS = "months";
+const CALENDAR_VIEW_YEARS = "years";
+const CALENDAR_YEAR_PAGE = 12;
+
+function calendarYearPageStart(year) {
+  return Math.floor(year / CALENDAR_YEAR_PAGE) * CALENDAR_YEAR_PAGE;
+}
+
+function makeCalendarPanelState(month) {
+  const base = startOfMonth(month);
+  return { month: base, view: CALENDAR_VIEW_DAYS, yearPage: calendarYearPageStart(base.getFullYear()) };
+}
+
+function resetCalendarState(calendar, startValue, endValue) {
+  const selectedStart = parseDateInputValue(startValue);
+  const selectedEnd = parseDateInputValue(endValue);
+  const current = startOfMonth(selectedStart || selectedEnd || new Date());
+  const startMonth = selectedStart ? startOfMonth(selectedStart) : selectedEnd ? addCalendarMonths(startOfMonth(selectedEnd), -1) : current;
+  const endMonth = selectedEnd ? startOfMonth(selectedEnd) : addCalendarMonths(current, 1);
+  calendar.start = makeCalendarPanelState(startMonth);
+  calendar.end = makeCalendarPanelState(endMonth);
+}
+
+// 导航步长随视图变化：日期视图翻月、翻年；月份视图翻年；年份视图整页翻 12 年。
+const CALENDAR_NAV_STEPS = {
+  [CALENDAR_VIEW_DAYS]: { prev: ["month", -1], next: ["month", 1], "prev-year": ["year", -1], "next-year": ["year", 1] },
+  [CALENDAR_VIEW_MONTHS]: { prev: ["year", -1], next: ["year", 1], "prev-year": ["year", -1], "next-year": ["year", 1] },
+  [CALENDAR_VIEW_YEARS]: { prev: ["page", -CALENDAR_YEAR_PAGE], next: ["page", CALENDAR_YEAR_PAGE], "prev-year": ["page", -CALENDAR_YEAR_PAGE], "next-year": ["page", CALENDAR_YEAR_PAGE] }
+};
+
+function shiftCalendarPanel(panel, action) {
+  const step = CALENDAR_NAV_STEPS[panel.view]?.[action];
+  if (!step) return;
+  const [unit, amount] = step;
+  if (unit === "month") panel.month = addCalendarMonths(panel.month, amount);
+  else if (unit === "year") panel.month = new Date(panel.month.getFullYear() + amount, panel.month.getMonth(), 1);
+  else panel.yearPage += amount;
+}
+
+function openCalendarPanelView(panel, view) {
+  if (panel.view === view) return;
+  panel.view = view;
+  if (view === CALENDAR_VIEW_YEARS) panel.yearPage = calendarYearPageStart(panel.month.getFullYear());
+}
+
+function pickCalendarPanelMonth(panel, monthNumber) {
+  panel.month = new Date(panel.month.getFullYear(), monthNumber - 1, 1);
+  panel.view = CALENDAR_VIEW_DAYS;
+}
+
+function pickCalendarPanelYear(panel, year) {
+  panel.month = new Date(year, panel.month.getMonth(), 1);
+  panel.view = CALENDAR_VIEW_MONTHS;
 }
 
 function resetBookmarkCalendarMonths() {
-  const selectedStart = parseDateInputValue(bookmarkFrom.value);
-  const selectedEnd = parseDateInputValue(bookmarkTo.value);
-  const current = startOfMonth(selectedStart || selectedEnd || new Date());
-  bookmarkCalendarMonths = {
-    start: selectedStart ? startOfMonth(selectedStart) : selectedEnd ? addCalendarMonths(startOfMonth(selectedEnd), -1) : current,
-    end: selectedEnd ? startOfMonth(selectedEnd) : addCalendarMonths(current, 1)
-  };
+  resetCalendarState(bookmarkCalendar, bookmarkFrom.value, bookmarkTo.value);
 }
 
-function datePickerCellMarkup(side, date) {
+// 双月历网格与投递记录/简历编辑器共用：这里只负责按「开始值 + 结束值」画出可点击日期格，
+// 不读取任何具体控件的状态，调用方传入值即可，避免两套日历各写一份选中/区间/禁用逻辑。
+// side 有三种：start / end 是起止日期弹层的左右面板，single 是单日期弹层。
+// 单日期没有区间，也不存在“早于开始时间要置灰”的约束，选中值统一从 startValue 传入。
+function calendarCellMarkup({ side, date, startValue = "", endValue = "" }) {
   const value = dateInputValue(date);
-  const selectedValue = side === "start" ? bookmarkFrom.value : bookmarkTo.value;
-  const hasRange = bookmarkFrom.value && bookmarkTo.value;
-  const inRange = hasRange && value > bookmarkFrom.value && value < bookmarkTo.value;
-  const beforeStart = side === "end" && bookmarkFrom.value && value < bookmarkFrom.value;
+  const single = side === "single";
+  const selectedValue = side === "end" ? endValue : startValue;
+  const hasRange = !single && startValue && endValue;
+  const inRange = hasRange && value > startValue && value < endValue;
+  const beforeStart = side === "end" && startValue && value < startValue;
   const classes = ["calendar-day"];
   if (value === selectedValue) classes.push("is-selected");
   if (inRange) classes.push("is-in-range");
-  return `<button class="${classes.join(" ")}" type="button" role="gridcell" data-calendar-date="${value}" data-calendar-side="${side}"${beforeStart ? " disabled aria-disabled=\"true\"" : ""} aria-label="${side === "start" ? "开始日期" : "结束日期"} ${value}"${value === selectedValue ? " aria-pressed=\"true\"" : ""}>${date.getDate()}</button>`;
+  const label = single ? "日期" : side === "start" ? "开始日期" : "结束日期";
+  return `<button class="${classes.join(" ")}" type="button" role="gridcell" data-calendar-date="${value}" data-calendar-side="${side}"${beforeStart ? " disabled aria-disabled=\"true\"" : ""} aria-label="${label} ${value}"${value === selectedValue ? " aria-pressed=\"true\"" : ""}>${date.getDate()}</button>`;
 }
 
-function calendarMarkup(side) {
-  const month = bookmarkCalendarMonths[side];
+function calendarGridMarkup({ month, side, startValue = "", endValue = "" }) {
   const firstDayOffset = (month.getDay() + 6) % 7;
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const cells = [];
@@ -869,9 +1504,79 @@ function calendarMarkup(side) {
       cells.push('<span class="calendar-empty" aria-hidden="true"></span>');
       continue;
     }
-    cells.push(datePickerCellMarkup(side, new Date(month.getFullYear(), month.getMonth(), dayNumber)));
+    cells.push(calendarCellMarkup({ side, date: new Date(month.getFullYear(), month.getMonth(), dayNumber), startValue, endValue }));
   }
   return cells.join("");
+}
+
+// 月份 / 年份选择格：与日期格共用同一个 .calendar-grid 容器，靠 is-picker-grid 切成 4 列。
+function calendarMonthGridMarkup(side, month) {
+  const selected = month.getMonth() + 1;
+  return Array.from({ length: 12 }, (_, index) => {
+    const value = index + 1;
+    return `<button class="calendar-month${value === selected ? " is-selected" : ""}" type="button" data-calendar-month="${value}" data-calendar-side="${side}" aria-label="${month.getFullYear()}年${value}月"${value === selected ? " aria-pressed=\"true\"" : ""}>${value}月</button>`;
+  }).join("");
+}
+
+function calendarYearGridMarkup(side, panel) {
+  const selected = panel.month.getFullYear();
+  return Array.from({ length: CALENDAR_YEAR_PAGE }, (_, index) => {
+    const value = panel.yearPage + index;
+    return `<button class="calendar-year${value === selected ? " is-selected" : ""}" type="button" data-calendar-year="${value}" data-calendar-side="${side}" aria-label="${value}年"${value === selected ? " aria-pressed=\"true\"" : ""}>${value}</button>`;
+  }).join("");
+}
+
+function calendarPanelBodyMarkup({ side, panel, startValue, endValue }) {
+  if (panel.view === CALENDAR_VIEW_MONTHS) return calendarMonthGridMarkup(side, panel.month);
+  if (panel.view === CALENDAR_VIEW_YEARS) return calendarYearGridMarkup(side, panel);
+  return calendarGridMarkup({ month: panel.month, side, startValue, endValue });
+}
+
+// 头部与网格外观随视图切换：日期视图保留星期行和单月网格，月份/年份视图换成 4 列选择格，
+// 年份视图下标题显示整页区间，标题按钮在对应视图里不可再点。
+function syncCalendarPanelChrome({ panelElement, grid, panel }) {
+  if (!panelElement) return;
+  const monthView = panel.view === CALENDAR_VIEW_MONTHS;
+  const yearView = panel.view === CALENDAR_VIEW_YEARS;
+  panelElement.classList.toggle("is-month-view", monthView);
+  panelElement.classList.toggle("is-year-view", yearView);
+  if (grid) grid.classList.toggle("is-picker-grid", monthView || yearView);
+  const weekdays = panelElement.querySelector(".calendar-weekdays");
+  if (weekdays) weekdays.hidden = monthView || yearView;
+  const yearLabel = panelElement.querySelector("[data-calendar-year-label]");
+  if (yearLabel) {
+    yearLabel.textContent = yearView ? `${panel.yearPage} - ${panel.yearPage + CALENDAR_YEAR_PAGE - 1}` : `${panel.month.getFullYear()}年`;
+  }
+  const monthLabel = panelElement.querySelector("[data-calendar-month-label]");
+  if (monthLabel) monthLabel.textContent = `${panel.month.getMonth() + 1}月`;
+}
+
+// 双月历的「视图操作」点击分发：翻页、切换月份/年份视图、选月、选年。
+// 这些只改变面板显示，不写资料值，所以两个弹层共用；命中返回 true，调用方刷新渲染即可。
+// 选日期由各自的 selectBookmarkDate / selectResumeDate 处理。
+function handleCalendarPanelViewClick(event, calendar) {
+  const navButton = event.target.closest("[data-calendar-nav]");
+  if (navButton) {
+    shiftCalendarPanel(calendar[navButton.dataset.calendarSide], navButton.dataset.calendarNav);
+    return true;
+  }
+  const toggleButton = event.target.closest("[data-calendar-toggle]");
+  if (toggleButton) {
+    const panel = calendar[toggleButton.dataset.calendarSide];
+    openCalendarPanelView(panel, toggleButton.dataset.calendarToggle === "years" ? CALENDAR_VIEW_YEARS : CALENDAR_VIEW_MONTHS);
+    return true;
+  }
+  const monthButton = event.target.closest("[data-calendar-month]");
+  if (monthButton) {
+    pickCalendarPanelMonth(calendar[monthButton.dataset.calendarSide], Number(monthButton.dataset.calendarMonth));
+    return true;
+  }
+  const yearButton = event.target.closest("[data-calendar-year]");
+  if (yearButton) {
+    pickCalendarPanelYear(calendar[yearButton.dataset.calendarSide], Number(yearButton.dataset.calendarYear));
+    return true;
+  }
+  return false;
 }
 
 function syncDateRangeDisplay() {
@@ -892,12 +1597,11 @@ function syncDatePickerHint() {
 }
 
 function renderDatePicker() {
-  if (!bookmarkCalendarMonths.start || !bookmarkCalendarMonths.end) resetBookmarkCalendarMonths();
-  Object.entries(bookmarkCalendarTitles).forEach(([side, title]) => {
-    title.textContent = formatCalendarMonth(bookmarkCalendarMonths[side]);
-  });
+  if (!bookmarkCalendar.start || !bookmarkCalendar.end) resetBookmarkCalendarMonths();
   Object.entries(bookmarkCalendarGrids).forEach(([side, grid]) => {
-    grid.innerHTML = calendarMarkup(side);
+    const panel = bookmarkCalendar[side];
+    grid.innerHTML = calendarPanelBodyMarkup({ side, panel, startValue: bookmarkFrom.value, endValue: bookmarkTo.value });
+    syncCalendarPanelChrome({ panelElement: bookmarkCalendarPanels[side] ?? grid.closest(".date-picker-panel"), grid, panel });
   });
   syncDatePickerHint();
 }
@@ -935,6 +1639,336 @@ function selectBookmarkDate(side, value) {
   renderDatePicker();
   renderBookmarks();
   if (side === "end" && bookmarkFrom.value && bookmarkTo.value) closeBookmarkDatePicker();
+}
+
+// ——— 编辑简历：起止日期双月历 ———
+// 简历表单由 render() 整体重建，所以弹层不写成全局静态节点，而是在打开时才挂到当前
+// 触发字段的 .date-range 容器里，关闭即移除；这样多份经历共用一套逻辑也不会互相串状态。
+// 取值格式保持 YYYY-MM-DD，与网页自动填写读取的字段结构完全一致。
+const RESUME_DATE_PICKER_MARKUP = `
+  <div class="date-range-picker-head">
+    <strong>选择起止日期</strong>
+    <button class="date-picker-close" type="button" data-resume-picker-close aria-label="关闭日期选择器">×</button>
+  </div>
+  <div class="date-picker-panels">
+    <section class="date-picker-panel" aria-label="开始时间">
+      <div class="date-picker-panel-label">开始时间</div>
+      <div class="date-picker-panel-head">
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev-year" data-calendar-side="start" aria-label="开始时间上一年">«</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="start" aria-label="开始时间上个月">‹</button>
+        <div class="date-picker-panel-title">
+          <button class="date-picker-title" type="button" data-calendar-toggle="years" data-calendar-side="start" data-calendar-year-label aria-label="选择开始年份">2026年</button>
+          <button class="date-picker-title" type="button" data-calendar-toggle="months" data-calendar-side="start" data-calendar-month-label aria-label="选择开始月份">1月</button>
+        </div>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="start" aria-label="开始时间下个月">›</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next-year" data-calendar-side="start" aria-label="开始时间下一年">»</button>
+      </div>
+      <div class="calendar-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="calendar-grid" role="grid" aria-label="开始日期日历" data-resume-calendar-grid="start"></div>
+    </section>
+    <section class="date-picker-panel" aria-label="结束时间">
+      <div class="date-picker-panel-label">结束时间</div>
+      <div class="date-picker-panel-head">
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev-year" data-calendar-side="end" aria-label="结束时间上一年">«</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="end" aria-label="结束时间上个月">‹</button>
+        <div class="date-picker-panel-title">
+          <button class="date-picker-title" type="button" data-calendar-toggle="years" data-calendar-side="end" data-calendar-year-label aria-label="选择结束年份">2026年</button>
+          <button class="date-picker-title" type="button" data-calendar-toggle="months" data-calendar-side="end" data-calendar-month-label aria-label="选择结束月份">1月</button>
+        </div>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="end" aria-label="结束时间下个月">›</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next-year" data-calendar-side="end" aria-label="结束时间下一年">»</button>
+      </div>
+      <div class="calendar-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="calendar-grid" role="grid" aria-label="结束日期日历" data-resume-calendar-grid="end"></div>
+    </section>
+  </div>
+  <div class="date-picker-footer">
+    <span data-resume-picker-hint>先选开始时间，再选结束时间</span>
+    <div>
+      <button class="ghost-button" type="button" data-resume-picker-clear>清除日期</button>
+      <button class="save-button" type="button" data-resume-picker-done>完成</button>
+    </div>
+  </div>`;
+
+let resumeDatePicker = null;
+let resumeCalendar = { start: null, end: null };
+
+function resumeDateRangeRecord() {
+  if (!resumeDatePicker) return null;
+  const { section: sectionId, index, field } = resumeDatePicker;
+  const section = RESUME_SCHEMA.find((item) => item.id === sectionId);
+  if (!section) return null;
+  const item = section.repeatable ? state[sectionId]?.[index] : state[sectionId];
+  if (!item || !Object.prototype.hasOwnProperty.call(item, field)) return null;
+  const current = item[field];
+  if (current && typeof current === "object") return current;
+  item[field] = { startDate: "", endDate: "", endDatePresent: false };
+  return item[field];
+}
+
+function resumeDateRangeValue() {
+  return resumeDateRangeRecord() ?? { startDate: "", endDate: "", endDatePresent: false };
+}
+
+function resetResumeCalendarMonths() {
+  const value = resumeDateRangeValue();
+  resetCalendarState(resumeCalendar, value.startDate, value.endDate);
+}
+
+function syncResumeDateTrigger() {
+  if (!resumeDatePicker) return;
+  const { container } = resumeDatePicker;
+  const value = resumeDateRangeValue();
+  const present = Boolean(value.endDatePresent);
+  const startButton = container.querySelector('[data-subfield="startDate"]');
+  const endButton = container.querySelector('[data-subfield="endDate"]');
+  if (startButton) {
+    startButton.textContent = value.startDate || "开始日期";
+    startButton.classList.toggle("has-value", Boolean(value.startDate));
+  }
+  if (endButton) {
+    endButton.textContent = present ? "至今" : value.endDate || "结束日期";
+    endButton.classList.toggle("has-value", present || Boolean(value.endDate));
+    endButton.disabled = present;
+  }
+}
+
+function renderResumeDatePicker() {
+  if (!resumeDatePicker) return;
+  const { picker } = resumeDatePicker;
+  if (!resumeCalendar.start || !resumeCalendar.end) resetResumeCalendarMonths();
+  const value = resumeDateRangeValue();
+  const startValue = value.startDate || "";
+  const endValue = value.endDate || "";
+  ["start", "end"].forEach((side) => {
+    const grid = picker.querySelector(`[data-resume-calendar-grid="${side}"]`);
+    if (!grid) return;
+    const panel = resumeCalendar[side];
+    grid.innerHTML = calendarPanelBodyMarkup({ side, panel, startValue, endValue });
+    syncCalendarPanelChrome({ panelElement: grid.closest(".date-picker-panel"), grid, panel });
+  });
+  const hint = picker.querySelector("[data-resume-picker-hint]");
+  if (hint) {
+    hint.textContent = startValue && endValue ? `${startValue} 至 ${endValue}` : startValue ? "请选择结束时间" : "先选开始时间，再选结束时间";
+  }
+  const clearButton = picker.querySelector("[data-resume-picker-clear]");
+  if (clearButton) clearButton.disabled = !startValue && !endValue;
+}
+
+// 字段位于右列或窄屏时，弹层向右会出屏，这里改用右对齐贴住字段右边界。
+function alignDatePicker(picker, container) {
+  picker.classList.remove("is-flipped");
+  const rect = container.getBoundingClientRect();
+  if (rect.left + picker.offsetWidth > window.innerWidth - 16) picker.classList.add("is-flipped");
+}
+
+function openResumeDatePicker(trigger) {
+  const container = trigger.closest(".date-range");
+  if (!container) return;
+  // 起止日期与单日期弹层互斥，打开一个前先收起另一个。
+  closeResumeDatePickers();
+  const picker = document.createElement("div");
+  picker.className = "date-range-picker resume-date-range-picker";
+  picker.innerHTML = RESUME_DATE_PICKER_MARKUP;
+  picker.hidden = true;
+  container.appendChild(picker);
+  resumeDatePicker = {
+    section: trigger.dataset.section,
+    index: Number(trigger.dataset.index),
+    field: trigger.dataset.field,
+    container,
+    picker
+  };
+  resetResumeCalendarMonths();
+  renderResumeDatePicker();
+  picker.hidden = false;
+  container.classList.add("is-open");
+  alignDatePicker(picker, container);
+}
+
+function closeResumeDatePicker() {
+  if (!resumeDatePicker) return;
+  const { picker, container } = resumeDatePicker;
+  container.classList.remove("is-open");
+  picker.remove();
+  resumeDatePicker = null;
+}
+
+function selectResumeDate(side, value) {
+  const record = resumeDateRangeRecord();
+  if (!record) return;
+  if (side === "start") {
+    record.startDate = value;
+    if (record.endDate && record.endDate < value) record.endDate = "";
+    const startMonth = startOfMonth(parseDateInputValue(value));
+    resumeCalendar.start.month = startMonth;
+    if (!resumeCalendar.end.month || resumeCalendar.end.month <= startMonth) {
+      resumeCalendar.end.month = addCalendarMonths(startMonth, 1);
+    }
+  } else {
+    if (record.startDate && value < record.startDate) return;
+    record.endDate = value;
+    record.endDatePresent = false;
+  }
+  syncResumeDateTrigger();
+  renderResumeDatePicker();
+  scheduleSave();
+}
+
+function clearResumeDateRange() {
+  const record = resumeDateRangeRecord();
+  if (!record) return;
+  record.startDate = "";
+  record.endDate = "";
+  record.endDatePresent = false;
+  resetResumeCalendarMonths();
+  syncResumeDateTrigger();
+  renderResumeDatePicker();
+  scheduleSave();
+}
+
+// ——— 编辑简历：单个日期弹层 ———
+// 生日、到岗时间、获奖/获得/发表时间这些单值日期共用一套「触发按钮 + 单月历面板」，
+// 复用起止日期那套年/月导航与网格渲染，只保留一个面板、没有区间和“至今”。
+const RESUME_DAY_PICKER_MARKUP = `
+  <div class="date-range-picker-head">
+    <strong>选择日期</strong>
+    <button class="date-picker-close" type="button" data-resume-picker-close aria-label="关闭日期选择器">×</button>
+  </div>
+  <div class="date-picker-panels is-single">
+    <section class="date-picker-panel" aria-label="日期">
+      <div class="date-picker-panel-head">
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev-year" data-calendar-side="single" aria-label="上一年">«</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="single" aria-label="上个月">‹</button>
+        <div class="date-picker-panel-title">
+          <button class="date-picker-title" type="button" data-calendar-toggle="years" data-calendar-side="single" data-calendar-year-label aria-label="选择年份">2026年</button>
+          <button class="date-picker-title" type="button" data-calendar-toggle="months" data-calendar-side="single" data-calendar-month-label aria-label="选择月份">1月</button>
+        </div>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="single" aria-label="下个月">›</button>
+        <button class="date-picker-nav" type="button" data-calendar-nav="next-year" data-calendar-side="single" aria-label="下一年">»</button>
+      </div>
+      <div class="calendar-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="calendar-grid" role="grid" aria-label="日期日历" data-resume-calendar-grid="single"></div>
+    </section>
+  </div>
+  <div class="date-picker-footer">
+    <span data-resume-picker-hint>请选择日期</span>
+    <div>
+      <button class="ghost-button" type="button" data-resume-picker-clear>清除日期</button>
+      <button class="save-button" type="button" data-resume-picker-done>完成</button>
+    </div>
+  </div>`;
+
+let resumeDayPicker = null;
+let resumeDayCalendar = { single: null };
+
+function resumeDayRecord() {
+  if (!resumeDayPicker) return null;
+  const { section: sectionId, index, field } = resumeDayPicker;
+  const section = RESUME_SCHEMA.find((item) => item.id === sectionId);
+  if (!section) return null;
+  const item = section.repeatable ? state[sectionId]?.[index] : state[sectionId];
+  if (!item || !Object.prototype.hasOwnProperty.call(item, field)) return null;
+  return item;
+}
+
+function resumeDayValue() {
+  const record = resumeDayRecord();
+  return record ? String(record[resumeDayPicker.field] ?? "") : "";
+}
+
+function resumeDayPlaceholder() {
+  const section = RESUME_SCHEMA.find((item) => item.id === resumeDayPicker?.section);
+  const definition = section?.fields.find((item) => item.id === resumeDayPicker.field);
+  return definition?.placeholder || "选择日期";
+}
+
+function resetResumeDayCalendar() {
+  const selected = parseDateInputValue(resumeDayValue());
+  resumeDayCalendar = { single: makeCalendarPanelState(selected || new Date()) };
+}
+
+function syncResumeDayTrigger() {
+  if (!resumeDayPicker) return;
+  const button = resumeDayPicker.container.querySelector("[data-resume-day-trigger]");
+  if (!button) return;
+  const value = resumeDayValue();
+  button.textContent = value || resumeDayPlaceholder();
+  button.classList.toggle("has-value", Boolean(value));
+}
+
+function renderResumeDayPicker() {
+  if (!resumeDayPicker) return;
+  const { picker } = resumeDayPicker;
+  if (!resumeDayCalendar.single) resetResumeDayCalendar();
+  const panel = resumeDayCalendar.single;
+  const value = resumeDayValue();
+  const grid = picker.querySelector('[data-resume-calendar-grid="single"]');
+  if (grid) {
+    grid.innerHTML = calendarPanelBodyMarkup({ side: "single", panel, startValue: value, endValue: "" });
+    syncCalendarPanelChrome({ panelElement: grid.closest(".date-picker-panel"), grid, panel });
+  }
+  const hint = picker.querySelector("[data-resume-picker-hint]");
+  if (hint) hint.textContent = value || "请选择日期";
+  const clearButton = picker.querySelector("[data-resume-picker-clear]");
+  if (clearButton) clearButton.disabled = !value;
+}
+
+function openResumeDayPicker(trigger) {
+  const container = trigger.closest(".field");
+  if (!container) return;
+  closeResumeDatePickers();
+  const picker = document.createElement("div");
+  picker.className = "date-range-picker resume-day-picker";
+  picker.innerHTML = RESUME_DAY_PICKER_MARKUP;
+  picker.hidden = true;
+  container.appendChild(picker);
+  resumeDayPicker = {
+    section: trigger.dataset.section,
+    index: Number(trigger.dataset.index),
+    field: trigger.dataset.field,
+    container,
+    picker
+  };
+  resetResumeDayCalendar();
+  renderResumeDayPicker();
+  picker.hidden = false;
+  container.classList.add("is-open");
+  alignDatePicker(picker, container);
+}
+
+function closeResumeDayPicker() {
+  if (!resumeDayPicker) return;
+  const { picker, container } = resumeDayPicker;
+  container.classList.remove("is-open");
+  picker.remove();
+  resumeDayPicker = null;
+}
+
+// 单日期只有一个值，选完即写回并收起，不需要再点“完成”。
+function selectResumeDay(value) {
+  const record = resumeDayRecord();
+  if (!record) return;
+  record[resumeDayPicker.field] = value;
+  syncResumeDayTrigger();
+  scheduleSave();
+  closeResumeDayPicker();
+}
+
+function clearResumeDay() {
+  const record = resumeDayRecord();
+  if (!record) return;
+  record[resumeDayPicker.field] = "";
+  resetResumeDayCalendar();
+  syncResumeDayTrigger();
+  renderResumeDayPicker();
+  scheduleSave();
+}
+
+// 表单重建、上锁、切换视图等场景要同时收起两种日期弹层。
+function closeResumeDatePickers() {
+  closeResumeDatePicker();
+  closeResumeDayPicker();
 }
 
 function renderBookmarks() {
@@ -1492,11 +2526,7 @@ bookmarkDateRangePicker.addEventListener("click", (event) => {
     openBookmarkDatePicker();
     return;
   }
-  const navButton = event.target.closest("[data-calendar-nav]");
-  if (navButton) {
-    const side = navButton.dataset.calendarSide;
-    const amount = navButton.dataset.calendarNav === "prev" ? -1 : 1;
-    bookmarkCalendarMonths[side] = addCalendarMonths(bookmarkCalendarMonths[side], amount);
+  if (handleCalendarPanelViewClick(event, bookmarkCalendar)) {
     renderDatePicker();
     return;
   }
@@ -1532,9 +2562,25 @@ bookmarkView.addEventListener("keydown", (event) => {
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".card-menu") && !event.target.closest("[data-card-menu]")) closeAllCardMenus();
   if (!bookmarkDateRangePicker.contains(event.target)) closeBookmarkDatePicker();
+  // 点击简历日期弹层和它的触发按钮之外时收起弹层。
+  if (resumeDatePicker && !event.target.closest(".resume-date-range-picker") && !event.target.closest("[data-resume-date-trigger]")) {
+    closeResumeDatePicker();
+  }
+  if (resumeDayPicker && !event.target.closest(".resume-day-picker") && !event.target.closest("[data-resume-day-trigger]")) {
+    closeResumeDayPicker();
+  }
   document.querySelectorAll("details.stage-picker[open]").forEach((picker) => {
     if (!picker.contains(event.target)) picker.removeAttribute("open");
   });
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && (resumeDatePicker || resumeDayPicker)) closeResumeDatePickers();
+});
+
+window.addEventListener("resize", () => {
+  if (resumeDatePicker) alignDatePicker(resumeDatePicker.picker, resumeDatePicker.container);
+  if (resumeDayPicker) alignDatePicker(resumeDayPicker.picker, resumeDayPicker.container);
 });
 
 bookmarkSearch.addEventListener("input", renderBookmarks);
@@ -1546,8 +2592,17 @@ stagePickerMenu.addEventListener("change", () => {
 });
 
 async function boot() {
-  const [storedProfile, storedAttachments, aiConfig, storedBookmarks] = await Promise.all([loadProfile(), loadAttachments(), loadAiConfig(), loadBookmarks()]);
-  state = mergeStoredState(storedProfile);
+  const [storedLibrary, storedProfile, storedAttachments, aiConfig, storedBookmarks, pendingUpdateLog] = await Promise.all([
+    loadResumeLibrary(), loadProfile(), loadAttachments(), loadAiConfig(), loadBookmarks(), loadPendingUpdateLog()
+  ]);
+  // 旧版本只有一份 `offerResumeProfile`，升级后迁移成简历清单中的「我的简历」，
+  // 已填写的资料原样保留；这里不主动改写快照键，未保存过资料的新用户仍然是“没有简历资料”。
+  resumeLibrary = ensureLibrary(storedLibrary, storedProfile);
+  // 打开设置页时总是先展示默认简历；临时查看其他简历不会持久改变默认简历。
+  resumeLibrary = selectResume(resumeLibrary, resumeLibrary.defaultResumeId);
+  activeResumeId = resumeLibrary.activeResumeId;
+  await saveResumeLibrary(resumeLibrary);
+  state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
   Object.keys(ATTACHMENT_DEFINITIONS).forEach((kind) => renderAttachment(kind, storedAttachments[kind]));
   bookmarks = storedBookmarks;
   storedAiAccessToken = aiConfig?.accessToken || "";
@@ -1564,6 +2619,7 @@ async function boot() {
     : "AI 当前未启用";
   renderNav();
   render();
+  renderResumeLibrary();
   syncDateRangeDisplay();
   renderDatePicker();
   renderBookmarks();
@@ -1573,7 +2629,27 @@ async function boot() {
   } catch {}
   const hashView = window.location.hash.replace(/^#/, "");
   showView(["bookmarks", "resume", "visualization", "about"].includes(hashView) ? hashView : savedView);
-  saveStatus.textContent = "修改会自动保存";
+  syncSaveStatusIdle();
+  syncBackToTop();
+  if (pendingUpdateLog) showUpdateLog(pendingUpdateLog);
 }
+
+const BACK_TO_TOP_THRESHOLD = 420;
+let backToTopVisible = null;
+
+// 只有向下滑过一屏左右才出现，避免在页面顶部遮挡内容。
+function syncBackToTop() {
+  if (!backToTopButton) return;
+  const visible = window.scrollY > BACK_TO_TOP_THRESHOLD;
+  if (visible === backToTopVisible) return;
+  backToTopVisible = visible;
+  backToTopButton.hidden = !visible;
+}
+
+backToTopButton?.addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  syncBackToTop();
+});
+window.addEventListener("scroll", syncBackToTop, { passive: true });
 
 boot();

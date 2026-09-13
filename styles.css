@@ -36,10 +36,50 @@ button, input, select, textarea { font: inherit; }
 .topbar-title { min-width: 0; }
 .topbar h1 { margin: 2px 0 0; font-size: 25px; }
 .eyebrow, .section-kicker { margin: 0; color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+/* 提醒放在左列、与标题同一行并靠右对齐，紧贴 tab 栏左侧；它不占中列宽度，
+   中列只放 tab 栏，所以 tab 栏在顶栏里真正居中，右侧操作区也不会被挤。 */
+.topbar-left { --lock-alert-max-w: 232px; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.topbar-left > .topbar-title { flex: 1 1 auto; min-width: 0; }
 .view-tabs { justify-self: center; }
 .scope-badge { padding: 8px 12px; color: var(--primary); background: var(--primary-soft); border-radius: 999px; font-size: 13px; }
 .topbar-actions { display: flex; align-items: center; justify-self: end; gap: 10px; }
 .save-status { color: var(--muted); font-size: 13px; }
+.save-status.is-locked { color: #8a6116; font-weight: 700; }
+/* 未锁定：中性灰，但仍然是可点击的“上锁”入口，不是装饰。 */
+.lock-alert { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 7px; max-width: var(--lock-alert-max-w); min-width: 0; padding: 8px 13px; color: #475467; background: #f2f4f7; border: 1px solid #d9e0e9; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 750; }
+.lock-alert:hover { background: #e9edf3; border-color: #c3ccd9; }
+.lock-alert-dot { position: relative; flex: 0 0 auto; width: 8px; height: 8px; background: #98a2b3; border-radius: 50%; }
+.lock-alert-dot::after { position: absolute; inset: -4px; border: 1.5px solid rgba(152, 162, 179, .5); border-radius: 50%; content: ""; }
+.lock-alert-icon { flex: 0 0 auto; width: 14px; height: 14px; }
+.lock-alert #lock-alert-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 提醒本身就是锁定开关，用一个实心小胶囊把“点这里能切换”讲清楚。 */
+.lock-alert-action { flex: 0 0 auto; padding: 3px 9px; color: #fff; background: #667085; border-radius: 999px; font-size: 11px; font-weight: 750; }
+.lock-alert:hover .lock-alert-action { background: #4b5565; }
+/* 已锁定：琥珀色常驻呼吸脉冲，胶囊变成“解锁”。 */
+.lock-alert.is-locked { color: #8a6116; background: #fdf3da; border-color: #e6cf8a; animation: lock-alert-breathe 3s ease-in-out infinite; }
+.lock-alert.is-locked:hover { background: #fbecc6; border-color: #d8ba6a; }
+.lock-alert.is-locked .lock-alert-dot { background: #c98a10; }
+.lock-alert.is-locked .lock-alert-dot::after { border-color: rgba(201, 138, 16, .55); animation: lock-dot-pulse 1.8s ease-out infinite; }
+.lock-alert.is-locked .lock-alert-action { background: #c98a10; }
+.lock-alert.is-locked:hover .lock-alert-action { background: #a86f06; }
+.lock-alert.is-locked.is-flash { animation: lock-alert-flash 1.4s cubic-bezier(.2, .8, .2, 1), lock-alert-breathe 3s ease-in-out infinite; }
+/* 在锁定简历上尝试编辑被拒绝：临时变红示警，解锁入口留在原地，不滚动也能看到。 */
+.lock-alert.is-denied { color: #b42318; background: #fef3f2; border-color: #e6a7a1; animation: none; }
+.lock-alert.is-denied .lock-alert-dot { background: #d92d20; }
+.lock-alert.is-denied .lock-alert-dot::after { border-color: rgba(217, 45, 32, .55); animation: none; }
+.lock-alert.is-denied .lock-alert-action { background: #b42318; }
+.lock-alert.is-denied.is-flash { animation: lock-alert-denied-flash 1.4s cubic-bezier(.2, .8, .2, 1); }
+/* 解锁成功：临时变绿确认，此时不再显示胶囊。 */
+.lock-alert.is-unlocked { color: #157f4c; background: #e9faf1; border-color: #a6ddc1; animation: none; }
+.lock-alert.is-unlocked .lock-alert-dot { background: #17a35f; }
+.lock-alert.is-unlocked .lock-alert-dot::after { border-color: rgba(23, 163, 95, .5); animation: none; }
+.lock-alert.is-unlocked .lock-alert-action { display: none; }
+/* 锁定提醒只在简历页出现，避免在其他视图变成常驻噪声。 */
+body:not(.resume-view-active) .lock-alert { display: none !important; }
+@keyframes lock-dot-pulse { 0% { transform: scale(.55); opacity: .9; } 70%, 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes lock-alert-breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(201, 138, 16, 0); } 50% { box-shadow: 0 0 0 5px rgba(201, 138, 16, .16); } }
+@keyframes lock-alert-flash { 0% { transform: scale(.9); background: #f7d98a; } 45% { transform: scale(1.05); } 100% { transform: scale(1); } }
+@keyframes lock-alert-denied-flash { 0% { transform: scale(.9); background: #fbdcd8; } 45% { transform: scale(1.06); } 100% { transform: scale(1); } }
 .save-button { padding: 9px 14px; color: #fff; background: var(--primary); border: 0; border-radius: 9px; font-weight: 700; cursor: pointer; }
 .save-button:hover { background: #2446b7; }
 
@@ -111,6 +151,67 @@ button, input, select, textarea { font: inherit; }
 }
 
 .notice span { color: var(--muted); }
+.resume-library-card {
+  margin-bottom: 20px;
+  padding: 22px;
+  background: linear-gradient(135deg, #ffffff, #f7f9ff);
+  border: 1px solid #dce5fb;
+  border-radius: 18px;
+}
+/* 点击右上角锁定提醒时用来把视线带回简历管理卡片。 */
+.resume-library-card.is-highlight { animation: resume-card-highlight 1.4s ease-out; }
+@keyframes resume-card-highlight { 0% { box-shadow: 0 0 0 0 rgba(201, 138, 16, .45); } 100% { box-shadow: 0 0 0 14px rgba(201, 138, 16, 0); } }
+.resume-library-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.resume-library-heading h2 { margin: 4px 0 0; font-size: 20px; }
+.resume-create-button { display: inline-flex; align-items: center; gap: 7px; padding: 10px 16px; color: #fff; background: var(--primary); border: 0; border-radius: 10px; font-weight: 750; cursor: pointer; white-space: nowrap; }
+.resume-create-button:hover { background: #2446b7; }
+.resume-create-button:disabled { background: #a8b6d8; cursor: not-allowed; }
+.resume-library-description { margin: 12px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.resume-library-list { display: grid; gap: 10px; }
+.resume-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 13px 14px; background: #f8faff; border: 1px solid #e4eaf7; border-radius: 12px; }
+.resume-row.is-editing { background: #eef2ff; border-color: #c3d0fa; }
+.resume-row.is-locked { background: #f7f8fa; border-color: #e2e6ee; }
+.resume-row-main { display: grid; gap: 4px; min-width: 0; }
+.resume-row-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.resume-row-main strong { color: #1d2939; font-size: 15px; overflow-wrap: anywhere; }
+.resume-row-meta { color: var(--muted); font-size: 12px; }
+.resume-row-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.resume-row-actions .ghost-button { padding: 8px 11px; font-size: 13px; }
+.resume-row-actions .ghost-button:disabled { color: #98a2b3; border-color: #e4e9f0; cursor: not-allowed; }
+.resume-badge { padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 750; white-space: nowrap; }
+.resume-badge-default { color: #157f4c; background: #e9faf1; }
+.resume-badge-editing { color: var(--primary); background: var(--primary-soft); }
+.resume-badge-locked { color: #8a6116; background: #fdf3da; }
+.resume-locked-hint { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 14px; padding: 14px 16px; color: #8a6116; background: #fffbea; border: 1px dashed #e6cf8a; border-radius: 12px; font-size: 13px; line-height: 1.55; }
+.resume-locked-icon { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; color: #c98a10; }
+.resume-locked-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
+.resume-locked-title { color: #7a5410; font-size: 14px; font-weight: 750; }
+.lock-denied-message { color: #b42318; font-weight: 750; }
+.lock-denied-message:empty { display: none; }
+.lock-hint-action { flex: 0 0 auto; align-self: center; padding: 8px 14px; color: #7a5410; background: #fdf3da; border: 1px solid #e6cf8a; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 750; white-space: nowrap; }
+.lock-hint-action:hover { background: #fbecc6; border-color: #d8ba6a; }
+.lock-hint-action:focus-visible { outline: 3px solid rgba(201, 138, 16, .35); outline-offset: 2px; }
+/* 用户在被锁定的表单上尝试编辑时，提示块改成实线并抖动一次，配合拒绝文案让人注意到。 */
+.resume-locked-hint.is-denied { background: #fef3f2; border-style: solid; border-color: #e6a7a1; animation: lock-hint-shake .5s cubic-bezier(.36, .07, .19, .97); }
+/* disabled 控件不会派发鼠标事件，所以用一层透明蒙层接住点击，给出“不可编辑”的反馈。 */
+.resume-form-shell { position: relative; }
+.resume-lock-catcher { position: absolute; inset: 0; z-index: 5; cursor: not-allowed; }
+@keyframes lock-hint-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+.back-to-top { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 7px; padding: 11px 17px; color: #fff; background: var(--primary); border: 0; border-radius: 999px; box-shadow: 0 12px 30px rgba(48, 86, 211, .32); cursor: pointer; font-size: 13px; font-weight: 750; }
+.back-to-top:hover { background: #2446b7; }
+.back-to-top:focus-visible { outline: 3px solid rgba(48, 86, 211, .35); outline-offset: 2px; }
+/* 关于页右下角已经有固定的“支持与反馈”面板，避免两个悬浮元素叠在一起。 */
+body.about-view-active .back-to-top { display: none !important; }
+.resume-modal { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; }
+.resume-modal-mask { position: absolute; inset: 0; background: rgba(23, 32, 51, .42); }
+.resume-modal-card { position: relative; width: min(460px, 100%); padding: 24px; background: #fff; border-radius: 18px; box-shadow: 0 30px 80px rgba(17, 28, 51, .3); }
+.resume-modal-card h3 { margin: 0 0 16px; font-size: 18px; }
+.resume-name-form { display: grid; gap: 12px; }
+.resume-name-form label { display: grid; gap: 7px; color: #344054; font-size: 13px; font-weight: 650; }
+.resume-name-form input { height: 42px; padding: 0 12px; color: var(--text); background: #fff; border: 1px solid #d9e0e9; border-radius: 9px; outline: none; }
+.resume-name-form input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(48, 86, 211, .12); }
+.resume-modal-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.resume-modal-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .attachment-card {
   margin-bottom: 20px;
   padding: 22px;
@@ -198,11 +299,24 @@ button, input, select, textarea { font: inherit; }
 .date-picker-panel { min-width: 0; }
 .date-picker-panel-label { margin-bottom: 8px; color: var(--primary); font-size: 12px; font-weight: 750; }
 .date-picker-panel-head { margin-bottom: 10px; }
-.date-picker-panel-head strong { flex: 1; color: var(--text); font-size: 13px; text-align: center; }
+/* 标题区是可点的年 / 月按钮：年月各占一段，点击分别进入年份和月份选择。 */
+.date-picker-panel-title { display: flex; flex: 1; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
+.date-picker-title { padding: 3px 6px; color: var(--text); background: transparent; border: 0; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.date-picker-title:hover { color: var(--primary); background: var(--primary-soft); }
 .date-picker-nav { display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; color: #475467; background: transparent; border: 0; border-radius: 7px; cursor: pointer; font-size: 22px; line-height: 1; }
 .date-picker-nav:hover { color: var(--primary); background: var(--primary-soft); }
+/* 跨年翻页用双箭头，字号收小一点才和单箭头视觉等重。 */
+.date-picker-nav[data-calendar-nav$="-year"] { font-size: 17px; }
+/* 月份 / 年份视图下单箭头已经承担翻年或翻页，双箭头会重复，隐藏。 */
+.date-picker-panel.is-month-view .date-picker-nav[data-calendar-nav$="-year"],
+.date-picker-panel.is-year-view .date-picker-nav[data-calendar-nav$="-year"] { display: none; }
+/* 年份视图的标题是整页区间，不再是入口；月份视图下月份入口隐藏，只留年份。 */
+.date-picker-panel.is-year-view .date-picker-title { pointer-events: none; }
+.date-picker-panel.is-month-view [data-calendar-month-label] { display: none; }
 .calendar-weekdays, .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .calendar-weekdays { margin-bottom: 5px; color: #98a2b3; font-size: 11px; text-align: center; }
+/* 星期行自带 display: grid，会盖掉 [hidden] 的 display: none，必须显式声明。 */
+.calendar-weekdays[hidden] { display: none; }
 .calendar-grid { gap: 4px; }
 .calendar-day, .calendar-empty { display: grid; place-items: center; width: 100%; aspect-ratio: 1; min-height: 28px; }
 .calendar-day { padding: 0; color: #344054; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font-size: 12px; }
@@ -210,6 +324,11 @@ button, input, select, textarea { font: inherit; }
 .calendar-day.is-in-range { color: var(--primary); background: #f4f6ff; border-radius: 0; }
 .calendar-day.is-selected { color: #fff; background: var(--primary); font-weight: 750; }
 .calendar-day:disabled { color: #d0d5dd; background: transparent; cursor: not-allowed; }
+/* 月份 / 年份选择格复用同一个网格容器，改成 4 列、不带正方形比例。 */
+.calendar-grid.is-picker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.calendar-month, .calendar-year { display: grid; place-items: center; min-height: 32px; padding: 0; color: #344054; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font-size: 12px; }
+.calendar-month:hover, .calendar-year:hover { color: var(--primary); background: var(--primary-soft); }
+.calendar-month.is-selected, .calendar-year.is-selected { color: #fff; background: var(--primary); font-weight: 750; }
 .date-picker-footer { padding-top: 12px; border-top: 1px solid #eef0f6; }
 .date-picker-footer > span { color: var(--muted); font-size: 12px; }
 .date-picker-footer > div { display: flex; align-items: center; gap: 8px; }
@@ -325,11 +444,26 @@ button, input, select, textarea { font: inherit; }
 .tracker-modal-head h3 { margin: 0; font-size: 17px; }
 .tracker-modal-close { display: grid; place-items: center; width: 30px; height: 30px; color: #667085; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font-size: 20px; line-height: 1; }
 .tracker-modal-close:hover { background: #f2f4f9; color: var(--text); }
+.update-log-modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; }
+.update-log-modal-mask { position: absolute; inset: 0; background: rgba(23, 32, 51, .5); backdrop-filter: blur(3px); }
+.update-log-card { position: relative; width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 30px; background: #fff; border: 1px solid #dce5fb; border-radius: 22px; box-shadow: 0 30px 90px rgba(17, 28, 51, .28); }
+.update-log-kicker { margin-bottom: 24px; color: var(--primary); font-size: 10px; font-weight: 850; letter-spacing: .16em; }
+.update-log-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.update-log-heading h2 { margin: 7px 0 0; font-size: 28px; letter-spacing: -.02em; }
+.update-log-version { flex: 0 0 auto; padding: 7px 10px; color: var(--primary); background: var(--primary-soft); border-radius: 999px; font-size: 12px; font-weight: 800; }
+.update-log-date { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.update-log-summary { margin: 24px 0 16px; color: #344054; font-size: 15px; line-height: 1.75; }
+.update-log-list { display: grid; gap: 12px; margin: 0 0 26px; padding: 0; list-style: none; }
+.update-log-list li { position: relative; padding-left: 22px; color: #475467; font-size: 13px; line-height: 1.65; }
+.update-log-list li::before { position: absolute; top: .68em; left: 2px; width: 7px; height: 7px; background: var(--primary); border-radius: 50%; content: ""; }
+.update-log-close { min-width: 104px; }
+body.update-log-open { overflow: hidden; }
 
 @keyframes tracker-drawer-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes tracker-drawer-slide-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) {
   .tracker-drawer-mask, .tracker-drawer-panel { animation: none; }
+  .lock-alert, .lock-alert.is-flash, .lock-alert-dot::after, .resume-library-card.is-highlight, .resume-locked-hint.is-denied { animation: none !important; }
 }
 
 .bookmarks-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -551,7 +685,8 @@ button, input, select, textarea { font: inherit; }
 .item-heading { margin-bottom: 18px; }
 .item-heading > span { display: grid; place-items: center; width: 34px; height: 34px; color: var(--primary); background: var(--primary-soft); border-radius: 10px; font-weight: 800; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-.field { display: grid; gap: 8px; min-width: 0; }
+/* .field 相对定位是单日期弹层的定位参照（弹层挂在触发字段所在的 .field 里）。 */
+.field { position: relative; display: grid; gap: 8px; min-width: 0; }
 .field-full { grid-column: 1 / -1; }
 .field > label, .field-label { color: #344054; font-size: 14px; font-weight: 650; }
 
@@ -573,13 +708,26 @@ button, input, select, textarea { font: inherit; }
 .radio-option { display: inline-flex; align-items: center; gap: 7px; min-width: 72px; height: 40px; padding: 0 14px; color: #475467; background: #fff; border: 1px solid #d9e0e9; border-radius: 10px; cursor: pointer; }
 .radio-option:has(input:checked) { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
 .radio-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
-.date-range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.date-range { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
 .date-range span { color: var(--muted); font-size: 13px; }
+/* 编辑器里的日期（起止与单值）用按钮承载，外观和普通输入框一致；点击后由弹层选择。 */
+.date-range .date-range-value, .date-single-trigger { display: block; width: 100%; min-width: 0; height: 44px; padding: 0 12px; overflow: hidden; color: #98a2b3; background: #fff; border: 1px solid #d9e0e9; border-radius: 10px; cursor: pointer; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.date-range .date-range-value.has-value, .date-single-trigger.has-value { color: var(--text); }
+.date-range .date-range-value:hover:not(:disabled), .date-single-trigger:hover:not(:disabled) { border-color: var(--primary); }
+.date-range .date-range-value:focus-visible, .date-single-trigger:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(48, 86, 211, .12); outline: none; }
+.date-range .date-range-value:disabled, .date-single-trigger:disabled { color: #b6bfcc; background: var(--surface-soft); cursor: not-allowed; }
+.date-range.is-open .date-range-value, .field.is-open .date-single-trigger { border-color: var(--primary); }
 .date-end { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.date-end input[type="date"] { flex: 1; min-width: 0; }
-.date-end input[type="date"]:disabled { color: #b6bfcc; background: var(--surface-soft); cursor: not-allowed; }
+.date-end .date-range-value { flex: 1; }
 .present-toggle { display: inline-flex; align-items: center; gap: 5px; color: #475467; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .present-toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+/* 简历日期弹层复用投递记录的双月历样式，只在宽度和翻转定位上做区分。 */
+.resume-date-range-picker { z-index: 60; width: min(560px, calc(100vw - 32px)); }
+.resume-date-range-picker.is-flipped { right: 0; left: auto; }
+/* 单日期弹层只有一个月份面板，弹层整体收窄并单列。 */
+.resume-day-picker { z-index: 60; width: min(320px, calc(100vw - 32px)); }
+.resume-day-picker.is-flipped { right: 0; left: auto; }
+.resume-day-picker .date-picker-panels { grid-template-columns: minmax(0, 1fr); }
 
 .add-button, .remove-button { border: 0; cursor: pointer; }
 .add-button { display: inline-flex; align-items: center; gap: 7px; margin-top: 20px; padding: 11px 16px; color: #fff; background: var(--primary); border-radius: 10px; font-weight: 700; }
@@ -588,6 +736,8 @@ button, input, select, textarea { font: inherit; }
 
 @media (max-width: 820px) {
   .topbar { display: flex; flex-wrap: wrap; row-gap: 12px; }
+  /* 换行后 tab 栏独占一整行，提醒继续留在标题那一行、不与它争空间。 */
+  .topbar-left { flex-wrap: wrap; row-gap: 8px; }
   .view-tabs { order: 3; width: 100%; }
   .view-tab { flex: 1; text-align: center; }
   .layout { grid-template-columns: 1fr; width: min(100% - 24px, 720px); margin-top: 16px; }
@@ -603,7 +753,15 @@ button, input, select, textarea { font: inherit; }
   .bookmarks-form { grid-template-columns: 1fr; }
   .tracker-filters { grid-template-columns: 1fr; }
   .date-range-picker { width: min(640px, calc(100vw - 24px)); }
-  .date-picker-panels { gap: 10px; }
+  /* 窄屏双月历跟字段容器同宽，避免左右翻转后仍然出屏。 */
+  .resume-date-range-picker, .resume-date-range-picker.is-flipped { right: 0; left: 0; width: auto; max-width: none; }
+  .resume-day-picker, .resume-day-picker.is-flipped { right: 0; left: 0; width: auto; }
+  /* 窄屏下双月历改为上下堆叠：并排时每个面板只剩一百多像素，放不下四个箭头加年月两个入口。 */
+  .date-picker-panels { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .date-picker-panel-head { gap: 6px; }
+  .date-picker-title { padding: 2px 4px; font-size: 12px; }
+  .date-picker-nav { width: 24px; height: 24px; font-size: 17px; }
+  .date-picker-nav[data-calendar-nav$="-year"] { font-size: 14px; }
   .tracker-toolbar-left { gap: 12px; }
   .tracker-tabs { gap: 18px; }
   .bookmark-edit-grid { grid-template-columns: 1fr; }
@@ -637,9 +795,22 @@ button, input, select, textarea { font: inherit; }
   .topbar h1 { font-size: 21px; }
   .scope-badge { display: none; }
   .save-status { display: none; }
+  .lock-alert { padding: 7px 10px; font-size: 12px; }
+  .lock-alert #lock-alert-text { max-width: 86px; }
+  .lock-alert-action { padding: 3px 7px; }
+  .update-log-card { padding: 24px 20px; border-radius: 18px; }
+  .update-log-heading h2 { font-size: 24px; }
   .view-tabs { justify-content: flex-start; overflow-x: auto; }
   .view-tab { flex: 0 0 auto; padding-inline: 15px; }
   .form-section { padding: 20px 16px; border-radius: 14px; }
+  .resume-library-card { padding: 18px 16px; border-radius: 14px; }
+  .resume-library-heading { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .resume-row { align-items: flex-start; flex-direction: column; }
+  .resume-row-actions { width: 100%; }
+  .resume-locked-hint { flex-direction: column; gap: 9px; }
+  .lock-hint-action { align-self: flex-start; }
+  .resume-modal-card { padding: 20px 18px; border-radius: 14px; }
+  .back-to-top { right: 14px; bottom: 14px; padding: 10px 14px; }
   .tracker-drawer-head { padding: 20px 18px 16px; }
   .tracker-drawer-body { padding: 20px 18px 24px; }
   .tracker-drawer .bookmark-edit-actions { margin-left: -18px; margin-right: -18px; padding-right: 18px; padding-left: 18px; }

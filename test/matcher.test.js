@@ -31,7 +31,7 @@ test("简历条目保持 schema 从上到下的顺序", () => {
   ]);
 });
 
-test("自定义信息只保存在设置页，不生成可匹配的简历条目", () => {
+test("自定义信息默认不参与匹配，但手动模式可以生成可填写资料条目", () => {
   const profile = blankProfile();
   profile.customInfo = [{ subtitle: "个人主页", content: "https://example.com" }];
   const entries = buildProfileEntries(profile, RESUME_EDITOR_SCHEMA);
@@ -40,6 +40,14 @@ test("自定义信息只保存在设置页，不生成可匹配的简历条目",
   assert.deepEqual(matchEntriesToTargets(entries, [
     target(100, { label: "个人主页", controlType: "input" })
   ]), []);
+
+  const manualEntries = buildProfileEntries(profile, RESUME_EDITOR_SCHEMA, { includeEditorOnly: true });
+  const customEntry = manualEntries.find((entry) => entry.sectionId === "customInfo");
+  assert.deepEqual(
+    { label: customEntry.label, value: customEntry.value, fieldType: customEntry.fieldType },
+    { label: "个人主页", value: "https://example.com", fieldType: "textarea" }
+  );
+  assert.equal(matchEntriesForTitle(manualEntries, "个人主页")[0]?.entry, customEntry);
 });
 
 test("中文标签、英文 name 和占位文案都能参与匹配", () => {
@@ -76,13 +84,15 @@ test("教育形式、项目角色和获奖页面别名可以匹配", () => {
   const profile = blankProfile();
   profile.education = [{ educationForm: "统招全日制" }];
   profile.project = [{ role: "队长", details: "项目描述" }];
-  profile.award = [{ name: "数学建模竞赛", level: "省级", description: "详细描述" }];
+  profile.award = [{ name: "数学建模竞赛", awardingUnit: "校团委", level: "省级", description: "详细描述" }];
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
   const find = (sectionId, fieldId) => entries.find((entry) => entry.sectionId === sectionId && entry.fieldId === fieldId);
 
   assert.ok(scoreMatch(find("education", "educationForm"), { label: "教育形式", controlType: "combobox" }) >= 100);
   assert.ok(scoreMatch(find("project", "role"), { label: "担任职位/角色", controlType: "input" }) >= 70);
   assert.ok(scoreMatch(find("award", "name"), { label: "奖励名称", controlType: "input" }) >= 100);
+  assert.ok(scoreMatch(find("award", "awardingUnit"), { label: "颁奖单位", controlType: "input" }) >= 100);
+  assert.ok(scoreMatch(find("award", "awardingUnit"), { label: "颁发机构", controlType: "input" }) >= 100);
   assert.ok(scoreMatch(find("award", "level"), { label: "级别", controlType: "combobox" }) >= 100);
   assert.ok(scoreMatch(find("award", "description"), { label: "详细描述", controlType: "input" }) >= 100);
 });

@@ -13,15 +13,16 @@ test("包含 OfferLink 的 14 个在线简历信息分区", () => {
   assert.deepEqual(RESUME_SCHEMA.map((section) => section.title), EXPECTED_SECTIONS);
 });
 
-test("字段总数包含邮编和教育形式字段", () => {
-  assert.equal(FIELD_COUNT, 113);
+test("字段总数包含邮编、教育形式和颁发单位字段", () => {
+  assert.equal(FIELD_COUNT, 114);
 });
 
-test("简历目录只增加一个不参与填写的自定义信息分区", () => {
+test("简历目录只增加一个仅支持手动使用的自定义信息分区", () => {
   assert.equal(RESUME_EDITOR_SCHEMA.filter((section) => section.id === CUSTOM_RESUME_SECTION.id).length, 1);
   assert.equal(RESUME_SCHEMA.some((section) => section.id === CUSTOM_RESUME_SECTION.id), false);
   assert.equal(CUSTOM_RESUME_SECTION.editorOnly, true);
   assert.equal(CUSTOM_RESUME_SECTION.customRows, true);
+  assert.equal(CUSTOM_RESUME_SECTION.repeatable, true);
   assert.deepEqual(CUSTOM_RESUME_SECTION.fields.map((field) => [field.label, field.type]), [
     ["小标题", "text"],
     ["内容", "textarea"]
@@ -59,6 +60,14 @@ test("教育经历包含统招全日制教育形式", () => {
     OPTION_SETS[educationForm.optionSet].map((option) => option.value),
     ["统招全日制", "统招非全日制", "自考", "函授", "成人教育"]
   );
+});
+
+test("获奖经历包含颁发单位", () => {
+  const award = RESUME_SCHEMA.find((section) => section.id === "award");
+  const awardingUnit = award.fields.find((field) => field.id === "awardingUnit");
+  assert.equal(awardingUnit.label, "颁发单位");
+  assert.equal(awardingUnit.type, "text");
+  assert.equal(awardingUnit.placeholder, "请输入颁发单位");
 });
 
 test("教育经历默认包含挂科门数 0，英语水平默认 CET-6", () => {

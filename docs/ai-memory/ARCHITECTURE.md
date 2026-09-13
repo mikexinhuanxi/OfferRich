@@ -5,9 +5,11 @@
 | 文件 | 职责 | 修改时通常要联动 |
 | --- | --- | --- |
 | `resume-schema.js` | 简历字段、分区、选项、默认值和重复结构的唯一数据源 | `app.js`、`content/matcher.js`、字段测试、README |
+| `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除 | `app.js`、`index.html`、简历管理测试、README |
 | `attachment-schema.js` | 三类附件的存储迁移、格式限制和上传控件标识 | `app.js`、`content/content.js`、附件测试 |
 | `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
-| `index.html` / `app.js` / `styles.css` | 设置页、简历编辑、附件管理、投递记录和顶部独立的 offer 可视化 | schema、README、静态测试 |
+| `update-log.js` | 当前版本更新内容和待展示更新日志的存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
+| `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
 | `background.js` | 点击插件图标后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
 | `content/matcher.js` | 网页控件候选生成、别名/上下文匹配、重复资料展开 | schema、匹配测试 |
 | `content/content.js` | 控件检测、上传后页面变化复核、区域定位/高亮、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
@@ -17,23 +19,31 @@
 ## 关键数据流
 
 1. 设置页从 `RESUME_EDITOR_SCHEMA` 生成编辑控件；它包含 `RESUME_SCHEMA` 的在线字段和唯一的 `CUSTOM_RESUME_SECTION` 本地分区。简历、附件、AI 配置和投递记录保存到 `chrome.storage.local`。
-2. 用户点击扩展图标后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。
-3. `content/content.js` 收集同源框架中的可访问控件，`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
-4. 自动填写按页面视觉顺序一次处理一个控件，滚动/高亮后写入并等待；默认保留已有值。
-5. 简历附件上传后，`content.js` 比较上传前后的稳定控件快照并等待页面重绘完成；成功上传后始终进入复核，存在新增或值变化的非空控件时按识别区域维护游标和高亮，否则保留整体检查步骤，不把空控件伪装成变化。
-6. 复核只维护识别区域的游标、滚动和高亮，不修改页面内容；导航优先复用仍连接的变动控件，控件失效时才重新分析；用户自行修改、删除或保留网页识别结果。
-7. 用户点击检查完成后，重新扫描整个页面；全部重复分区先从网页大标题确认资料分区，再进入严格记录绑定。开始日期、结束日期和同一记录的其他字段共享同一条本地资料；同分区已有明确证据或完全为空的网页记录可以绑定本地资料，条目不足时只在已确认的大标题区块内逐条点击“添加 / 新增”，每次重扫验证后再继续。大标题不明确、跨分区或本地没有对应记录的整段记录全部跳过，然后按视觉顺序执行。
-8. 填写执行器按成功写入的原始资料键维护本次已使用集合；完成后把未成功写入且允许自动填写的资料条目返回浮窗。手动填写页左侧导航按分区显示“未用 N”，右侧对应资料行同步标记。
-9. 手动填写由选中的网页目标驱动，浮窗用 `RESUME_SCHEMA` 生成资料预览；点击网页控件只记录待填写目标，只有直接点击控件前面的字段标题才匹配、定位并高亮具体资料行。单击资料按钮复制值，只有双击资料按钮才执行网页写入。设置页的 `CUSTOM_RESUME_SECTION` 只由选项页渲染，不进入网页字段处理、手动预览或 AI 上下文。
-10. 用户在浮窗选择本次使用 AI 后，规则无法确定的大标题和字段由 `background.js` 调用本地代理或已授权的阿里云百炼兼容接口；大标题映射阈值高于字段映射，且只补充规则未唯一确认的分区。上传复核后重新构建当前页面上下文并请求，不复用上传前映射；结果在本地缓存。
-11. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
-12. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。点击卡片主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑。
-13. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
+2. 多份简历保存在 `offerResumeProfiles`（`{ activeResumeId, defaultResumeId, items: [{ id, name, locked, createdAt, updatedAt, profile }] }`），由 `resume-library.js` 负责读写。`defaultResumeId` 决定网页填写使用哪一份，`activeResumeId` 只是设置页正在查看/编辑的一份；`offerResumeProfile` 始终保存默认简历的资料快照，设置页保存、设为默认或删除默认简历后立即同步，因此内容脚本和弹窗不需要改动。升级时若只有旧的单份快照，`ensureLibrary()` 会把它迁移成清单中的“我的简历”，并同时作为默认简历。
+3. 用户点击扩展图标后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。
+4. `content/content.js` 收集同源框架中的可访问控件，`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
+5. 自动填写按页面视觉顺序一次处理一个控件，滚动/高亮后写入并等待；默认保留已有值。
+6. 简历附件上传后，`content.js` 比较上传前后的稳定控件快照并等待页面重绘完成；成功上传后始终进入复核，存在新增或值变化的非空控件时按识别区域维护游标和高亮，否则保留整体检查步骤，不把空控件伪装成变化。
+7. 复核只维护识别区域的游标、滚动和高亮，不修改页面内容；导航优先复用仍连接的变动控件，控件失效时才重新分析；用户自行修改、删除或保留网页识别结果。
+8. 用户点击检查完成后，重新扫描整个页面；全部重复分区先从网页大标题确认资料分区，再进入严格记录绑定。开始日期、结束日期和同一记录的其他字段共享同一条本地资料；同分区已有明确证据或完全为空的网页记录可以绑定本地资料，条目不足时只在已确认的大标题区块内逐条点击“添加 / 新增”，每次重扫验证后再继续。大标题不明确、跨分区或本地没有对应记录的整段记录全部跳过，然后按视觉顺序执行。
+9. 填写执行器按成功写入的原始资料键维护本次已使用集合；完成后把未成功写入且允许自动填写的资料条目返回浮窗。手动填写页左侧导航按分区显示“未用 N”，右侧对应资料行同步标记。
+10. 手动填写由选中的网页目标驱动，浮窗用 `RESUME_EDITOR_SCHEMA` 和 `buildProfileEntries(..., { includeEditorOnly: true })` 生成资料预览；点击网页控件只记录待填写目标，只有直接点击控件前面的字段标题才匹配、定位并高亮具体资料行。单击资料按钮复制值，只有双击资料按钮才执行网页写入。`CUSTOM_RESUME_SECTION` 只以手动模式显式进入浮窗预览，不进入网页自动填写或 AI 上下文。
+11. 用户在浮窗选择本次使用 AI 后，规则无法确定的大标题和字段由 `background.js` 调用本地代理或已授权的阿里云百炼兼容接口；大标题映射阈值高于字段映射，且只补充规则未唯一确认的分区。上传复核后重新构建当前页面上下文并请求，不复用上传前映射；结果在本地缓存。
+12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
+13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。点击卡片主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑。
+14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
+15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，展示更新日志弹窗，用户确认后删除待展示记录。
 
 ## 不可破坏的契约
 
 - 不要为手动预览维护第二套字段列表；预览必须来自 `RESUME_SCHEMA` 和 `buildProfileEntries()`。
-- `date-range` 是经历日期的统一模型；当 `endDatePresent === true` 时，结束日期显示“至今”，对应条目设置 `skipAutoFill: true`。
+- `offerResumeProfile` 是“默认简历”的快照键，内容脚本和弹窗只读它；多简历清单存在 `offerResumeProfiles` 里，任何保存、设为默认或删除后都必须同步快照键，不要新增第二份生效资料。
+- 上锁只限制被修改（写资料、重命名、删除），`resume-library.js` 里对被锁简历的写入必须保持幂等拒绝，避免过期的防抖保存绕过 UI 禁用覆盖内容。
+- `date-range` 是经历日期的统一模型；当 `endDatePresent === true` 时，结束日期显示“至今”，对应条目设置 `skipAutoFill: true`。编辑简历的起止日期由两个触发按钮打开共享双月历弹层取值，但**写回的仍是 `{ startDate, endDate, endDatePresent }` 与 `YYYY-MM-DD` 字符串**：不要改成月份粒度、不要新增字段键，否则会同时破坏网页自动填写和浮窗预览。
+- 投递记录和编辑简历共用整套日历实现：`calendarCellMarkup()` / `calendarGridMarkup()` / `calendarPanelBodyMarkup()` 负责画格，`makeCalendarPanelState()` / `resetCalendarState()` / `CALENDAR_NAV_STEPS` / `shiftCalendarPanel()` / `openCalendarPanelView()` / `pickCalendarPanelMonth()` / `pickCalendarPanelYear()` / `syncCalendarPanelChrome()` / `handleCalendarPanelViewClick()` 负责状态与视图切换。投递记录与编辑简历的起止日期各持有 `{ start, end }` 面板状态，编辑简历的单个日期持有 `{ single }`；侧位 `start` / `end` / `single` 决定选中、区间高亮和置灰规则，不要再新增第四套日历逻辑。
+- 编辑简历里**不允许再出现原生 `input[type="date"]`**：起止日期走 `data-resume-date-trigger` 的双月历弹层，单个日期走 `data-resume-day-trigger` 的单面板弹层（挂载容器是 `.field`，靠 `.field { position: relative }` 定位）。两种弹层互斥，收起统一走 `closeResumeDatePickers()`。
+- 日历的头部与网格必须按**面板作用域**查询：先由 `grid.closest(".date-picker-panel")` 找到面板，再用 `panelElement.querySelector(...)` 取标题、星期行和装饰类；简历弹层则用 `data-resume-calendar-grid` 属性定位自己的两个网格。不要用 `document.querySelector('[data-calendar-year-label]')` 这类全局属性查询——两处弹层共用同一组 `data-calendar-year-label` / `data-calendar-month-label`，全局查询会串到另一个弹层上。`bookmarkCalendarTitles` 已因此删除，不要恢复。
+- 编辑简历弹层仍在打开时才挂到当前字段的容器（起止日期是 `.date-range`，单个日期是 `.field`）、关闭即移除（简历表单由 `render()` 整体重建）；投递记录弹层是 `index.html` 里的静态节点。两者结构对齐，所以面板头部必须同时提供 `data-calendar-nav="prev|next|prev-year|next-year"`、`data-calendar-toggle="years|months"`、`data-calendar-year-label`、`data-calendar-month-label`。
 - 重复经历的网页大标题是分区硬边界；日期、字段别名或已有值只能用于同一分区内的记录绑定，不能跨越教育、实习、项目、在校职务、校园活动等大标题。
 - 分区标题采用受控语义别名，不要求网页标题与后台标题逐字相同；全部重复分区均可兼容主题词与“经历、经验、背景、情况、信息、履历、实践、成果”等明确组合，但不能把普通字段标签当成分区大标题。
 - AI 上下文只包含字段结构和网页控件描述，不包含真实简历值；API Key 只保存在本地配置并发送到用户授权的服务地址。

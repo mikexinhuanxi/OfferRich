@@ -233,6 +233,7 @@ const RESUME_SCHEMA = Object.freeze([
     fields: [
       select("category", "奖项类别", "awardCategory", "请选择奖项类别"),
       text("name", "奖项名称", "请输入奖项名称"),
+      text("awardingUnit", "颁发单位", "请输入颁发单位"),
       date("date", "获奖时间", "选择获奖时间"),
       select("level", "奖项级别", "awardLevel", "请选择奖项级别"),
       text("grade", "奖项等级", "请输入奖项等级（如：一等奖、二等奖、银奖等）"),
@@ -304,13 +305,15 @@ const RESUME_SCHEMA = Object.freeze([
   }
 ]);
 
-// 这是设置页专用的本地补充分区。它不属于目标网页的在线简历字段，
-// 因此不会放进 RESUME_SCHEMA，也不会被内容脚本消费或参与匹配。
+// 这是本地补充分区。它不属于目标网页的在线简历字段，默认不会被内容脚本
+// 自动填写或参与匹配；手动填写浮窗会显式读取它，供用户确认后使用。
 const CUSTOM_RESUME_SECTION = Object.freeze({
   id: "customInfo",
   title: "自定义信息",
   editorOnly: true,
   customRows: true,
+  repeatable: true,
+  initialItems: 1,
   fields: [
     text("subtitle", "小标题", "请输入小标题"),
     textarea("content", "内容", "请输入内容", { fullWidth: true })

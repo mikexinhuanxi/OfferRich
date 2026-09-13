@@ -1,12 +1,14 @@
-importScripts("ai-permissions.js");
+importScripts("ai-permissions.js", "update-log.js");
 
 const { isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
+const { UPDATE_LOG_STORAGE_KEY, getUpdateLog } = globalThis.OfferUpdateLog;
 const SCRIPT_FILES = [
   "attachment-schema.js",
   "resume-schema.js",
   "content/matcher.js",
   "content/content.js",
   "company-bookmarks.js",
+  "update-log.js",
   "content/floating-ui.js"
 ];
 const AI_CONFIG_KEY = "offerAiConfig";
@@ -39,6 +41,20 @@ function storageGet(keys) {
 function storageSet(values) {
   return chromeCall((done) => chrome.storage.local.set(values, done));
 }
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason !== "update") return;
+  const version = chrome.runtime.getManifest().version;
+  const updateLog = getUpdateLog(version);
+  void storageSet({
+    [UPDATE_LOG_STORAGE_KEY]: {
+      ...updateLog,
+      installedAt: Date.now()
+    }
+  }).then(() => chrome.runtime.openOptionsPage()).catch((error) => {
+    console.warn("OfferRich 更新日志打开失败：", error);
+  });
+});
 
 function hashText(value) {
   let hash = 2166136261;

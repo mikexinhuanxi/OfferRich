@@ -12,9 +12,17 @@
   </head>
   <body data-page-node-id="c5EPishesip7hAcPro882f">
     <header class="topbar" data-page-node-id="QqjeIztGweDF38EzQiGBlc">
-      <div class="topbar-title" data-page-node-id="RJb8bu2NRaRWhNJTuPfCij">
-        <p class="eyebrow" id="page-eyebrow" data-page-node-id="x75tbWYhFNk2nPfChH23Ox">RESUME PROFILE</p>
-        <h1 id="page-title" data-page-node-id="r0349rkvm7aYoH9wk1CF3J">OfferRich</h1>
+      <div class="topbar-left" data-page-node-id="QZ7xKp2mNv8Rt4Wb6Yc1Ld">
+        <div class="topbar-title" data-page-node-id="RJb8bu2NRaRWhNJTuPfCij">
+          <p class="eyebrow" id="page-eyebrow" data-page-node-id="x75tbWYhFNk2nPfChH23Ox">RESUME PROFILE</p>
+          <h1 id="page-title" data-page-node-id="r0349rkvm7aYoH9wk1CF3J">OfferRich</h1>
+        </div>
+        <button class="lock-alert" id="lock-alert" type="button" aria-live="polite" title="点击上锁这份简历">
+          <span class="lock-alert-dot" aria-hidden="true"></span>
+          <svg class="lock-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          <span id="lock-alert-text">未锁定</span>
+          <span class="lock-alert-action" aria-hidden="true">上锁</span>
+        </button>
       </div>
       <nav class="view-tabs" aria-label="切换页面" data-page-node-id="TwcPK40RS8jwjLjLyuS8tq">
         <button class="view-tab active" type="button" data-view-tab="resume" data-page-node-id="J5JpTnBRvuv7GK0sLPJXlf">编辑简历</button>
@@ -37,6 +45,19 @@
         </aside>
 
         <div class="content" data-page-node-id="iyLzNbAwKC3vdTQ5WbXrJp">
+          <section class="resume-library-card" id="resume-library" aria-labelledby="resume-library-title">
+            <div class="resume-library-heading">
+              <div>
+                <span class="section-kicker">RESUME LIBRARY</span>
+                <h2 id="resume-library-title">简历管理</h2>
+              </div>
+              <button class="resume-create-button" id="resume-create" type="button"><span aria-hidden="true">＋</span>新建简历</button>
+            </div>
+            <p class="resume-library-description">标为“默认简历”的一份用于网页自动填写和浮窗；点“编辑”只是切换设置页正在查看的资料，不会改变默认。上锁后资料变为只读且不能删除。附件材料由所有简历共用。</p>
+            <div class="resume-library-list" id="resume-library-list"></div>
+            <p class="bookmarks-message" id="resume-library-message"></p>
+          </section>
+
           <section class="notice" aria-label="资料保存说明" data-page-node-id="IRwd79TrAJIbBCQQuuCndT">
             <strong data-page-node-id="v4rWiRjY2Ecifs4h4sqFr0">填写的信息只保存在 Chrome 扩展本地。</strong>
             <span data-page-node-id="4O4nC1iWJtLZoyeIbmgu9T">打开招聘网页后点击插件图标，即可按页面从上到下逐项识别并填写；默认不会覆盖网页中已有的内容。</span>
@@ -101,7 +122,20 @@
           </div>
           </section>
 
-          <form id="resume-form" novalidate data-page-node-id="Ukzbic1NERb2EH0KlWO5QQ"></form>
+          <div class="resume-locked-hint" id="form-locked-hint" hidden>
+            <svg class="resume-locked-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <div class="resume-locked-body">
+              <strong class="resume-locked-title" id="form-locked-title"></strong>
+              <span class="resume-locked-text" id="form-locked-text"></span>
+              <span class="lock-denied-message" id="lock-denied-message" aria-live="polite"></span>
+            </div>
+            <button class="lock-hint-action" id="lock-hint-action" type="button">去简历管理解锁</button>
+          </div>
+
+          <div class="resume-form-shell">
+            <form id="resume-form" novalidate data-page-node-id="Ukzbic1NERb2EH0KlWO5QQ"></form>
+            <div class="resume-lock-catcher" id="resume-lock-catcher" hidden></div>
+          </div>
         </div>
       </div>
 
@@ -141,9 +175,14 @@
                 <section class="date-picker-panel" aria-labelledby="bookmark-start-calendar-label" data-page-node-id="hdAYxqwbdtuFkNwnImVVhU">
                   <div class="date-picker-panel-label" id="bookmark-start-calendar-label" data-page-node-id="cf6zww6uGRXjvFfLFVbzv2">开始时间</div>
                   <div class="date-picker-panel-head" data-page-node-id="DCzlK9LjNastQkcC0Pna6D">
-                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="start" aria-label="开始时间上个月" data-page-node-id="dMg9Bx0Tsg91D0rafPXvSY">‹</button>
-                    <strong data-calendar-title="start" data-page-node-id="uLjKRGHWFO2E2vit6tYFga"></strong>
-                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="start" aria-label="开始时间下个月" data-page-node-id="8k2DFULEgCJcffRb93aUCI">›</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev-year" data-calendar-side="start" aria-label="开始时间上一年" data-page-node-id="dMg9Bx0Tsg91D0rafPXvSY">«</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="start" aria-label="开始时间上个月">‹</button>
+                    <div class="date-picker-panel-title">
+                      <button class="date-picker-title" type="button" data-calendar-toggle="years" data-calendar-side="start" data-calendar-year-label aria-label="选择开始年份" data-page-node-id="uLjKRGHWFO2E2vit6tYFga">2026年</button>
+                      <button class="date-picker-title" type="button" data-calendar-toggle="months" data-calendar-side="start" data-calendar-month-label aria-label="选择开始月份">1月</button>
+                    </div>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="start" aria-label="开始时间下个月">›</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next-year" data-calendar-side="start" aria-label="开始时间下一年" data-page-node-id="8k2DFULEgCJcffRb93aUCI">»</button>
                   </div>
                   <div class="calendar-weekdays" aria-hidden="true" data-page-node-id="atOAKiYFPs0yVEqrMDIbFF"><span data-page-node-id="CXdePJO8qXlnus1Eih0Czq">一</span><span data-page-node-id="kjkEhXFd7c1BpioxVhrK3P">二</span><span data-page-node-id="Fb0zwfBRR7Zs8ALM7Hy72v">三</span><span data-page-node-id="TWk5W0jcnKNwucBjClW94T">四</span><span data-page-node-id="Ivm2xMlAIUJNb4m07p82eY">五</span><span data-page-node-id="cAifBelkjlaz6CuMEgn1az">六</span><span data-page-node-id="L5hHGA3Pq4YsF5LorhZltn">日</span></div>
                   <div id="bookmark-calendar-start" class="calendar-grid" role="grid" aria-label="开始日期日历" data-page-node-id="oCkzW93GBipDaOYRZeq3jv"></div>
@@ -151,9 +190,14 @@
                 <section class="date-picker-panel" aria-labelledby="bookmark-end-calendar-label" data-page-node-id="GEHkUK9ObiichwVI7Gt1Gb">
                   <div class="date-picker-panel-label" id="bookmark-end-calendar-label" data-page-node-id="thFHbbwU7SDeQ5nHj2D4Sf">结束时间</div>
                   <div class="date-picker-panel-head" data-page-node-id="XGIaGB2n0zpIFJcQmltqyF">
-                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="end" aria-label="结束时间上个月" data-page-node-id="FUg2ETl5tZ0YdIUUTG8fOS">‹</button>
-                    <strong data-calendar-title="end" data-page-node-id="EsTGDytvRwQYfBupU463MZ"></strong>
-                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="end" aria-label="结束时间下个月" data-page-node-id="dZr6yK3jkoKUPTdFUzaFMp">›</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev-year" data-calendar-side="end" aria-label="结束时间上一年" data-page-node-id="FUg2ETl5tZ0YdIUUTG8fOS">«</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="prev" data-calendar-side="end" aria-label="结束时间上个月">‹</button>
+                    <div class="date-picker-panel-title">
+                      <button class="date-picker-title" type="button" data-calendar-toggle="years" data-calendar-side="end" data-calendar-year-label aria-label="选择结束年份" data-page-node-id="EsTGDytvRwQYfBupU463MZ">2026年</button>
+                      <button class="date-picker-title" type="button" data-calendar-toggle="months" data-calendar-side="end" data-calendar-month-label aria-label="选择结束月份">1月</button>
+                    </div>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next" data-calendar-side="end" aria-label="结束时间下个月">›</button>
+                    <button class="date-picker-nav" type="button" data-calendar-nav="next-year" data-calendar-side="end" aria-label="结束时间下一年" data-page-node-id="dZr6yK3jkoKUPTdFUzaFMp">»</button>
                   </div>
                   <div class="calendar-weekdays" aria-hidden="true" data-page-node-id="w1aqI1OlJFV7exAMCx1RCV"><span data-page-node-id="q3cYA5gU3wBBQe1knj7fAl">一</span><span data-page-node-id="TD5olgkN5A8xmVb9SJR2SR">二</span><span data-page-node-id="UYfuTrMc10XBNpDWHrtxkh">三</span><span data-page-node-id="sVY20OOSuCiiybFUjvUJwj">四</span><span data-page-node-id="tLYcSVUzknU4Usv9wZDRMp">五</span><span data-page-node-id="DyWs9RK2ZC2ZjcBG7Ubkgm">六</span><span data-page-node-id="K2vN9hlppb9tDyDFhOimyb">日</span></div>
                   <div id="bookmark-calendar-end" class="calendar-grid" role="grid" aria-label="结束日期日历" data-page-node-id="bYQ0Hsa5meK9qtzzRt1O90"></div>
@@ -376,11 +420,48 @@
           </details>
         </aside>
       </div>
-      </div>
     </main>
 
+    <button class="back-to-top" id="back-to-top" type="button" aria-label="一键返回顶部" hidden><span aria-hidden="true">↑</span>返回顶部</button>
+
+    <div class="resume-modal" id="resume-modal" hidden>
+      <div class="resume-modal-mask" data-resume-modal-close></div>
+      <section class="resume-modal-card" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-hint">
+        <h3 id="resume-modal-title">新建简历</h3>
+        <form id="resume-name-form" class="resume-name-form" novalidate>
+          <label for="resume-name-input"><span>简历名称</span><input id="resume-name-input" name="resumeName" type="text" maxlength="40" autocomplete="off" placeholder="例如：前端工程师 · 校招版" /></label>
+          <p class="resume-modal-hint" id="resume-modal-hint"></p>
+          <div class="resume-modal-actions">
+            <button class="save-button" id="resume-modal-submit" type="submit">创建并切换</button>
+            <button class="ghost-button" type="button" data-resume-modal-close>取消</button>
+            <span class="bookmarks-message" id="resume-modal-message"></span>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="update-log-modal" id="update-log-modal" hidden>
+      <div class="update-log-modal-mask" data-update-log-close></div>
+      <section class="update-log-card" role="dialog" aria-modal="true" aria-labelledby="update-log-title" aria-describedby="update-log-summary">
+        <div class="update-log-kicker">WHAT'S NEW</div>
+        <div class="update-log-heading">
+          <div>
+            <span class="eyebrow">OFFER RICH UPDATE</span>
+            <h2 id="update-log-title">更新日志</h2>
+          </div>
+          <span class="update-log-version" id="update-log-version"></span>
+        </div>
+        <p class="update-log-date" id="update-log-date"></p>
+        <p class="update-log-summary" id="update-log-summary"></p>
+        <ul class="update-log-list" id="update-log-list"></ul>
+        <button class="save-button update-log-close" type="button" data-update-log-close>知道了</button>
+      </section>
+    </div>
+
+    <script defer src="./update-log.js"></script>
     <script defer src="./attachment-schema.js"></script>
     <script defer src="./resume-schema.js"></script>
+    <script defer src="./resume-library.js"></script>
     <script defer src="./company-bookmarks.js"></script>
     <script defer src="./ai-permissions.js"></script>
     <script defer src="./about-effects.js"></script>
