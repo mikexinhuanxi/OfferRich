@@ -15,8 +15,26 @@ const PHASE_OPTIONS = [
   { value: "ended", label: "已结束" },
   { value: "archived", label: "已归档" }
 ];
+const COMPANY_TYPE_OPTIONS = [
+  { value: "state_owned", label: "国企" },
+  { value: "private", label: "私企" },
+  { value: "foreign", label: "外企" },
+  { value: "public_institution", label: "事业编" },
+  { value: "government", label: "公务员 / 行政编" },
+  { value: "other", label: "其他" }
+];
+const APPLICATION_TYPE_OPTIONS = [
+  { value: "autumn_recruitment", label: "秋招" },
+  { value: "spring_recruitment", label: "春招" },
+  { value: "daily_internship", label: "日常实习" },
+  { value: "return_offer_internship", label: "可转正实习" },
+  { value: "social_recruitment", label: "日常社招" },
+  { value: "other", label: "其他" }
+];
 const STAGE_VALUES = new Set(STAGE_OPTIONS.map((option) => option.value));
 const PHASE_VALUES = new Set(PHASE_OPTIONS.map((option) => option.value));
+const COMPANY_TYPE_VALUES = new Set(COMPANY_TYPE_OPTIONS.map((option) => option.value));
+const APPLICATION_TYPE_VALUES = new Set(APPLICATION_TYPE_OPTIONS.map((option) => option.value));
 const COMPANY_TITLE_MARKERS = [
   "公司", "集团", "科技", "股份", "银行", "大学", "研究院", "医院", "工作室", "网络",
   "软件", "信息", "实业", "有限", "控股", "制造", "教育", "咨询", "基金", "证券", "保险",
@@ -155,6 +173,53 @@ function bookmarkId(now = Date.now()) {
   return "bm_" + now.toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
+function resolveChoice(value, values) {
+  const normalized = cleanText(value, 40);
+  return values.has(normalized) ? normalized : "";
+}
+
+function choiceLabel(options, value) {
+  return options.find((option) => option.value === value)?.label || "";
+}
+
+function formatExportTimestamp(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  // 防止用户输入在 Excel / WPS 中被当成公式执行，同时保留原始可读内容。
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function exportBookmarksCsv(list) {
+  const columns = [
+    ["投递时间", (bookmark) => formatExportTimestamp(bookmark.createdAt)],
+    ["最近更新", (bookmark) => formatExportTimestamp(bookmark.updatedAt)],
+    ["公司名称", (bookmark) => bookmark.company],
+    ["投递岗位", (bookmark) => bookmark.position],
+    ["地点", (bookmark) => bookmark.location],
+    ["当前阶段", (bookmark) => choiceLabel(STAGE_OPTIONS, bookmark.stage)],
+    ["记录状态", (bookmark) => choiceLabel(PHASE_OPTIONS, bookmark.phase)],
+    ["企业类型", (bookmark) => choiceLabel(COMPANY_TYPE_OPTIONS, bookmark.companyType)],
+    ["投递类型", (bookmark) => choiceLabel(APPLICATION_TYPE_OPTIONS, bookmark.applicationType)],
+    ["备注", (bookmark) => bookmark.note],
+    ["投递链接", (bookmark) => bookmark.url]
+  ];
+  const normalized = (Array.isArray(list) ? list : [])
+    .map((item) => normalizeBookmark(item))
+    .sort((left, right) => (right.updatedAt - left.updatedAt) || (right.createdAt - left.createdAt));
+  const rows = [
+    columns.map(([label]) => label),
+    ...normalized.map((bookmark) => columns.map(([, value]) => value(bookmark)))
+  ];
+  return rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
 function resolveStage(raw) {
   if (STAGE_VALUES.has(raw?.stage)) return raw.stage;
   const legacy = LEGACY_STATUS_MAP[raw?.status];
@@ -177,6 +242,8 @@ function normalizeBookmark(raw, now = Date.now()) {
     url: cleanUrl(raw?.url),
     stage: resolveStage(raw),
     phase: resolvePhase(raw),
+    companyType: resolveChoice(raw?.companyType, COMPANY_TYPE_VALUES),
+    applicationType: resolveChoice(raw?.applicationType, APPLICATION_TYPE_VALUES),
     note: cleanText(raw?.note, 300),
     createdAt,
     updatedAt: Number.isFinite(raw?.updatedAt) ? raw.updatedAt : createdAt
@@ -188,15 +255,27 @@ function sortBookmarks(list) {
     (b.updatedAt - a.updatedAt) || (b.createdAt - a.createdAt) || a.company.localeCompare(b.company, "zh-Hans-CN"));
 }
 
-function filterBookmarks(list, { query = "", stage = "", phase = "", from = 0, to = 0 } = {}) {
+function filterBookmarks(list, { query = "", stage = "", phase = "", companyType = "", applicationType = "", from = 0, to = 0 } = {}) {
   const keyword = cleanText(query).toLowerCase();
   return sortBookmarks(list).filter((bookmark) => {
     if (phase && bookmark.phase !== phase) return false;
     if (stage && bookmark.stage !== stage) return false;
+    if (companyType && bookmark.companyType !== companyType) return false;
+    if (applicationType && bookmark.applicationType !== applicationType) return false;
     if (from && bookmark.createdAt < from) return false;
     if (to && bookmark.createdAt > to) return false;
     if (!keyword) return true;
-    return [bookmark.company, bookmark.position, bookmark.location, bookmark.note, bookmark.url]
+    return [
+      bookmark.company,
+      bookmark.position,
+      bookmark.location,
+      bookmark.note,
+      bookmark.url,
+      bookmark.companyType,
+      choiceLabel(COMPANY_TYPE_OPTIONS, bookmark.companyType),
+      bookmark.applicationType,
+      choiceLabel(APPLICATION_TYPE_OPTIONS, bookmark.applicationType)
+    ]
       .some((text) => text.toLowerCase().includes(keyword));
   });
 }
@@ -343,6 +422,8 @@ function saveBookmarks(list) {
 }
 
 globalThis.OfferCompanyBookmarks = {
+  APPLICATION_TYPE_OPTIONS,
+  COMPANY_TYPE_OPTIONS,
   STORAGE_KEY,
   STAGE_OPTIONS,
   PHASE_OPTIONS,
@@ -351,6 +432,7 @@ globalThis.OfferCompanyBookmarks = {
   computeInsights,
   detectCompanyFromPageData,
   daysSince,
+  exportBookmarksCsv,
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,

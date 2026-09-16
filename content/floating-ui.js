@@ -9,6 +9,8 @@ const { RESUME_EDITOR_SCHEMA } = globalThis.OfferResumeSchema;
 const { buildProfileEntries, matchEntriesForTitle } = globalThis.OfferFieldMatcher;
 const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
+  COMPANY_TYPE_OPTIONS: BOOKMARK_COMPANY_TYPE_OPTIONS,
+  APPLICATION_TYPE_OPTIONS: BOOKMARK_APPLICATION_TYPE_OPTIONS,
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,
@@ -640,6 +642,18 @@ function bookmarkStageBadge(stage) {
   return '<span class="bm-status s-' + escapeHtml(stage) + '">' + escapeHtml(option?.label || stage) + '</span>';
 }
 
+function bookmarkTypeBadges(bookmark) {
+  const types = [
+    [BOOKMARK_COMPANY_TYPE_OPTIONS, bookmark.companyType],
+    [BOOKMARK_APPLICATION_TYPE_OPTIONS, bookmark.applicationType]
+  ];
+  const badges = types.map(([options, value]) => {
+    const option = options.find((item) => item.value === value);
+    return option ? '<span class="bm-type">' + escapeHtml(option.label) + '</span>' : '';
+  }).join('');
+  return badges ? '<div class="bm-types">' + badges + '</div>' : '';
+}
+
 function renderBookmarks() {
   const list = root.querySelector("[data-bm-list]");
   const visible = filterBookmarks(bookmarks, { query: bookmarkSearch, stage: bookmarkStatusFilter });
@@ -657,6 +671,7 @@ function renderBookmarks() {
       '<article class="bm-item">',
       '<div class="bm-top"><strong>', escapeHtml(bookmark.company || "未命名公司"), '</strong>', bookmarkStageBadge(bookmark.stage), '</div>',
       bookmark.position ? '<div class="bm-sub">投递岗位：' + escapeHtml(bookmark.position) + '</div>' : "",
+      bookmarkTypeBadges(bookmark),
       '<div class="bm-meta">', escapeHtml(date), host ? ' · ' + escapeHtml(host) : "", '</div>',
       bookmark.note ? '<div class="bm-note">' + escapeHtml(bookmark.note) + '</div>' : "",
       '<div class="bm-actions">',
@@ -674,6 +689,8 @@ function setBookmarkForm(bookmark = {}) {
   root.querySelector("[data-bm-status]").value = BOOKMARK_STAGE_OPTIONS.some((option) => option.value === bookmark.stage)
     ? bookmark.stage
     : "submitted";
+  root.querySelector("[data-bm-company-type]").value = bookmark.companyType || "";
+  root.querySelector("[data-bm-application-type]").value = bookmark.applicationType || "";
   root.querySelector("[data-bm-url]").value = bookmark.url || "";
   root.querySelector("[data-bm-note]").value = bookmark.note || "";
 }
@@ -703,6 +720,8 @@ function saveBookmarkFromForm() {
     company: root.querySelector("[data-bm-company]").value.trim(),
     position: root.querySelector("[data-bm-position]").value.trim(),
     stage: root.querySelector("[data-bm-status]").value,
+    companyType: root.querySelector("[data-bm-company-type]").value,
+    applicationType: root.querySelector("[data-bm-application-type]").value,
     url: root.querySelector("[data-bm-url]").value.trim(),
     note: root.querySelector("[data-bm-note]").value.trim()
   };
@@ -887,6 +906,9 @@ function create() {
   const bookmarkStatusMarkup = BOOKMARK_STAGE_OPTIONS
     .map((option) => '<option value="' + option.value + '">' + option.label + '</option>')
     .join("");
+  const bookmarkTypeMarkup = (options) => ['<option value="">未设置</option>', ...options.map((option) => '<option value="' + option.value + '">' + option.label + '</option>')].join("");
+  const bookmarkCompanyTypeMarkup = bookmarkTypeMarkup(BOOKMARK_COMPANY_TYPE_OPTIONS);
+  const bookmarkApplicationTypeMarkup = bookmarkTypeMarkup(BOOKMARK_APPLICATION_TYPE_OPTIONS);
   root.innerHTML = [
     "<style>", styles(), "</style>",
     '<section class="window" role="dialog" aria-label="OfferRich 简历助手">',
@@ -914,6 +936,7 @@ function create() {
     '<div class="panel bookmarks-panel" data-panel="bookmarks" hidden>',
     '<div class="bm-form">',
     '<div class="bm-row"><label><span>公司</span><input data-bm-company placeholder="识别失败时请手动填写公司"></label><label><span>岗位</span><input data-bm-position placeholder="投递岗位"></label></div>',
+    '<div class="bm-row"><label><span>企业类型</span><select data-bm-company-type>' + bookmarkCompanyTypeMarkup + '</select></label><label><span>投递类型</span><select data-bm-application-type>' + bookmarkApplicationTypeMarkup + '</select></label></div>',
     '<div class="bm-row"><label><span>阶段</span><select data-bm-status>' + bookmarkStatusMarkup + '</select></label><label><span>链接</span><input data-bm-url placeholder="投递页面链接"></label></div>',
     '<label class="bm-full"><span>备注</span><input data-bm-note placeholder="例如：内推人、HR 联系方式、面试安排"></label>',
     '<div class="bm-form-actions"><button class="primary" type="button" data-bm-save>收藏当前公司</button><button type="button" data-bm-cancel hidden>取消编辑</button><span data-bm-count></span></div>',
@@ -942,6 +965,7 @@ function styles() {
     ".actions{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;margin-top:12px}.actions button{padding:10px 8px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:9px;cursor:pointer;font-weight:700}.actions .primary{color:#fff;background:var(--blue);border-color:var(--blue)}.actions button:disabled{color:#98a2b3;background:#eef1f5;cursor:not-allowed}",
     ".manual-panel{display:flex;flex-direction:column;overflow:hidden}.manual-tip{display:flex;align-items:flex-start;flex-direction:column;gap:2px;padding:9px 14px;background:#fff8e8;border-bottom:1px solid #f0dfba}.manual-tip span{color:#875b0b;font-weight:750}.manual-tip span.selected{color:#176b43}.manual-tip small{color:#8b7350}.resume-layout{display:grid;grid-template-columns:82px minmax(0,1fr);flex:1;min-height:0}.resume-nav{padding:8px 4px;overflow:auto;background:#f8f9fc;border-right:1px solid var(--line)}.resume-nav button{display:grid;width:100%;padding:7px 5px;overflow:hidden;color:#475467;background:transparent;border:0;border-radius:7px;cursor:pointer;font-size:10px;text-align:left}.resume-nav button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.resume-nav button:hover,.resume-nav button.active{color:var(--blue);background:#edf2ff}.resume-nav button.unused{color:#9a5b00;background:#fff5df}.resume-nav b{display:none;margin-top:2px;color:#b26a00;font-size:8px;line-height:1.2}.resume-nav button.unused b{display:block}.resume-preview{padding:8px;overflow:auto;scroll-behavior:smooth}.resume-section{margin:0 0 9px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:10px;scroll-margin-top:8px}.resume-section h3{display:flex;align-items:center;justify-content:space-between;margin:0 0 7px;font-size:12px}.resume-section h3 span{color:#98a2b3;font-size:9px;font-weight:600}.resume-item+.resume-item{margin-top:8px;padding-top:8px;border-top:1px dashed #dce3ee}.resume-item-title{margin:0 0 5px;color:#7a8496;font-size:9px;font-weight:750}.value-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.manual-value{min-width:0;padding:6px;background:#f8faff;border:1px solid #e1e7f3;border-radius:7px;cursor:pointer;text-align:left}.manual-value:hover{border-color:#9db1f2;background:#f0f4ff}.manual-value.matched-title{border-color:#3157d5;background:#eaf0ff;box-shadow:0 0 0 3px rgba(49,87,213,.16)}.manual-value.unused-entry{border-color:#e7b65e;background:#fff8e8}.manual-value.filling{opacity:.55}.manual-value.filled{border-color:#5ec48d;background:#effbf4}.manual-value.copied{border-color:#5ec48d;background:#effbf4}.value-label,.manual-value strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.value-label{margin-bottom:1px;color:#667085;font-size:10px;font-weight:700}.manual-value strong{color:#26354f;font-size:9px;font-weight:600}.custom-manual-section .value-list{grid-template-columns:1fr}.custom-manual-section .manual-value strong{white-space:normal;overflow-wrap:anywhere;word-break:break-word}.empty-section{padding:7px;color:#98a2b3;background:#fafbfc;border-radius:7px;font-size:10px;text-align:center}.empty-profile{display:grid;place-items:center;align-content:center;height:100%;color:#98a2b3}.empty-profile strong{color:#475467;font-size:13px}.empty-profile span{margin-top:4px;font-size:10px}",
     ".bookmarks-panel{display:flex;flex-direction:column;overflow:hidden}.bm-form{display:grid;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid var(--line)}.bm-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bm-form label{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form input,.bm-form select{width:100%;padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-form input:focus,.bm-form select:focus{outline:none;border-color:#9db1f2;box-shadow:0 0 0 3px rgba(49,87,213,.12)}.bm-form-actions{display:flex;align-items:center;gap:8px;margin-top:2px}.bm-form-actions .primary{padding:8px 12px;color:#fff;background:var(--blue);border:0;border-radius:8px;cursor:pointer;font-weight:750}.bm-form-actions button:not(.primary){padding:8px 10px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:8px;cursor:pointer;font-weight:700}.bm-form-actions span{margin-left:auto;color:#98a2b3;font-size:10px}.bm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;padding:10px 14px 8px}.bm-toolbar input,.bm-toolbar select{padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-toolbar input:focus,.bm-toolbar select:focus{outline:none;border-color:#9db1f2}.bm-list{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start;padding:0 14px 12px}.bm-item{display:grid;gap:4px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:10px}.bm-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bm-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bm-status{flex:0 0 auto;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:750}.bm-status.s-collected{color:#6d4fe0;background:#efe9ff}.bm-status.s-submitted{color:#3056d3;background:#eef2ff}.bm-status.s-screening{color:#0f766e;background:#e6f7f4}.bm-status.s-assessment{color:#9a5b00;background:#fdf3e0}.bm-status.s-interview{color:#7c3aed;background:#f3edff}.bm-status.s-offer{color:#157f4c;background:#e9faf1}.bm-sub{color:#475467;font-size:10px}.bm-meta{color:#98a2b3;font-size:9px;overflow-wrap:anywhere}.bm-note{padding:6px;color:#5b6472;background:#f8f9fc;border-radius:7px;font-size:10px}.bm-actions{display:flex;gap:6px;margin-top:2px}.bm-actions button{padding:4px 9px;color:#475467;background:#fff;border:1px solid #dbe3f3;border-radius:7px;cursor:pointer;font-size:10px;font-weight:650}.bm-actions button.armed,.bm-actions button.danger:hover{color:#b23b3b;border-color:#f0c9c9;background:#fdf4f4}.bm-empty{padding:18px 10px;color:#98a2b3;background:#fff;border:1px dashed #d7deea;border-radius:10px;font-size:11px;text-align:center}",
+    ".bm-types{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.bm-type{padding:2px 6px;color:#3056d3;background:#eef2ff;border-radius:999px;font-size:9px;font-weight:700}",
     "footer{padding:9px 14px;color:var(--muted);background:#fff;border-top:1px solid var(--line);font-size:11px}footer.error{color:#c23b3b}",
     "@media(max-width:520px){.window{min-width:320px}.manual-tip{align-items:flex-start;flex-direction:column;gap:2px}}"
   ].join("");

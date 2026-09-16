@@ -110,6 +110,22 @@ test("日历面板改为按面板作用域查询，不再用全局属性选择�
   assert.match(app, /bookmarkCalendarGrids\.start\?\.closest\("\.date-picker-panel"\)/);
 });
 
+test("日历网格重绘后仍按原始事件路径识别为弹层内部点击", async () => {
+  const app = await readFileText("../app.js");
+  const helper = extractBlock(app, "function eventPathContains");
+  assert.ok(helper, "未找到事件路径判断函数");
+  const { eventPathContains } = new Function(`${helper}\nreturn { eventPathContains };`)();
+  const picker = {};
+  const detachedTarget = {};
+  const root = {};
+  const event = {
+    target: detachedTarget,
+    composedPath: () => [detachedTarget, {}, picker, root]
+  };
+  assert.equal(eventPathContains(event, picker), true);
+  assert.match(app, /eventPathContains\(event, resumeDatePicker\.picker\)/);
+});
+
 test("简历日期弹层保留自己的容器属性并复用同一套面板结构", async () => {
   const app = await readFileText("../app.js");
   const start = app.indexOf("const RESUME_DATE_PICKER_MARKUP");

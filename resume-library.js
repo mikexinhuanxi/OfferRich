@@ -15,6 +15,8 @@ const ACTIVE_PROFILE_KEY = "offerResumeProfile";
 const DEFAULT_RESUME_NAME = "我的简历";
 const MAX_RESUMES = 20;
 const MAX_NAME_LENGTH = 40;
+const RESUME_EXPORT_FORMAT = "offerrich-resume";
+const RESUME_EXPORT_VERSION = 1;
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -36,6 +38,40 @@ function cloneProfile(profile) {
   } catch {
     return {};
   }
+}
+
+function buildResumeExport({ name, profile, exportedAt = new Date() } = {}) {
+  const normalizedName = cleanResumeName(name, "");
+  if (!normalizedName) throw new Error("简历名称不能为空");
+  if (!isPlainObject(profile)) throw new Error("简历资料必须是对象");
+  const date = new Date(exportedAt);
+  if (!Number.isFinite(date.getTime())) throw new Error("导出时间无效");
+  return {
+    format: RESUME_EXPORT_FORMAT,
+    version: RESUME_EXPORT_VERSION,
+    name: normalizedName,
+    exportedAt: date.toISOString(),
+    profile: cloneProfile(profile)
+  };
+}
+
+function parseResumeExport(value) {
+  if (!isPlainObject(value)) return { ok: false, error: "JSON 顶层必须是对象" };
+  if (value.format !== RESUME_EXPORT_FORMAT) return { ok: false, error: "不是 OfferRich 简历 JSON 文件" };
+  if (value.version !== RESUME_EXPORT_VERSION) return { ok: false, error: "不支持的简历 JSON 版本" };
+  const name = cleanResumeName(value.name, "");
+  if (!name) return { ok: false, error: "JSON 中缺少有效的简历名称" };
+  if (!isPlainObject(value.profile)) return { ok: false, error: "JSON 中的 profile 必须是对象" };
+  return { ok: true, value: { name, profile: cloneProfile(value.profile) } };
+}
+
+function resumeExportFilename(name, date = new Date()) {
+  const safeName = cleanResumeName(name).replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim() || DEFAULT_RESUME_NAME;
+  const stampDate = new Date(date);
+  const stamp = Number.isFinite(stampDate.getTime())
+    ? [stampDate.getFullYear(), stampDate.getMonth() + 1, stampDate.getDate()].map((part) => String(part).padStart(2, "0")).join("-")
+    : "unknown-date";
+  return `OfferRich-${safeName}-${stamp}.json`;
 }
 
 // 资料完整度只用于简历清单展示；布尔值（如“至今”）和空值不计入，避免把开关当成已填资料。
@@ -168,6 +204,29 @@ function addResume(library, { name = "", profile = {}, now = Date.now() } = {}) 
   return { ...normalized, items: [...normalized.items, resume] };
 }
 
+function importResume(library, { name = "", profile = {}, now = Date.now() } = {}) {
+  const normalized = normalizeLibrary(library, now);
+  const cleanedName = cleanResumeName(name, "");
+  if (!cleanedName) return { library: normalized, resume: null, error: "简历名称不能为空" };
+  if (normalized.items.length >= MAX_RESUMES) {
+    return { library: normalized, resume: null, error: `最多保存 ${MAX_RESUMES} 份简历，请先删除一份。` };
+  }
+  if (normalized.items.some((item) => item.name === cleanedName)) {
+    return { library: normalized, resume: null, error: "已有同名简历，请修改 JSON 中的名称。" };
+  }
+  const resume = normalizeResume({
+    name: cleanedName,
+    profile: cloneProfile(profile),
+    createdAt: now,
+    updatedAt: now
+  }, now);
+  return {
+    library: { ...normalized, activeResumeId: resume.id, items: [...normalized.items, resume] },
+    resume,
+    error: ""
+  };
+}
+
 function renameResume(library, id, name, now = Date.now()) {
   const normalized = normalizeLibrary(library, now);
   const target = normalized.items.find((item) => item.id === id);
@@ -253,8 +312,11 @@ globalThis.OfferResumeLibrary = Object.freeze({
   ACTIVE_PROFILE_KEY,
   DEFAULT_RESUME_NAME,
   MAX_RESUMES,
+  RESUME_EXPORT_FORMAT,
+  RESUME_EXPORT_VERSION,
   STORAGE_KEY,
   addResume,
+  buildResumeExport,
   cleanResumeName,
   cloneProfile,
   countFilledValues,
@@ -263,11 +325,14 @@ globalThis.OfferResumeLibrary = Object.freeze({
   ensureLibrary,
   getActiveResume,
   getDefaultResume,
+  importResume,
   loadResumeLibrary,
   normalizeLibrary,
   normalizeResume,
   removeResume,
   renameResume,
+  parseResumeExport,
+  resumeExportFilename,
   resumeId,
   saveResumeLibrary,
   selectResume,

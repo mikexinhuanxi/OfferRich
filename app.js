@@ -7,16 +7,20 @@ const {
   DEFAULT_RESUME_NAME,
   MAX_RESUMES,
   addResume,
+  buildResumeExport,
   cleanResumeName,
   countFilledValues,
   duplicateResume,
   ensureLibrary,
   getActiveResume,
   getDefaultResume,
+  importResume,
   loadResumeLibrary,
   normalizeLibrary,
   removeResume: removeStoredResume,
   renameResume,
+  parseResumeExport,
+  resumeExportFilename,
   saveResumeLibrary,
   selectResume,
   setDefaultResume,
@@ -26,9 +30,12 @@ const {
 const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
   PHASE_OPTIONS: BOOKMARK_PHASE_OPTIONS,
+  COMPANY_TYPE_OPTIONS: BOOKMARK_COMPANY_TYPE_OPTIONS,
+  APPLICATION_TYPE_OPTIONS: BOOKMARK_APPLICATION_TYPE_OPTIONS,
   STORAGE_KEY: BOOKMARKS_STORAGE_KEY,
   computeInsights,
   daysSince,
+  exportBookmarksCsv,
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,
@@ -44,6 +51,9 @@ const saveStatus = document.querySelector("#save-status");
 const resumeLibraryList = document.querySelector("#resume-library-list");
 const resumeLibraryMessage = document.querySelector("#resume-library-message");
 const resumeCreateButton = document.querySelector("#resume-create");
+const resumeImportButton = document.querySelector("#resume-import");
+const resumeImportInput = document.querySelector("#resume-import-input");
+const resumeExportButton = document.querySelector("#resume-export");
 const resumeModal = document.querySelector("#resume-modal");
 const resumeModalTitle = document.querySelector("#resume-modal-title");
 const resumeModalHint = document.querySelector("#resume-modal-hint");
@@ -124,8 +134,12 @@ const bookmarkCompany = document.querySelector("#bookmark-company");
 const bookmarkPosition = document.querySelector("#bookmark-position");
 const bookmarkLocation = document.querySelector("#bookmark-location");
 const bookmarkStatus = document.querySelector("#bookmark-status");
+const bookmarkCompanyType = document.querySelector("#bookmark-company-type");
+const bookmarkApplicationType = document.querySelector("#bookmark-application-type");
 const bookmarkUrl = document.querySelector("#bookmark-url");
 const bookmarkNote = document.querySelector("#bookmark-note");
+const bookmarkCompanyTypeFilter = document.querySelector("#bookmark-company-type-filter");
+const bookmarkApplicationTypeFilter = document.querySelector("#bookmark-application-type-filter");
 const stageVisibleCount = document.querySelector("#stage-visible-count");
 const stagePickerMenu = document.querySelector("#stage-picker-menu");
 const bookmarkInsights = document.querySelector("#bookmark-insights");
@@ -226,7 +240,7 @@ function renderControl(section, field, item, itemIndex) {
   }
 
   if (field.type === "textarea") {
-    return `<textarea ${common} placeholder="${escapeHtml(field.placeholder)}" rows="4">${escapeHtml(value)}</textarea>`;
+    return `<textarea ${common} data-character-count placeholder="${escapeHtml(field.placeholder)}" rows="4">${escapeHtml(value)}</textarea>`;
   }
 
   if (field.type === "radio") {
@@ -254,12 +268,18 @@ function renderControl(section, field, item, itemIndex) {
   return `<input ${common} type="${htmlType}" value="${escapeHtml(value)}" placeholder="${escapeHtml(field.placeholder)}" ${inputMode} ${min} />`;
 }
 
+function renderFieldLabel(section, field, itemIndex) {
+  const label = field.type === "radio"
+    ? `<span class="field-label">${escapeHtml(field.label)}</span>`
+    : `<label for="${section.id}.${itemIndex}.${field.id}">${escapeHtml(field.label)}</label>`;
+  if (field.type !== "textarea") return label;
+  return `<div class="field-label-row">${label}<span class="textarea-count" data-character-count-display>0 字</span></div>`;
+}
+
 function renderItem(section, item, itemIndex) {
   const fields = section.fields.map((field) => `
     <div class="field ${field.fullWidth ? "field-full" : ""}">
-      ${field.type === "radio"
-        ? `<span class="field-label">${escapeHtml(field.label)}</span>`
-        : `<label for="${section.id}.${itemIndex}.${field.id}">${escapeHtml(field.label)}</label>`}
+      ${renderFieldLabel(section, field, itemIndex)}
       ${renderControl(section, field, item, itemIndex)}
     </div>`).join("");
 
@@ -277,7 +297,7 @@ function renderItem(section, item, itemIndex) {
 function renderCustomItem(section, item, itemIndex) {
   const fields = section.fields.map((field) => `
     <div class="field ${field.fullWidth ? "field-full" : ""}">
-      <label for="${section.id}.${itemIndex}.${field.id}">${escapeHtml(field.label)}</label>
+      ${renderFieldLabel(section, field, itemIndex)}
       ${renderControl(section, field, item, itemIndex)}
     </div>`).join("");
   const removeButton = state[section.id].length > 1
@@ -336,7 +356,18 @@ function render() {
   // 表单会整体重建，先收起挂在字段里的日期弹层，避免留下指向旧节点的引用。
   closeResumeDatePickers();
   form.innerHTML = RESUME_EDITOR_SCHEMA.map(renderSection).join("");
+  syncTextareaCounts();
   applyLockState();
+}
+
+function updateTextareaCount(textarea) {
+  const counter = textarea.closest(".field")?.querySelector("[data-character-count-display]");
+  if (!counter) return;
+  counter.textContent = `${Array.from(textarea.value).length} 字`;
+}
+
+function syncTextareaCounts() {
+  form.querySelectorAll("textarea[data-character-count]").forEach(updateTextareaCount);
 }
 
 function renderNav() {
@@ -1084,6 +1115,86 @@ async function submitResumeName() {
   closeResumeModal();
 }
 
+async function exportActiveResume() {
+  try {
+    await persistProfile({ silent: true });
+    const active = getActiveResume(resumeLibrary);
+    if (!active) throw new Error("当前没有可导出的简历");
+    const payload = buildResumeExport({ name: active.name, profile: active.profile });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json;charset=utf-8"
+    });
+    const downloadUrl = URL.createObjectURL(blob);
+    const filename = resumeExportFilename(active.name);
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = filename;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    setResumeMessage(`已导出「${active.name}」：${filename}`);
+  } catch (error) {
+    setResumeMessage(error.message || "导出简历失败，请重试。", true);
+  }
+}
+
+async function handleResumeImportChange() {
+  const file = resumeImportInput?.files?.[0];
+  if (!file) return;
+  try {
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      throw new Error("读取 JSON 失败，请重新选择文件");
+    }
+    let raw;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      throw new Error("JSON 格式无效，请选择 OfferRich 导出的文件。");
+    }
+    const parsed = parseResumeExport(raw);
+    if (!parsed.ok) throw new Error(parsed.error);
+
+    const importedProfile = mergeStoredState(parsed.value.profile);
+    // 先预检名称和容量，避免无效导入先触发当前资料保存。
+    const preview = importResume(resumeLibrary, {
+      name: parsed.value.name,
+      profile: importedProfile
+    });
+    if (preview.error) throw new Error(preview.error);
+
+    await persistProfile({ silent: true });
+    const imported = importResume(resumeLibrary, {
+      name: parsed.value.name,
+      profile: importedProfile
+    });
+    if (imported.error || !imported.resume) {
+      throw new Error(imported.error || "导入简历失败，请重试。");
+    }
+    resumeLibrary = imported.library;
+    activeResumeId = resumeLibrary.activeResumeId;
+    await saveResumeLibrary(resumeLibrary);
+    state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
+    render();
+    renderResumeLibrary();
+    syncSaveStatusIdle();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setResumeMessage(`已导入「${imported.resume.name}」并切换为当前编辑简历；默认简历未改变`);
+  } catch (error) {
+    setResumeMessage(error.message || "导入简历失败，请重试。", true);
+  } finally {
+    if (resumeImportInput) resumeImportInput.value = "";
+  }
+}
+
+resumeExportButton?.addEventListener("click", () => void exportActiveResume());
+resumeImportButton?.addEventListener("click", () => resumeImportInput?.click());
+resumeImportInput?.addEventListener("change", () => void handleResumeImportChange());
+
 resumeNameForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   void submitResumeName();
@@ -1113,6 +1224,7 @@ form.addEventListener("input", (event) => {
   const control = event.target.closest("[data-field]");
   // 日期触发按钮带有 data-field，但取值一律由日期弹层写入，这里直接跳过。
   if (!control || control.dataset.resumeDateTrigger !== undefined || control.dataset.resumeDayTrigger !== undefined) return;
+  if (control.matches("textarea[data-character-count]")) updateTextareaCount(control);
   const { section, index, field } = control.dataset;
   if (section === CUSTOM_RESUME_SECTION.id) {
     const item = state[section]?.[Number(index)];
@@ -1272,6 +1384,27 @@ function phaseSelectMarkup(current) {
     .join("");
 }
 
+function bookmarkTypeSelectMarkup(options, current) {
+  return [
+    `<option value="">未设置</option>`,
+    ...options.map((option) => `<option value="${option.value}" ${option.value === current ? "selected" : ""}>${escapeHtml(option.label)}</option>`)
+  ].join("");
+}
+
+function bookmarkTypeBadges(bookmark) {
+  const types = [
+    [BOOKMARK_COMPANY_TYPE_OPTIONS, bookmark.companyType, "company-type"],
+    [BOOKMARK_APPLICATION_TYPE_OPTIONS, bookmark.applicationType, "application-type"]
+  ];
+  const badges = types
+    .map(([options, value, kind]) => {
+      const option = options.find((item) => item.value === value);
+      return option ? `<span class="record-type-badge ${kind}">${escapeHtml(option.label)}</span>` : "";
+    })
+    .join("");
+  return badges ? `<div class="record-type-badges">${badges}</div>` : "";
+}
+
 function cardMenuMarkup(bookmark) {
   const items = [];
   if (bookmark.url) items.push('<button type="button" data-card-action="open">打开页面</button>');
@@ -1306,6 +1439,8 @@ function editorFormMarkup(bookmark) {
         <div class="bookmark-edit-grid">
           <label><span>当前阶段</span><select name="stage">${stageSelectMarkup(bookmark.stage)}</select></label>
           <label><span>记录状态</span><select name="phase">${phaseSelectMarkup(bookmark.phase)}</select></label>
+          <label><span>企业类型</span><select name="companyType">${bookmarkTypeSelectMarkup(BOOKMARK_COMPANY_TYPE_OPTIONS, bookmark.companyType)}</select></label>
+          <label><span>投递类型</span><select name="applicationType">${bookmarkTypeSelectMarkup(BOOKMARK_APPLICATION_TYPE_OPTIONS, bookmark.applicationType)}</select></label>
         </div>
       </section>
       <section class="bookmark-edit-section">
@@ -1338,6 +1473,7 @@ function renderCard(bookmark) {
         </div>
       </div>
       <div class="stage-card-loc">${PIN_SVG}<span>${escapeHtml(bookmark.location || "地点待补充")}</span></div>
+      ${bookmarkTypeBadges(bookmark)}
       <div class="stage-card-foot">
         <span>${escapeHtml(date)}</span>
         <span>等待 ${daysSince(bookmark.createdAt)} 天</span>
@@ -1362,6 +1498,7 @@ function renderListTable(cards) {
       <tr class="tracker-row" data-id="${escapeHtml(bookmark.id)}">
         <td><div class="list-cell"><span class="stage-avatar">${escapeHtml(company.charAt(0))}</span><div class="list-cell-text"><strong>${escapeHtml(title)}</strong>${bookmark.position ? `<span class="sub">${escapeHtml(company)}</span>` : ""}</div></div></td>
         <td>${stageBadge(bookmark.stage)}</td>
+        <td>${bookmarkTypeBadges(bookmark) || '<span class="list-muted">—</span>'}</td>
         <td class="list-muted">${escapeHtml(bookmark.location || "—")}</td>
         <td class="list-muted">${escapeHtml(date)}</td>
         <td class="list-muted">等待 ${daysSince(bookmark.createdAt)} 天</td>
@@ -1378,7 +1515,7 @@ function renderListTable(cards) {
   }).join("");
   return `
     <table class="tracker-table">
-      <thead><tr><th>职位 / 公司</th><th>阶段</th><th>地点</th><th>投递时间</th><th>等待</th><th>操作</th></tr></thead>
+      <thead><tr><th>职位 / 公司</th><th>阶段</th><th>分类</th><th>地点</th><th>投递时间</th><th>等待</th><th>操作</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
@@ -1971,17 +2108,54 @@ function closeResumeDatePickers() {
   closeResumeDayPicker();
 }
 
-function renderBookmarks() {
-  const phaseCount = bookmarks.filter((bookmark) => bookmark.phase === bookmarkPhase).length;
-  bookmarkCount.textContent = String(phaseCount);
+// 日历选项点击后会重绘网格，原 event.target 可能已经脱离 DOM；优先使用事件分发时保存的原始路径。
+function eventPathContains(event, element) {
+  if (!element) return false;
+  if (typeof event.composedPath === "function" && event.composedPath().includes(element)) return true;
+  return Boolean(event.target && element.contains?.(event.target));
+}
+
+function getVisibleBookmarks() {
   const { from, to } = bookmarkDateRange();
-  const visible = filterBookmarks(bookmarks, {
+  return filterBookmarks(bookmarks, {
     query: bookmarkSearch.value,
     stage: bookmarkFilter.value,
     phase: bookmarkPhase,
+    companyType: bookmarkCompanyTypeFilter.value,
+    applicationType: bookmarkApplicationTypeFilter.value,
     from,
     to
   });
+}
+
+function exportDateStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function exportVisibleBookmarks() {
+  const visible = getVisibleBookmarks();
+  if (!visible.length) {
+    setBookmarkMessage("当前筛选没有可导出的投递记录。", true);
+    return;
+  }
+  const blob = new Blob(["\uFEFF", exportBookmarksCsv(visible)], { type: "text/csv;charset=utf-8" });
+  const downloadUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = downloadUrl;
+  link.download = `OfferRich-投递记录-${exportDateStamp()}.csv`;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+  setBookmarkMessage(`已导出 ${visible.length} 条投递记录（CSV 表格）`);
+}
+
+function renderBookmarks() {
+  const phaseCount = bookmarks.filter((bookmark) => bookmark.phase === bookmarkPhase).length;
+  bookmarkCount.textContent = String(phaseCount);
+  const visible = getVisibleBookmarks();
   bookmarkResult.textContent = `${visible.length} 个结果`;
   const stages = BOOKMARK_STAGE_OPTIONS.filter((option) => !bookmarkStageVisibility || bookmarkStageVisibility.has(option.value));
   stageVisibleCount.textContent = String(stages.length);
@@ -2269,6 +2443,8 @@ async function saveBookmarkEdit(form) {
     location: fields.location.value,
     stage: fields.stage.value,
     phase: fields.phase.value,
+    companyType: fields.companyType.value,
+    applicationType: fields.applicationType.value,
     url: fields.url.value,
     note: fields.note.value
   });
@@ -2352,6 +2528,8 @@ async function saveBookmarkFromForm() {
     position: bookmarkPosition.value,
     location: bookmarkLocation.value,
     stage: bookmarkStatus.value,
+    companyType: bookmarkCompanyType.value,
+    applicationType: bookmarkApplicationType.value,
     url: bookmarkUrl.value,
     note: bookmarkNote.value
   };
@@ -2388,10 +2566,16 @@ function closeBookmarkModal() {
 const bookmarkStageMarkup = BOOKMARK_STAGE_OPTIONS
   .map((option) => `<option value="${option.value}">${escapeHtml(option.label)}</option>`)
   .join("");
+const bookmarkCompanyTypeMarkup = bookmarkTypeSelectMarkup(BOOKMARK_COMPANY_TYPE_OPTIONS, "");
+const bookmarkApplicationTypeMarkup = bookmarkTypeSelectMarkup(BOOKMARK_APPLICATION_TYPE_OPTIONS, "");
 bookmarkStatus.innerHTML = BOOKMARK_STAGE_OPTIONS
   .map((option) => `<option value="${option.value}" ${option.value === "submitted" ? "selected" : ""}>${escapeHtml(option.label)}</option>`)
   .join("");
 bookmarkFilter.innerHTML = `<option value="">全部状态</option>${bookmarkStageMarkup}`;
+bookmarkCompanyType.innerHTML = bookmarkCompanyTypeMarkup;
+bookmarkApplicationType.innerHTML = bookmarkApplicationTypeMarkup;
+bookmarkCompanyTypeFilter.innerHTML = `<option value="">全部企业类型</option>${bookmarkCompanyTypeMarkup.replace('<option value="">未设置</option>', '')}`;
+bookmarkApplicationTypeFilter.innerHTML = `<option value="">全部投递类型</option>${bookmarkApplicationTypeMarkup.replace('<option value="">未设置</option>', '')}`;
 stagePickerMenu.innerHTML = BOOKMARK_STAGE_OPTIONS
   .map((option) => `<label><input type="checkbox" value="${option.value}" checked /><span>${escapeHtml(option.label)}</span></label>`)
   .join("");
@@ -2440,9 +2624,15 @@ bookmarkView.addEventListener("click", (event) => {
     openBookmarkModal();
     return;
   }
+  if (event.target.closest("#bookmark-export")) {
+    exportVisibleBookmarks();
+    return;
+  }
   if (event.target.closest("#filter-clear")) {
     bookmarkSearch.value = "";
     bookmarkFilter.value = "";
+    bookmarkCompanyTypeFilter.value = "";
+    bookmarkApplicationTypeFilter.value = "";
     clearBookmarkDateRange();
     closeBookmarkDatePicker();
     return;
@@ -2563,10 +2753,10 @@ document.addEventListener("click", (event) => {
   if (!event.target.closest(".card-menu") && !event.target.closest("[data-card-menu]")) closeAllCardMenus();
   if (!bookmarkDateRangePicker.contains(event.target)) closeBookmarkDatePicker();
   // 点击简历日期弹层和它的触发按钮之外时收起弹层。
-  if (resumeDatePicker && !event.target.closest(".resume-date-range-picker") && !event.target.closest("[data-resume-date-trigger]")) {
+  if (resumeDatePicker && !eventPathContains(event, resumeDatePicker.picker) && !event.target.closest("[data-resume-date-trigger]")) {
     closeResumeDatePicker();
   }
-  if (resumeDayPicker && !event.target.closest(".resume-day-picker") && !event.target.closest("[data-resume-day-trigger]")) {
+  if (resumeDayPicker && !eventPathContains(event, resumeDayPicker.picker) && !event.target.closest("[data-resume-day-trigger]")) {
     closeResumeDayPicker();
   }
   document.querySelectorAll("details.stage-picker[open]").forEach((picker) => {
@@ -2585,6 +2775,8 @@ window.addEventListener("resize", () => {
 
 bookmarkSearch.addEventListener("input", renderBookmarks);
 bookmarkFilter.addEventListener("change", renderBookmarks);
+bookmarkCompanyTypeFilter.addEventListener("change", renderBookmarks);
+bookmarkApplicationTypeFilter.addEventListener("change", renderBookmarks);
 stagePickerMenu.addEventListener("change", () => {
   const checked = [...stagePickerMenu.querySelectorAll("input:checked")].map((input) => input.value);
   bookmarkStageVisibility = checked.length === BOOKMARK_STAGE_OPTIONS.length ? null : new Set(checked);

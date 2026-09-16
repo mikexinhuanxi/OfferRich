@@ -5,7 +5,7 @@
 | 文件 | 职责 | 修改时通常要联动 |
 | --- | --- | --- |
 | `resume-schema.js` | 简历字段、分区、选项、默认值和重复结构的唯一数据源 | `app.js`、`content/matcher.js`、字段测试、README |
-| `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除 | `app.js`、`index.html`、简历管理测试、README |
+| `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除；本地 JSON 导入导出包络、校验和名称安全化 | `app.js`、`index.html`、简历管理测试、README |
 | `attachment-schema.js` | 三类附件的存储迁移、格式限制和上传控件标识 | `app.js`、`content/content.js`、附件测试 |
 | `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
 | `update-log.js` | 当前版本更新内容和待展示更新日志的存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
@@ -20,6 +20,7 @@
 
 1. 设置页从 `RESUME_EDITOR_SCHEMA` 生成编辑控件；它包含 `RESUME_SCHEMA` 的在线字段和唯一的 `CUSTOM_RESUME_SECTION` 本地分区。简历、附件、AI 配置和投递记录保存到 `chrome.storage.local`。
 2. 多份简历保存在 `offerResumeProfiles`（`{ activeResumeId, defaultResumeId, items: [{ id, name, locked, createdAt, updatedAt, profile }] }`），由 `resume-library.js` 负责读写。`defaultResumeId` 决定网页填写使用哪一份，`activeResumeId` 只是设置页正在查看/编辑的一份；`offerResumeProfile` 始终保存默认简历的资料快照，设置页保存、设为默认或删除默认简历后立即同步，因此内容脚本和弹窗不需要改动。升级时若只有旧的单份快照，`ensureLibrary()` 会把它迁移成清单中的“我的简历”，并同时作为默认简历。
+2a. 编辑简历页的“导出当前”从 `activeResumeId` 对应项构造 `offerrich-resume` / 版本 1 JSON 包，通过浏览器 Blob 下载到本地；“导入 JSON”先校验格式、版本和名称，再用 `mergeStoredState()` 投影到当前 schema，按 JSON 名称导入为新增未上锁简历并切换 `activeResumeId`。导入不会覆盖原清单项，不调用默认快照同步，也不读取或写入附件、AI 配置和投递记录。
 3. 用户点击扩展图标后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。
 4. `content/content.js` 收集同源框架中的可访问控件，`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
 5. 自动填写按页面视觉顺序一次处理一个控件，滚动/高亮后写入并等待；默认保留已有值。
@@ -30,7 +31,7 @@
 10. 手动填写由选中的网页目标驱动，浮窗用 `RESUME_EDITOR_SCHEMA` 和 `buildProfileEntries(..., { includeEditorOnly: true })` 生成资料预览；点击网页控件只记录待填写目标，只有直接点击控件前面的字段标题才匹配、定位并高亮具体资料行。单击资料按钮复制值，只有双击资料按钮才执行网页写入。`CUSTOM_RESUME_SECTION` 只以手动模式显式进入浮窗预览，不进入网页自动填写或 AI 上下文。
 11. 用户在浮窗选择本次使用 AI 后，规则无法确定的大标题和字段由 `background.js` 调用本地代理或已授权的阿里云百炼兼容接口；大标题映射阈值高于字段映射，且只补充规则未唯一确认的分区。上传复核后重新构建当前页面上下文并请求，不复用上传前映射；结果在本地缓存。
 12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
-13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。点击卡片主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑。
+13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。点击卡片主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
 14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
 15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，展示更新日志弹窗，用户确认后删除待展示记录。
 

@@ -51,7 +51,12 @@
                 <span class="section-kicker">RESUME LIBRARY</span>
                 <h2 id="resume-library-title">简历管理</h2>
               </div>
-              <button class="resume-create-button" id="resume-create" type="button"><span aria-hidden="true">＋</span>新建简历</button>
+              <div class="resume-library-actions">
+                <button class="ghost-button" id="resume-import" type="button"><span aria-hidden="true">↑</span>导入 JSON</button>
+                <input id="resume-import-input" type="file" accept=".json,application/json" hidden />
+                <button class="ghost-button" id="resume-export" type="button"><span aria-hidden="true">↓</span>导出当前</button>
+                <button class="resume-create-button" id="resume-create" type="button"><span aria-hidden="true">＋</span>新建简历</button>
+              </div>
             </div>
             <p class="resume-library-description">标为“默认简历”的一份用于网页自动填写和浮窗；点“编辑”只是切换设置页正在查看的资料，不会改变默认。上锁后资料变为只读且不能删除。附件材料由所有简历共用。</p>
             <div class="resume-library-list" id="resume-library-list"></div>
@@ -150,6 +155,7 @@
             </nav>
           </div>
           <div class="tracker-toolbar-right" data-page-node-id="6EM37yYu8dh3ljSb9FwUaA">
+            <button id="bookmark-export" class="tracker-export" type="button" title="导出当前筛选结果为 CSV 表格" data-page-node-id="u3k6Sx4h3tR8pJ2mN9vQeL"><span aria-hidden="true">↓</span>导出表格</button>
             <button id="bookmark-add" class="tracker-add" type="button" data-page-node-id="PnpAnVXQbBlhAEcVQ8vXs6"><span aria-hidden="true" data-page-node-id="F7UZZ5GccHodaCvK1oiDgu">＋</span>添加申请</button>
           </div>
         </div>
@@ -213,6 +219,8 @@
             </div>
           </div>
           <select id="bookmark-filter" aria-label="申请状态" data-page-node-id="ZzjSEvHsvVLFEGPMRGkaMr"></select>
+          <select id="bookmark-company-type-filter" aria-label="企业类型"></select>
+          <select id="bookmark-application-type-filter" aria-label="投递类型"></select>
           <button id="filter-clear" class="tracker-filter-btn" type="button" title="清空筛选" data-page-node-id="jLDuPROnaX1iegxAkzvxxb">
             <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="Cdw9pX9dIrLM4rkMH6dZaN"><path d="M4 5h16l-6.2 7.2v5.2L10.2 20v-7.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" data-page-node-id="Nk1NRnbwJ2tsrZv5f3w7fS" /></svg>
           </button>
@@ -277,6 +285,8 @@
               <label data-page-node-id="H8cD3bMpWkjcIc7hro2rdd"><span data-page-node-id="FDPAnmcNl2YAmF5pfr3WR6">投递岗位</span><input id="bookmark-position" type="text" placeholder="例如：前端工程师" autocomplete="off" data-page-node-id="AgPci9Ge5PkfYA92oXJrFm" /></label>
               <label data-page-node-id="U3o1b1PemqigPwcnCD64FP"><span data-page-node-id="3WuPLka5GBeBS62RfwypNu">地点</span><input id="bookmark-location" type="text" placeholder="例如：北京" autocomplete="off" data-page-node-id="LKE2odsRlncJIs9O3QVaRF" /></label>
               <label data-page-node-id="avLa7ixxxDlLSmCe677Wk9"><span data-page-node-id="6AiisKsIa6V0Oarszqgu8C">阶段</span><select id="bookmark-status" data-page-node-id="1k2NWClrBCyinhHCxprV6G"></select></label>
+              <label><span>企业类型</span><select id="bookmark-company-type"></select></label>
+              <label><span>投递类型</span><select id="bookmark-application-type"></select></label>
               <label class="bookmarks-full" data-page-node-id="2xR5EBAWSi9KS5k21onFzv"><span data-page-node-id="qGmszbjGcah3JHmkzPO4Un">投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" data-page-node-id="d10Qd3AzxXWD3S3ATLuVWf" /></label>
               <label class="bookmarks-full" data-page-node-id="vynf419G0YKaaZz97tB4fW"><span data-page-node-id="oJq8LkQjtJPKS03Wz0eMa3">备注</span><input id="bookmark-note" type="text" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" data-page-node-id="jaMpe5onXjcwLQYqLetusc" /></label>
               <div class="bookmarks-form-actions bookmarks-full" data-page-node-id="FTlmQxXBm5mdGRGeIndpxs">

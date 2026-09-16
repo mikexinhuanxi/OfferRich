@@ -7,7 +7,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.3.1");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -42,7 +42,10 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(background, /details\.reason !== "update"/);
   assert.match(background, /UPDATE_LOG_STORAGE_KEY/);
   assert.match(background, /chrome\.runtime\.openOptionsPage/);
-  assert.match(updateLog, /"1\.1\.0"/);
+  assert.match(updateLog, /"1\.3\.1"/);
+  assert.match(updateLog, /"1\.3\.0"/);
+  assert.match(updateLog, /"1\.2\.0"/);
+  assert.doesNotMatch(updateLog, /"1\.1\.0"/);
   assert.doesNotMatch(updateLog, /"1\.0\.2"/);
   assert.match(updateLog, /自定义信息/);
   assert.match(html, /id="update-log-modal"/);
@@ -99,6 +102,17 @@ test("简历编辑页的起止日期支持将项目结束日期设为至今", as
   assert.match(app, /data-subfield="endDatePresent"/);
   assert.match(app, /<span>至今<\/span>/);
   assert.match(app, /present \? "disabled" : ""/);
+});
+
+test("简历长文本字段显示实时字数统计", async () => {
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(app, /data-character-count/);
+  assert.match(app, /data-character-count-display/);
+  assert.match(app, /function updateTextareaCount\(textarea\)/);
+  assert.match(app, /Array\.from\(textarea\.value\)\.length/);
+  assert.match(app, /syncTextareaCounts\(\)/);
+  assert.match(styles, /\.textarea-count/);
 });
 
 test("内容脚本支持视觉邻近标签识别", async () => {

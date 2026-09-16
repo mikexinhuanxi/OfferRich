@@ -7,17 +7,23 @@ const {
   ACTIVE_PROFILE_KEY,
   DEFAULT_RESUME_NAME,
   MAX_RESUMES,
+  RESUME_EXPORT_FORMAT,
+  RESUME_EXPORT_VERSION,
   STORAGE_KEY,
   addResume,
+  buildResumeExport,
   countFilledValues,
   createLibrary,
   duplicateResume,
   ensureLibrary,
   getActiveResume,
   getDefaultResume,
+  importResume,
   normalizeLibrary,
   removeResume,
   renameResume,
+  parseResumeExport,
+  resumeExportFilename,
   selectResume,
   setDefaultResume,
   setResumeLock,
@@ -170,6 +176,71 @@ test("资料值统计忽略空字符串和布尔开关", () => {
   assert.equal(countFilledValues({ jobExpectation: { expectedSalary: 10000 } }), 1);
 });
 
+test("简历 JSON 导出包包含名称、版本和资料深拷贝", () => {
+  const profile = { basicInfo: { name: "张三" }, education: [{ schoolName: "某大学" }] };
+  const exported = buildResumeExport({ name: "校招版", profile, exportedAt: "2026-09-16T00:00:00.000Z" });
+  assert.deepEqual(exported, {
+    format: RESUME_EXPORT_FORMAT,
+    version: RESUME_EXPORT_VERSION,
+    name: "校招版",
+    exportedAt: "2026-09-16T00:00:00.000Z",
+    profile
+  });
+  exported.profile.basicInfo.name = "已修改导出副本";
+  assert.equal(profile.basicInfo.name, "张三");
+});
+
+test("简历 JSON 导入只接受当前格式并过滤顶层未知字段", () => {
+  const valid = parseResumeExport({
+    format: RESUME_EXPORT_FORMAT,
+    version: RESUME_EXPORT_VERSION,
+    name: "  校招版  ",
+    exportedAt: "2026-09-16T00:00:00.000Z",
+    profile: { basicInfo: { name: "张三" } },
+    secret: "ignore"
+  });
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.value, { name: "校招版", profile: { basicInfo: { name: "张三" } } });
+  assert.equal(parseResumeExport({ ...valid.value, format: "other" }).ok, false);
+  assert.equal(parseResumeExport({ ...valid.value, version: RESUME_EXPORT_VERSION + 1 }).ok, false);
+  assert.equal(parseResumeExport({ ...valid.value, name: "   " }).ok, false);
+  assert.equal(parseResumeExport({ ...valid.value, profile: [] }).ok, false);
+});
+
+test("简历 JSON 文件名会保留简历名称并替换危险字符", () => {
+  assert.equal(resumeExportFilename("校招/前端:版", new Date(2026, 8, 16)), "OfferRich-校招-前端-版-2026-09-16.json");
+});
+
+test("导入简历新增并切换当前项，但不改变原简历和默认简历", () => {
+  let library = createLibrary({ basicInfo: { name: "原简历" } }, { name: "原版", now: NOW });
+  library = addResume(library, { name: "默认版", profile: { basicInfo: { name: "默认" } }, now: NOW + 1 });
+  library = setDefaultResume(library, library.items[1].id);
+  library = selectResume(library, library.items[0].id);
+  const originalId = library.items[0].id;
+  const defaultId = library.defaultResumeId;
+  const result = importResume(library, { name: "导入版", profile: { basicInfo: { name: "导入资料" } }, now: NOW + 2 });
+  assert.equal(result.error, "");
+  assert.equal(result.library.activeResumeId, result.resume.id);
+  assert.equal(result.library.defaultResumeId, defaultId);
+  assert.equal(result.library.items.find((item) => item.id === originalId).profile.basicInfo.name, "原简历");
+  assert.equal(result.resume.locked, false);
+  assert.equal(result.resume.name, "导入版");
+  assert.equal(result.library.items.length, 3);
+});
+
+test("重复名称、容量已满或空名称的导入不写入清单", () => {
+  const base = createLibrary({}, { name: "已有", now: NOW });
+  assert.match(importResume(base, { name: "已有", profile: {} }).error, /同名/);
+  assert.match(importResume(base, { name: "   ", profile: {} }).error, /名称/);
+  let full = base;
+  for (let index = 1; index < MAX_RESUMES; index += 1) {
+    full = addResume(full, { name: `已有 ${index + 1}`, now: NOW + index });
+  }
+  const result = importResume(full, { name: "溢出", profile: {} });
+  assert.match(result.error, /最多/);
+  assert.equal(result.library.items.length, MAX_RESUMES);
+});
+
 test("简历数量达到上限后不再新增或复制", () => {
   let library = createLibrary({}, { now: NOW });
   for (let index = 1; index < MAX_RESUMES; index += 1) {
@@ -290,10 +361,18 @@ test("简历管理使用独立存储键，并继续同步默认简历快照", as
 test("编辑简历页提供简历管理卡片、新建入口和命名弹窗", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const architecture = await readFile(new URL("../docs/ai-memory/ARCHITECTURE.md", import.meta.url), "utf8");
+  const behavior = await readFile(new URL("../docs/ai-memory/BEHAVIOR.md", import.meta.url), "utf8");
   assert.match(html, /id="resume-library"/);
   assert.match(html, /id="resume-library-list"/);
   assert.match(html, /id="resume-library-message"/);
   assert.match(html, /id="resume-create"/);
+  assert.match(html, /id="resume-export"/);
+  assert.match(html, /id="resume-import"/);
+  assert.match(html, /id="resume-import-input"/);
+  assert.match(html, /accept="\.json,application\/json"/);
   assert.match(html, /新建简历/);
   assert.match(html, /id="resume-modal"/);
   assert.match(html, /id="resume-name-form"/);
@@ -316,6 +395,20 @@ test("编辑简历页提供简历管理卡片、新建入口和命名弹窗", as
   assert.match(app, /setDefaultResume\(resumeLibrary/);
   assert.match(app, /setResumeLock\(resumeLibrary/);
   assert.match(app, /renderResumeLibrary\(\)/);
+  assert.match(app, /async function exportActiveResume\(\)/);
+  assert.match(app, /async function handleResumeImportChange\(\)/);
+  assert.match(app, /buildResumeExport\(/);
+  assert.match(app, /parseResumeExport\(/);
+  assert.match(app, /importResume\(/);
+  assert.match(app, /mergeStoredState\(parsed\.value\.profile\)/);
+  assert.match(app, /resumeImportInput\?\.addEventListener\("change"/);
+  assert.match(app, /offerResumeProfile/);
+  assert.doesNotMatch(app, /offerResumeProfiles.*content/);
+  assert.match(styles, /\.resume-library-actions/);
+  assert.match(readme, /导入 JSON/);
+  assert.match(readme, /导出当前/);
+  assert.match(architecture, /offerrich-resume/);
+  assert.match(behavior, /导入为新增/);
 });
 
 test("锁定状态在顶栏有动态提醒，而不是只显示静态文案", async () => {

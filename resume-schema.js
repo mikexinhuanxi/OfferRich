@@ -42,7 +42,7 @@ const OPTION_SETS = Object.freeze({
   proficiency: choices(["精通", "熟练", "良好", "一般"]),
   publicationLevel: choices(["无发表论文", "SCI一区", "SCI二区", "SCI三区", "中文核心刊物", "其他刊物"]),
   paperAuthor: choices(["无发表论文", "共同第一作者", "第一作者", "第二作者", "第三作者", "其他作者"]),
-  patentType: choices(["发明专利", "实用新型专利", "外观设计专利"])
+  patentType: choices(["发明专利", "实用新型专利", "外观设计专利", "软件著作权"])
 });
 
 // OfferLink 的“专业分类”会在选择学历后加载长列表。这里保留同样的依赖关系，
@@ -283,17 +283,17 @@ const RESUME_SCHEMA = Object.freeze([
   },
   {
     id: "patent",
-    title: "专利成果",
+    title: "软著/专利成果",
     repeatable: true,
     initialItems: 0,
-    addLabel: "添加专利",
-    continueLabel: "继续添加专利",
+    addLabel: "添加软著/专利",
+    continueLabel: "继续添加软著/专利",
     fields: [
       date("publicationDate", "发表时间", "请输入发表时间"),
       text("patentName", "专利名称", "请输入专利名称"),
       text("patentNumber", "专利编号", "请输入专利编号"),
       select("patentType", "专利类型", "patentType", "请选择专利类型"),
-      textarea("achievement", "专利成果", "请输入专利成果", { fullWidth: true })
+      textarea("achievement", "软著/专利成果", "请输入软著/专利成果", { fullWidth: true })
     ]
   },
   {

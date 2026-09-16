@@ -6,7 +6,7 @@ const { CUSTOM_RESUME_SECTION, FIELD_COUNT, OPTION_SETS, RESUME_EDITOR_SCHEMA, R
 
 const EXPECTED_SECTIONS = [
   "基本信息", "求职期望", "教育经历", "实习经历", "项目经历", "在校职务", "校园活动",
-  "家庭成员", "获奖经历", "英语能力", "证书信息", "论文期刊", "专利成果", "自我介绍"
+  "家庭成员", "获奖经历", "英语能力", "证书信息", "论文期刊", "软著/专利成果", "自我介绍"
 ];
 
 test("包含 OfferLink 的 14 个在线简历信息分区", () => {
@@ -125,6 +125,22 @@ test("每个分区内的字段 id 唯一且选项引用有效", () => {
       }
     }
   }
+});
+
+test("软著/专利成果的专利类型包含软件著作权", () => {
+  const patent = RESUME_SCHEMA.find((section) => section.id === "patent");
+  const patentType = patent.fields.find((field) => field.id === "patentType");
+  assert.deepEqual(OPTION_SETS[patentType.optionSet].map((option) => option.value), [
+    "发明专利", "实用新型专利", "外观设计专利", "软件著作权"
+  ]);
+});
+
+test("需要大量填写的信息使用文本域", () => {
+  const longTextLabels = ["职务描述", "奖项描述", "证书描述", "自我介绍", "内容"];
+  const textareas = RESUME_EDITOR_SCHEMA
+    .flatMap((section) => section.fields.filter((field) => field.type === "textarea"))
+    .map((field) => field.label);
+  for (const label of longTextLabels) assert.ok(textareas.includes(label), `${label} 未使用文本域`);
 });
 
 test("论文和专利默认折叠，其他可重复经历默认创建一条", () => {
