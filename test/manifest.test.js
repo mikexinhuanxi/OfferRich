@@ -7,7 +7,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.4.2");
+  assert.equal(manifest.version, "1.4.3");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -42,6 +42,8 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(background, /details\.reason !== "update"/);
   assert.match(background, /UPDATE_LOG_STORAGE_KEY/);
   assert.match(background, /chrome\.runtime\.openOptionsPage/);
+  assert.match(updateLog, /"1\.4\.3"/);
+  assert.match(updateLog, /阻止旧页面脚本继续填写/);
   assert.match(updateLog, /"1\.4\.2"/);
   assert.match(updateLog, /修复 Semi 下拉框只展开不选中/);
   assert.match(updateLog, /"1\.4\.1"/);
@@ -65,6 +67,25 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(app, /loadPendingUpdateLog/);
   assert.match(app, /showUpdateLog\(pendingUpdateLog\)/);
   assert.match(app, /storage\.onChanged/);
+});
+
+test("页面脚本版本与扩展版本一致，并在旧脚本残留时阻止继续注入", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  const popup = await readFile(new URL("../popup/popup.js", import.meta.url), "utf8");
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  assert.match(content, new RegExp(`CONTENT_RUNTIME_VERSION = ["']${manifest.version.replaceAll(".", "\\.")}["']`));
+  assert.match(floatingUi, new RegExp(`FLOATING_UI_VERSION = ["']${manifest.version.replaceAll(".", "\\.")}["']`));
+  assert.match(background, /pageRuntimeState/);
+  assert.match(background, /runtimeIsStale/);
+  assert.match(background, /bundleVersion/);
+  assert.match(background, /OfferAutofillRuntime\?\.stop/);
+  assert.match(background, /offer-autofill-version-notice/);
+  assert.match(popup, /STALE_PAGE_MESSAGE/);
+  assert.match(content, /__OfferRichBundleVersion/);
+  assert.match(floatingUi, /dataset\.offerVersion/);
+  assert.match(floatingUi, /runtime-version/);
 });
 
 test("不支持的页面点击图标会打开引导弹窗，并可跳转简历页与投递记录页", async () => {

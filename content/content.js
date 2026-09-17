@@ -1,5 +1,9 @@
 (() => {
-if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) return;
+const CONTENT_RUNTIME_VERSION = "1.4.3";
+if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
+  if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
+  throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
+}
 const requiredModules = ["OfferResumeSchema", "OfferAttachmentSchema", "OfferFieldMatcher", "OfferPageDom", "OfferTaskPlanner", "OfferSiteMappings", "OfferControlAdapters"];
 const missingModules = requiredModules.filter(name => !globalThis[name]);
 if (missingModules.length) {
@@ -1435,6 +1439,7 @@ function publicStatus() {
   const progressTotal = runtime.status === "reviewing" ? runtime.review?.items.length || 0 : runtime.tasks.length;
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   return {
+    runtimeVersion: CONTENT_RUNTIME_VERSION,
     status: runtime.status,
     operationId: runtime.operation?.id,
     total: progressTotal,
@@ -2381,4 +2386,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 globalThis.__OfferSequentialAutofillLoaded = true;
+globalThis.__OfferRichBundleVersion = CONTENT_RUNTIME_VERSION;
+globalThis.__OfferRichRuntimeVersion = CONTENT_RUNTIME_VERSION;
 })();

@@ -3,6 +3,16 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.4.3": Object.freeze({
+    title: "阻止旧页面脚本继续填写",
+    date: "2026-09-17",
+    summary: "扩展更新后会识别仍在运行旧脚本的网申页面，停止旧任务并提示刷新，避免旧逻辑继续打开下拉框却无法选中。",
+    items: Object.freeze([
+      "点击插件时先核对页面填写引擎与浮窗版本，旧版本不会再被误当成最新版本继续使用。",
+      "检测到旧页面脚本后停止正在运行的旧任务、隐藏旧浮窗，并在网页上明确提示刷新当前页面。",
+      "浮窗右下角显示当前运行版本，刷新后可以直接确认页面已经加载新代码。"
+    ])
+  }),
   "1.4.2": Object.freeze({
     title: "修复 Semi 下拉框只展开不选中",
     date: "2026-09-17",

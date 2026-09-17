@@ -19,6 +19,7 @@ let activeTabId;
 let activeFrameId = 0;
 let lastStatus = "idle";
 const REVIEW_NOTICE = "简历上传完成后会先暂停填写。请检查招聘网站当前识别结果；确认后才会重新扫描整个页面，并按本地资料覆盖填写。若发现本地没有的自动打开经历，确认后会整段跳过。";
+const STALE_PAGE_MESSAGE = "OfferRich 已更新。请刷新当前网申页面后重新打开插件；刷新前不会继续填写。";
 
 function chromeCall(call) {
   return new Promise((resolve, reject) => {
@@ -49,7 +50,27 @@ function loadAttachments() {
     .then((result) => normalizeAttachments(result[ATTACHMENT_STORAGE_KEY]));
 }
 
-function injectScripts(tabId) {
+async function injectScripts(tabId) {
+  const expectedVersion = chrome.runtime.getManifest().version;
+  const probes = await chromeCall((done) => chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => {
+      const host = document.getElementById("offer-sequential-autofill-overlay");
+      return {
+        moduleLoaded: Boolean(globalThis.OfferResumeSchema || globalThis.OfferFieldMatcher || globalThis.OfferPageDom || globalThis.OfferControlAdapters),
+        runtimeLoaded: Boolean(globalThis.__OfferSequentialAutofillLoaded || globalThis.OfferAutofillRuntime),
+        uiLoaded: Boolean(globalThis.__OfferFloatingUiLoaded || host),
+        bundleVersion: String(globalThis.__OfferRichBundleVersion || ""),
+        runtimeVersion: String(globalThis.__OfferRichRuntimeVersion || ""),
+        uiVersion: String(globalThis.__OfferFloatingUiVersion || host?.dataset?.offerVersion || "")
+      };
+    }
+  }, done));
+  if ((probes || []).some(({ result }) => result?.moduleLoaded && result.bundleVersion !== expectedVersion
+    || result?.runtimeLoaded && result.runtimeVersion !== expectedVersion
+    || result?.uiLoaded && result.uiVersion !== expectedVersion)) {
+    throw new Error(STALE_PAGE_MESSAGE);
+  }
   return chromeCall((done) => chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
     files: ["attachment-schema.js", "resume-schema.js", "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js", "content/content.js"]
