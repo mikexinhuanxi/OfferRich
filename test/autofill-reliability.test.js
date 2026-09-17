@@ -32,6 +32,8 @@ function harness() {
         if (s === 'select') return this.tagName === 'SELECT';
         if (s === 'textarea') return this.tagName === 'TEXTAREA';
         if (s.startsWith('.')) return this.className.split(' ').includes(s.slice(1));
+        const classContains = s.match(/^\[class\*=['"]([^'"]+)['"]\]$/);
+        if (classContains) return this.className.includes(classContains[1]);
         const attr = s.match(/^\[([\w-]+)(?:=['"]?([^\]'"=]+)['"]?)?\]$/);
         return attr ? this.hasAttribute(attr[1]) && (!attr[2] || this.getAttribute(attr[1]) === attr[2]) : false;
       });
@@ -605,4 +607,23 @@ test('通用驱动不会使用其他组件的 Semi 文字补点', async () => {
   const text = new h.Element({ class: 'semi-select-option-text' }); option.append(text);
   await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }), { code: 'CLICK_NOT_EFFECTIVE', driver: 'generic-select' });
   assert.equal(text.clicks, 0);
+});
+
+test('Semi 选项外层和内部文字同时命中选择器时只作为一个候选', async () => {
+  const { h, surface, panel, target } = dropdownFixture({ semi: true });
+  panel.className = 'semi-select-option-list';
+  const option = new h.Element({ class: 'semi-select-option', role: 'option' }); option.textContent = '男';
+  const text = new h.Element({ class: 'semi-select-option-text' }); text.textContent = '男'; option.append(text); panel.append(option);
+  option.onClick = () => { surface.attrs['aria-valuetext'] = '男'; };
+  assert.equal(await h.api.fillTarget(target, { value: '男' }), true);
+  assert.equal(option.clicks, 1); assert.equal(text.clicks, 0);
+});
+test('两个独立 Semi 同名选项去重后仍然拒绝猜选', async () => {
+  const { h, panel, target } = dropdownFixture({ semi: true });
+  for (let i = 0; i < 2; i++) {
+    const option = new h.Element({ class: 'semi-select-option', role: 'option' }); option.textContent = '男';
+    const text = new h.Element({ class: 'semi-select-option-text' }); text.textContent = '男'; option.append(text); panel.append(option);
+  }
+  await assert.rejects(h.api.fillTarget(target, { value: '男' }), { code: 'OPTION_AMBIGUOUS' });
+  assert.equal(panel.children.reduce((sum, option) => sum + option.clicks, 0), 0);
 });

@@ -128,3 +128,9 @@
 - 点击前重读唯一候选；Semi 文字补点仅限 Semi 驱动。搜索词、aria-activedescendant 高亮均不代表实际选中，仍要求选中值至少稳定 160ms。
 - 待处理字段附 code/driver，不记录实际简历值；含 FIELD_AMBIGUOUS、POPUP_NOT_FOUND、OPTIONS_NOT_LOADED、OPTION_NOT_FOUND、OPTION_AMBIGUOUS、CLICK_NOT_EFFECTIVE、VERIFY_FAILED、CONTROL_UNAVAILABLE。其他控件失败仍以验证失败兜底，不假装已经定位原因。
 - 同名候选、无关联弹层或滚动范围外的选项不猜选。地区级联、多选和日期保留原有专用流程；AntD/Element 暂走通用或可搜索驱动，未新增专用驱动。仅 Node 回归，真实招聘页面待用户验证。
+
+### 候选节点归一化（1.5.1）
+
+- 宽泛 class 子串选择器可能同时命中选项根、文字、图标和列表包装层。先将节点归一化到所属的 role=option 或已知组件选项根，再按 DOM 身份去重；包含明确选项的外层包装不作为候选。
+- 不按文字合并两个独立选项，真正同名时继续 OPTION_AMBIGUOUS。候选收集的修复共享于单选、多选及地区流程，不绕过最终值验证。
+- Node DOM 替身必须实现被测选择器的 class 子串语义；仅实现精确 class 会漏掉父子重复命中。测试已复现修复前失败，修复后通过；真实页面未选择或保存资料。

@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.5.0";
+const CONTENT_RUNTIME_VERSION = "1.5.1";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -789,12 +789,15 @@ function comboboxSelectedText(element) {
   return element.readOnly ? String(element.value ?? "").trim() : "";
 }
 
-const CUSTOM_OPTION_SELECTOR = [
+const CUSTOM_OPTION_ROOT_SELECTOR = [
   '[role="option"]',
   ".el-select-dropdown__item", ".el-cascader-node",
   ".ant-select-item-option", ".ant-select-dropdown-menu-item", ".ant-cascader-menu-item",
   ".ivu-select-item", ".ivu-cascader-menu-item",
-  ".arco-select-option", ".semi-select-option", ".t-select-option", ".vxe-select-option",
+  ".arco-select-option", ".semi-select-option", ".t-select-option", ".vxe-select-option"
+].join(",");
+const CUSTOM_OPTION_SELECTOR = [
+  CUSTOM_OPTION_ROOT_SELECTOR,
   "[class*='select-dropdown'] li", "[class*='SelectDropdown'] li",
   "[class*='dropdown-menu'] li", "[class*='DropdownMenu'] li",
   "[class*='cascader'] li", "[class*='Cascader'] li",
@@ -840,7 +843,16 @@ function optionScopeRoots(scope) {
 
 function visibleCustomOptions(scope) {
   const roots = optionScopeRoots(scope);
-  return [...new Set(roots.flatMap((root) => Array.from(root.querySelectorAll(CUSTOM_OPTION_SELECTOR))))].filter((option) => {
+  const raw = roots.flatMap(root => Array.from(root.querySelectorAll(CUSTOM_OPTION_SELECTOR)));
+  // 宽泛 class 子串也会命中 Semi 的 option-text、option-list 等节点。
+  // 按所属真实选项归一化，不按文字去重，保留独立同名选项的歧义。
+  const normalized = raw.map(node => {
+    const option = node.closest(CUSTOM_OPTION_ROOT_SELECTOR);
+    if (option && roots.some(root => root !== option && root.contains(option))) return option;
+    if (node.querySelector(CUSTOM_OPTION_ROOT_SELECTOR)) return null;
+    return node;
+  }).filter(Boolean);
+  return [...new Set(normalized)].filter((option) => {
     if (!isVisible(option) || isControlDisabled(option)) return false;
     if (scope.excludedColumns.has(option.closest(CASCADER_COLUMN_SELECTOR))) return false;
     const value = textOf(option);

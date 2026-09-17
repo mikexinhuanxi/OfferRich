@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.5.1": Object.freeze({
+    title: "修复下拉选项重复识别",
+    date: "2026-09-17",
+    summary: "修复同一个下拉选项的外层与文字节点被重复计数，导致误报多个同名候选的问题。",
+    items: Object.freeze([
+      "按真实选项节点合并内部文字、图标等候选，并排除包含选项的列表包装层。",
+      "保留两个独立同名选项的歧义拦截，不按文字直接合并或盲选。"
+    ])
+  }),
   "1.5.0": Object.freeze({
     title: "下拉驱动与失败原因诊断",
     date: "2026-09-17",
