@@ -92,7 +92,7 @@ function escapeHtml(value) {
 function applyStatus(status) {
   if (!status) return;
   lastStatus = status.status;
-  const labels = { idle: "等待开始", preparing: "准备中", running: "正在填写", paused: "已暂停", reviewing: "等待检查", completed: "填写完成", stopped: "已停止" };
+  const labels = { idle: "等待开始", preparing: "准备中", prepared: "已识别", running: "正在填写", paused: "已暂停", reviewing: "等待检查", completed: "填写完成", stopped: "已停止" };
   statusText.textContent = labels[status.status] ?? status.status;
   statusDot.className = `status-dot ${status.status}`;
   progressText.textContent = `${status.processed || 0} / ${status.total || 0}`;
@@ -104,7 +104,7 @@ function applyStatus(status) {
   if (uploadedAttachments.length) resultText.textContent += ` · 已上传 ${uploadedAttachments.length} 份附件`;
   updateReviewPanel(status);
   const fillingActive = ["running", "paused"].includes(status.status);
-  const workflowActive = fillingActive || ["reviewing", "preparing"].includes(status.status);
+  const workflowActive = fillingActive || ["reviewing", "preparing", "prepared"].includes(status.status);
   startButton.disabled = workflowActive;
   pauseButton.disabled = !fillingActive;
   stopButton.disabled = !workflowActive;
@@ -184,7 +184,7 @@ async function stop() {
   if (!activeTabId) return;
   try {
     applyStatus(await send(activeTabId, "OFFER_AUTOFILL_STOP"));
-    setMessage("已请求停止，将在当前字段处理完后结束。 ");
+    setMessage("已停止，后续点击和写入已取消。");
   } catch (error) {
     setMessage(error.message, true);
   }

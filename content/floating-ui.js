@@ -171,7 +171,7 @@ function updateUnusedProfileMarkers(status) {
 }
 
 function statusLabels(status) {
-  return { idle: "等待开始", preparing: "准备中", running: "正在填写", paused: "已暂停", reviewing: "等待检查", completed: "填写完成", stopped: "已停止" }[status] || status;
+  return { idle: "等待开始", preparing: "准备中", prepared: "已识别", running: "正在填写", paused: "已暂停", reviewing: "等待检查", completed: "填写完成", stopped: "已停止" }[status] || status;
 }
 
 function updateReviewPanel(status) {
@@ -207,7 +207,7 @@ function applyStatus(status) {
   updateReviewPanel(status);
   updateUnusedProfileMarkers(status);
   const fillingActive = status.status === "running" || status.status === "paused";
-  const workflowActive = fillingActive || status.status === "reviewing" || status.status === "preparing";
+  const workflowActive = fillingActive || status.status === "reviewing" || status.status === "preparing" || status.status === "prepared";
   root.querySelector("[data-start]").disabled = workflowActive;
   root.querySelector("[data-pause]").disabled = !fillingActive;
   root.querySelector("[data-stop]").disabled = !workflowActive;
@@ -215,7 +215,7 @@ function applyStatus(status) {
   if (status.status === "reviewing") {
     setMessage(REVIEW_NOTICE);
   } else if (status.status === "completed" && status.failedFields?.length) {
-    setMessage(`有 ${status.failedFields.length} 项未被网页确认：${status.failedFields[0]}`, true);
+    setMessage(`有 ${status.failedCount ?? status.failedFields.length} 项未被网页确认：${status.failedFields[0]}`, true);
   } else if (status.status === "completed" && status.unusedEntries?.length) {
     setMessage(`填写完成。左侧快速导航已标出 ${status.unusedEntries.length} 项本次未使用的资料。`);
   } else if (status.status === "completed") {
@@ -518,9 +518,13 @@ async function startAutofill() {
   };
   setMessage("正在识别页面字段…");
   updateUnusedProfileMarkers({ status: "preparing" });
-  await engine.prepare(profile, options);
+  const prepared = await engine.prepare(profile, options);
+  applyStatus(engine.publicStatus());
+  if (prepared.status === "stopped") return;
+  options.operationId = prepared.operationId;
   Object.assign(options, await requestAiSemantics(profile));
   const status = await engine.start(profile, options);
+  if (status.status === "stopped") return;
   applyStatus(status);
   if (status.status === "reviewing") {
     setMessage(REVIEW_NOTICE);
@@ -874,14 +878,16 @@ function bindEvents() {
   });
   root.querySelector("[data-stop]").addEventListener("click", () => {
     applyStatus(engine.stop());
-    setMessage("已请求停止，将在当前字段处理完后结束。");
+    setMessage("已停止，后续点击和写入已取消。");
   });
   root.querySelector("[data-review-prev]").addEventListener("click", () => applyStatus(engine.reviewPrevious()));
   root.querySelector("[data-review-next]").addEventListener("click", () => applyStatus(engine.reviewNext()));
   root.querySelector("[data-review-continue]").addEventListener("click", async () => {
     setMessage("正在重新识别检查后的页面…");
+    const operationId = engine.publicStatus().operationId;
     const semanticOptions = await requestAiSemantics(profile);
-    const status = await engine.continueReview(semanticOptions);
+    const status = await engine.continueReview({ ...semanticOptions, operationId });
+    if (status.status === "stopped") return;
     applyStatus(status);
     if (status.total) {
       const aiText = status.aiMatched ? `，其中 AI 补全 ${status.aiMatched} 项` : "";

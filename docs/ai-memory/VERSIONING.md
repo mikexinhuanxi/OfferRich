@@ -17,7 +17,7 @@ Chrome / Edge 对 `manifest.json` 的 `version` 字段有格式限制：只能�
 
 ## 版本来源
 
-当前 `package.json` 和 `manifest.json` 都是 `1.3.1`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。
+当前 `package.json` 和 `manifest.json` 都是 `1.3.2`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。
 
 ## 每次提交的固定流程
 

@@ -1,0 +1,320 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+
+const scripts = await Promise.all(['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/content.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
+
+// 执行真实脚本；仅替代浏览器边界和时钟，不替代匹配、填写或任务循环。
+function harness() {
+  let now = 0;
+  let tick = () => {};
+  let timerId = 0;
+  const timers = new Set();
+  const nodes = new Map();
+  const panels = [];
+  const options = [];
+  const overlayNode = { textContent: '' };
+  const overlay = { isConnected: true, shadowRoot: { querySelector: () => overlayNode } };
+  class Element {
+    constructor(attrs = {}) {
+      this.attrs = attrs; this.style = {}; this.isConnected = true; this.visible = true;
+      this.textContent = ''; this.children = []; this.parentElement = null; this.className = attrs.class || '';
+      this.tagName = 'DIV'; this.events = []; this.clicks = 0;
+    }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    hasAttribute(name) { return name in this.attrs; }
+    getBoundingClientRect() { return { top: 0, left: 0, width: this.visible ? 100 : 0, height: this.visible ? 30 : 0 }; }
+    matches(selector) {
+      return selector.split(',').some(part => {
+        const s = part.trim();
+        if (s === 'input') return this.tagName === 'INPUT';
+        if (s === 'select') return this.tagName === 'SELECT';
+        if (s === 'textarea') return this.tagName === 'TEXTAREA';
+        if (s.startsWith('.')) return this.className.split(' ').includes(s.slice(1));
+        const attr = s.match(/^\[([\w-]+)(?:=['"]?([^\]'"=]+)['"]?)?\]$/);
+        return attr ? this.hasAttribute(attr[1]) && (!attr[2] || this.getAttribute(attr[1]) === attr[2]) : false;
+      });
+    }
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    closest(selector) { for (let n = this; n; n = n.parentElement) if (n.matches(selector)) return n; return null; }
+    contains(node) { return node === this || this.children.some(child => child.contains(node)); }
+    append(child) { child.parentElement = this; this.children.push(child); }
+    focus() {} scrollIntoView() {}
+    dispatchEvent(event) { this.events.push(event.type); this.onEvent?.(event); return true; }
+    click() { this.clicks++; this.onClick?.(); }
+  }
+  class Input extends Element {
+    constructor(attrs = {}) { super(attrs); this.tagName = 'INPUT'; this._value = ''; this.type = attrs.type || 'text'; }
+    get value() { return this._value; }
+    set value(value) { this._value = String(value); }
+  }
+  class Select extends Input { constructor(attrs) { super(attrs); this.tagName = 'SELECT'; } }
+  class Textarea extends Input { constructor(attrs) { super(attrs); this.tagName = 'TEXTAREA'; } }
+  const document = {
+    getElementById: id => id === 'offer-sequential-autofill-overlay' ? overlay : nodes.get(id) || null,
+    querySelectorAll: selector => selector.includes('role="option"') ? options : selector.includes('listbox') || selector.includes('dropdown') || selector.includes('cascader') ? panels : [],
+    querySelector: () => null,
+    body: new Element(),
+  };
+  const context = vm.createContext({
+    console, AbortController, Event, MouseEvent: Event, KeyboardEvent: Event,
+    HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Textarea,
+    chrome: { runtime: { onMessage: { addListener() {} } } }, document,
+    Date: class extends Date { static now() { return now; } },
+    window: {
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+      setTimeout(fn, ms) { const id = ++timerId; timers.add(id); queueMicrotask(() => { if (!timers.delete(id)) return; now += ms; tick(ms); fn(); }); return id; },
+      clearTimeout(id) { timers.delete(id); }, scrollY: 0, scrollX: 0,
+    },
+  });
+  for (const source of scripts.slice(0, 3)) vm.runInContext(source, context);
+  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar};';
+  vm.runInContext(scripts[3].replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
+  function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
+  return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
+}
+
+for (const [wanted, actual] of [['123456', '123'], ['同意', '不同意'], ['北京大学', '北京大学医学部'], ['a.b@example.com', 'ab@example.com']]) {
+  test(`值比较不能把 ${wanted} 与 ${actual} 当作相等`, () => {
+    assert.equal(harness().matcher.valueMatches(wanted, actual), false);
+  });
+}
+test('值比较保留明确枚举和行政区后缀等价', () => {
+  const { valueMatches } = harness().matcher;
+  assert.equal(valueMatches('CET-6（六级）', '英语六级'), true);
+  assert.equal(valueMatches('河北省', '河北'), true);
+  assert.equal(valueMatches('邯郸市', '邯郸'), true);
+  assert.equal(valueMatches('市中区', '市中'), false);
+});
+test('已有数字零必须保留', () => {
+  const h = harness(); const input = new h.Input({ type: 'number' }); input.value = '0';
+  assert.equal(h.api.hasExistingValue(h.target(input)), true);
+});
+test('搜索框中输入了关键字不等于已选中下拉选项', () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox' }); input.value = '北京大学';
+  assert.equal(h.api.targetReflectsValue(h.target(input, 'combobox'), '北京大学'), false);
+});
+test('普通输入必须检查实际值，不能拿父容器文字证明成功', () => {
+  const h = harness(); const input = new h.Input(); input.textContent = '123456'; input.value = '123';
+  assert.equal(h.api.targetReflectsValue(h.target(input), '123456'), false);
+});
+test('网页校验不通过不能计为成功', () => {
+  const h = harness(); const input = new h.Input({ 'aria-invalid': 'true' }); input.value = '123456';
+  assert.equal(h.api.targetReflectsValue(h.target(input), '123456'), false);
+});
+test('值必须保持稳定，不能在随后被页面清空时提前成功', async () => {
+  const h = harness(); const input = new h.Input(); input.value = '123456';
+  h.setTick(() => { input.value = ''; });
+  assert.equal(await h.api.waitForValueReflection(h.target(input), '123456', 300), false);
+});
+test('下拉选择只使用 aria-controls 关联的面板', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'own-panel' });
+  const wrongPanel = new h.Element({ role: 'listbox' }); const ownPanel = new h.Element({ role: 'listbox' });
+  const wrong = new h.Element({ role: 'option' }); const right = new h.Element({ role: 'option' });
+  wrong.textContent = right.textContent = '北京大学'; wrongPanel.append(wrong); ownPanel.append(right);
+  h.panels.push(wrongPanel, ownPanel); h.options.push(wrong, right); h.nodes.set('own-panel', ownPanel);
+  right.onClick = () => { input.attrs['aria-valuetext'] = '北京大学'; };
+  await h.api.fillCustomCombobox(h.target(input, 'combobox'), '北京大学');
+  assert.equal(wrong.clicks, 0); assert.equal(right.clicks, 1);
+});
+test('多个无归属的已打开面板不能猜选', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox' });
+  for (let i = 0; i < 2; i++) {
+    const panel = new h.Element({ role: 'listbox' }); const option = new h.Element({ role: 'option' });
+    option.textContent = '北京大学'; panel.append(option); h.panels.push(panel); h.options.push(option);
+  }
+  assert.equal(await h.api.fillCustomCombobox(h.target(input, 'combobox'), '北京大学'), false);
+  assert.equal(h.options.reduce((n, option) => n + option.clicks, 0), 0);
+});
+function task(h, input) {
+  return { target: h.target(input), entry: { key: 'basicInfo.0.name', value: '资料姓名', fieldType: 'text', sectionTitle: '基本信息', label: '姓名' } };
+}
+test('扫描后出现的已有值，在执行前再次检查并跳过', async () => {
+  const h = harness(); const input = new h.Input(); const pending = task(h, input);
+  input.value = '用户刚输入'; Object.assign(h.api.runtime, { tasks: [pending], status: 'running', overwrite: false });
+  await h.api.runSequentially();
+  assert.equal(input.value, '用户刚输入'); assert.equal(h.api.runtime.skippedExisting, 1); assert.equal(h.api.runtime.filled, 0);
+});
+test('滚动等待期间填入的内容也不能覆盖', async () => {
+  const h = harness(); const input = new h.Input();
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running', overwrite: false });
+  h.setTick(() => { if (!input.value) input.value = '用户刚输入'; });
+  await h.api.runSequentially();
+  assert.equal(input.value, '用户刚输入'); assert.equal(h.api.runtime.skippedExisting, 1);
+});
+test('停止等待中的任务后不能继续写入，也不记录填写失败', async () => {
+  const h = harness(); const input = new h.Input();
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running' });
+  h.setTick(() => h.api.stop());
+  await h.api.runSequentially();
+  assert.equal(input.value, ''); assert.equal(h.api.runtime.failedFields.length, 0); assert.equal(h.api.runtime.status, 'stopped');
+});
+test('失败总数独立于最近六条摘要', () => {
+  const h = harness(); h.api.runtime.failedFields = Array.from({ length: 10 }, (_, index) => `失败 ${index}`);
+  const status = h.api.publicStatus();
+  assert.equal(status.failedCount, 10); assert.equal(status.failedFields.length, 6);
+});
+
+test('停止准备流程不能返回可继续填写的状态', async () => {
+  const h = harness();
+  const pending = h.context.OfferAutofillRuntime.prepare({ basicInfo: { name: '资料姓名' } });
+  h.api.stop();
+  assert.equal((await pending).status, 'stopped');
+});
+test('准备阶段停止后，旧 operationId 不能重新启动填写', async () => {
+  const h = harness(); const engine = h.context.OfferAutofillRuntime;
+  const prepared = await engine.prepare({ basicInfo: { name: '资料姓名' } });
+  assert.equal(typeof prepared.operationId, 'number');
+  h.api.stop();
+  assert.equal((await engine.start({}, { operationId: prepared.operationId })).status, 'stopped');
+});
+test('用户显式覆盖仍然可以替换已有值', async () => {
+  const h = harness(); const input = new h.Input(); input.value = '旧值';
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running', overwrite: true });
+  await h.api.runSequentially();
+  assert.equal(input.value, '资料姓名'); assert.equal(h.api.runtime.filled, 1);
+});
+test('手动填写不受上一次自动任务停止状态影响', async () => {
+  const h = harness(); const input = new h.Input(); h.api.stop();
+  assert.equal(await h.api.fillTarget(h.target(input), task(h, input).entry), true);
+  assert.equal(input.value, '资料姓名');
+});
+test('等待禁用控件时停止，启用后也不再填写', async () => {
+  const h = harness(); const input = new h.Input(); input.disabled = true;
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running' });
+  let elapsed = 0;
+  h.setTick(ms => { elapsed += ms; if (elapsed >= 200) { input.disabled = false; h.api.stop(); } });
+  await h.api.runSequentially();
+  assert.equal(input.value, ''); assert.equal(h.api.runtime.failedFields.length, 0);
+});
+test('原生 month 按月写入并验证，完整日期仍要求日期完整', async () => {
+  const h = harness(); const input = new h.Input({ type: 'month' });
+  assert.equal(await h.api.fillTarget(h.target(input), { value: '2020-09-18', fieldType: 'date' }), true);
+  assert.equal(input.value, '2020-09');
+  input.type = 'date';
+  assert.equal(h.api.targetReflectsValue(h.target(input), '2020-09-18'), false);
+});
+test('日期格式归一化可以接受同一天，但不接受同年不同月', () => {
+  const h = harness(); const input = new h.Input(); const target = { ...h.target(input), expectedFieldType: 'date' };
+  input.value = '2020/9/18'; assert.equal(h.api.targetReflectsValue(target, '2020-09-18'), true);
+  input.value = '2020/8/18'; assert.equal(h.api.targetReflectsValue(target, '2020-09-18'), false);
+});
+test('长文本保留正文标点，少字不能算成功', () => {
+  const h = harness(); const input = new h.Textarea(); input.value = '完成A项目';
+  assert.equal(h.api.targetReflectsValue(h.target(input, 'textarea'), '完成A、B项目'), false);
+});
+
+test('单选组的显示标签与内部值分开匹配', async () => {
+  const h = harness(); const wrapper = new h.Element();
+  const radio = new h.Input({ type: 'radio' }); radio.value = 'M'; radio.labels = [{ textContent: '男' }];
+  wrapper.append(radio); radio.onClick = () => { radio.checked = true; };
+  assert.equal(await h.api.fillTarget(h.target(radio, 'radio'), { value: '男', fieldType: 'radio' }), true);
+  assert.equal(radio.checked, true);
+});
+test('Ant 下拉框读取组件内的选中标签，不能只停在搜索 input', () => {
+  const h = harness(); const component = new h.Element({ class: 'ant-select' });
+  const input = new h.Input({ role: 'combobox' }); const selected = new h.Element({ class: 'ant-select-selection-item' });
+  selected.textContent = '北京大学'; component.append(input); component.append(selected);
+  assert.equal(h.api.targetReflectsValue(h.target(input, 'combobox'), '北京大学'), true);
+});
+test('只有本次新打开的唯一面板可作为无 ARIA 的回退', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox' });
+  const other = new h.Element({ role: 'listbox' }); h.panels.push(other);
+  const panel = new h.Element({ role: 'listbox' }); panel.visible = false; h.panels.push(panel);
+  const option = new h.Element({ role: 'option' }); option.textContent = '北京大学'; panel.append(option); h.options.push(option);
+  input.onClick = () => { panel.visible = true; };
+  option.onClick = () => { input.attrs['aria-valuetext'] = '北京大学'; };
+  assert.equal(await h.api.fillCustomCombobox(h.target(input, 'combobox'), '北京大学'), true);
+  assert.equal(option.clicks, 1);
+});
+test('等待远程选项时停止后不能点击后来出现的选项', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); const option = new h.Element({ role: 'option' }); option.textContent = '资料姓名';
+  h.nodes.set('panel', panel); h.panels.push(panel); input.onClick = () => { h.setTick(() => { panel.append(option); h.api.stop(); }); };
+  Object.assign(h.api.runtime, { tasks: [{ ...task(h, input), target: h.target(input, 'combobox') }], status: 'running' });
+  await h.api.runSequentially();
+  assert.equal(option.clicks, 0); assert.equal(input.value, ''); assert.equal(h.api.runtime.failedFields.length, 0);
+});
+test('同一面板有重复匹配项时也不盲选', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); h.nodes.set('panel', panel);
+  for (let i = 0; i < 2; i++) { const option = new h.Element({ role: 'option' }); option.textContent = '北京大学'; panel.append(option); }
+  assert.equal(await h.api.fillCustomCombobox(h.target(input, 'combobox'), '北京大学'), false);
+  assert.equal(panel.children.reduce((sum, node) => sum + node.clicks, 0), 0);
+});
+test('自动停止后重新准备，旧任务的结束不能覆盖新任务状态', async () => {
+  const h = harness(); const engine = h.context.OfferAutofillRuntime;
+  const old = engine.prepare({ basicInfo: { name: '旧资料' } }); h.api.stop();
+  const current = engine.prepare({ basicInfo: { name: '新资料' } });
+  const [oldStatus, newStatus] = await Promise.all([old, current]);
+  assert.equal(oldStatus.status, 'stopped'); assert.equal(newStatus.status, 'prepared');
+  assert.equal(engine.publicStatus().operationId, newStatus.operationId);
+  assert.equal(engine.publicStatus().status, 'prepared');
+});
+
+test('日历翻年等待中停止后不能继续翻页', async () => {
+  const h = harness(); const calendar = new h.Element(); const nextYear = new h.Element(); let year = 2020;
+  calendar.querySelector = selector => selector.includes('year-select') ? { textContent: String(year) } : nextYear;
+  nextYear.onClick = () => { year++; };
+  h.setTick(() => h.api.stop());
+  await assert.rejects(h.api.navigateCalendar(calendar, { year: 2026, month: 9, day: 1 }, { automatic: true }), { name: 'AbortError' });
+  assert.equal(nextYear.clicks, 1);
+});
+test('省市区逐级选择中停止后不能再点下一级', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); const province = new h.Element({ role: 'option' }); const city = new h.Element({ role: 'option' });
+  province.textContent = '河北省'; city.textContent = '邯郸市'; panel.append(province); h.nodes.set('panel', panel);
+  province.onClick = () => { panel.append(city); h.setTick(() => h.api.stop()); };
+  await assert.rejects(h.api.fillTarget(h.target(input, 'combobox'), { value: '河北省邯郸市', regionParts: ['河北省', '邯郸市'], fieldType: 'region', fieldId: 'nativePlace' }, { automatic: true }), { name: 'AbortError' });
+  assert.equal(province.clicks, 1); assert.equal(city.clicks, 0);
+});
+test('暂停期间不执行后续点击，继续后可以完成', async () => {
+  const h = harness(); const input = new h.Input();
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running' });
+  let ticks = 0;
+  h.setTick(() => { ticks++; if (ticks === 1) h.api.pause(); if (ticks > 1 && ticks < 5) assert.equal(input.value, ''); if (ticks === 5) h.api.resume(); });
+  await h.api.runSequentially();
+  assert.equal(input.value, '资料姓名'); assert.equal(h.api.runtime.filled, 1);
+});
+
+test('搜索下拉只发送输入事件，不能提前 blur 关闭候选面板', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); h.nodes.set('panel', panel);
+  const option = new h.Element({ role: 'option' }); option.textContent = '北京大学';
+  input.onEvent = event => { if (event.type === 'input') panel.append(option); else if (event.type === 'blur') panel.visible = false; };
+  option.onClick = () => { input.attrs['aria-valuetext'] = '北京大学'; };
+  assert.equal(await h.api.fillCustomCombobox(h.target(input, 'combobox'), '北京大学'), true);
+  assert.equal(input.events.includes('blur'), false);
+});
+test('地区最终显示异步更新时等待完整路径确认', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); const province = new h.Element({ role: 'option' }); const city = new h.Element({ role: 'option' });
+  province.textContent = '河北省'; city.textContent = '邯郸市'; panel.append(province); h.nodes.set('panel', panel);
+  province.onClick = () => { panel.append(city); input.attrs['aria-valuetext'] = '河北省'; };
+  city.onClick = () => { let elapsed = 0; h.setTick(ms => { elapsed += ms; if (elapsed >= 220) input.attrs['aria-valuetext'] = '河北省 / 邯郸市'; }); };
+  assert.equal(await h.api.fillTarget(h.target(input, 'combobox'), { value: '河北省邯郸市', regionParts: ['河北省', '邯郸市'], fieldType: 'region', fieldId: 'nativePlace' }), true);
+});
+
+test('等待下拉结果时原字段被移除，不点击迟到的选项', async () => {
+  const h = harness(); const input = new h.Input({ role: 'combobox', 'aria-controls': 'panel' });
+  const panel = new h.Element({ role: 'listbox' }); const option = new h.Element({ role: 'option' }); option.textContent = '资料姓名'; h.nodes.set('panel', panel);
+  input.onClick = () => { h.setTick(() => { input.isConnected = false; if (!panel.children.length) panel.append(option); }); };
+  Object.assign(h.api.runtime, { tasks: [{ ...task(h, input), target: h.target(input, 'combobox') }], status: 'running' });
+  await h.api.runSequentially();
+  assert.equal(option.clicks, 0); assert.equal(h.api.runtime.filled, 0);
+});
+
+test('旧复核 AI 结果不能继续一个后来开始的新复核流程', async () => {
+  const h = harness(); const engine = h.context.OfferAutofillRuntime;
+  const old = await engine.prepare({}); h.api.stop();
+  const current = await engine.prepare({});
+  Object.assign(h.api.runtime, { status: 'reviewing', profile: {}, review: { items: [], index: 0 } });
+  const result = await engine.continueReview({ operationId: old.operationId });
+  assert.equal(result.status, 'stopped');
+  assert.equal(engine.publicStatus().status, 'reviewing');
+  assert.equal(engine.publicStatus().operationId, current.operationId);
+});

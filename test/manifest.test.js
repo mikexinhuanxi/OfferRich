@@ -7,7 +7,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.3.1");
+  assert.equal(manifest.version, "1.3.2");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -42,12 +42,19 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(background, /details\.reason !== "update"/);
   assert.match(background, /UPDATE_LOG_STORAGE_KEY/);
   assert.match(background, /chrome\.runtime\.openOptionsPage/);
+  assert.match(updateLog, /"1\.3\.2"/);
+  assert.match(updateLog, /自动填写可靠性修复/);
   assert.match(updateLog, /"1\.3\.1"/);
   assert.match(updateLog, /"1\.3\.0"/);
   assert.match(updateLog, /"1\.2\.0"/);
   assert.doesNotMatch(updateLog, /"1\.1\.0"/);
   assert.doesNotMatch(updateLog, /"1\.0\.2"/);
   assert.match(updateLog, /自定义信息/);
+  assert.match(updateLog, /简历 JSON 导入\/导出/);
+  assert.match(updateLog, /导出当前简历/);
+  assert.match(updateLog, /导入为新的未上锁简历/);
+  assert.match(updateLog, /不会改变默认简历/);
+  assert.match(updateLog, /仅在本地读取和生成/);
   assert.match(html, /id="update-log-modal"/);
   assert.match(app, /loadPendingUpdateLog/);
   assert.match(app, /showUpdateLog\(pendingUpdateLog\)/);
@@ -137,8 +144,8 @@ test("内容脚本支持 Ant Design 只读日历选择器", async () => {
   assert.match(content, /ant-calendar-picker/);
   assert.match(content, /ant-calendar-cell/);
   assert.match(content, /ant-calendar-next-year-btn/);
-  assert.match(content, /clickLikeUser\(target\.element\)/);
-  assert.match(content, /clickLikeUser\(cell\)/);
+  assert.match(content, /clickLikeUser\(target\.element, operation\)/);
+  assert.match(content, /clickLikeUser\(cell, operation\)/);
 });
 
 test("内容脚本支持原生和自定义单选组", async () => {
@@ -160,12 +167,12 @@ test("内容脚本会自动新增重复经历并重新扫描页面控件", async
   assert.match(content, /repeatGroupKeyForElement/);
   assert.match(content, /repeatGroupKey:/);
   assert.match(content, /knownSectionTitle/);
-  assert.match(content, /analysis = await ensureRepeatableTargets\(profile, effectiveOptions\)/);
+  assert.match(content, /analysis = await ensureRepeatableTargets\(profile, effectiveOptions, operation\)/);
   assert.match(matcher, /markRepeatTargetSkipped/);
   assert.match(matcher, /repeatSectionIdForTarget/);
   assert.match(matcher, /candidate.sameSection &&/);
   assert.match(matcher, /candidate.strongHits > 0/);
-  assert.match(content, /await prepare\(profile, effectiveOptions\)/);
+  assert.match(content, /await beginSequentialRun\(profile, effectiveOptions, operation\)/);
   assert.match(content, /resolveCurrentTaskTarget/);
   assert.match(content, /task\.target\?\.element\?\.isConnected && isVisible\(task\.target\.element\)/);
   assert.match(content, /task\.target = resolveCurrentTaskTarget\(task\)/);

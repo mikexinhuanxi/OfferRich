@@ -41,6 +41,64 @@ const runtime = {
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+let operationSequence = 0;
+function beginOperation() {
+  runtime.operation?.controller.abort();
+  runtime.stopRequested = false;
+  runtime.pauseRequested = false;
+  runtime.failedFields = [];
+  runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true };
+  return runtime.operation;
+}
+
+function operationFailure(error, operation) {
+  if (operation !== runtime.operation) return { status: "stopped", operationId: operation.id };
+  runtime.status = "stopped";
+  runtime.currentLabel = error.name === "AbortError" ? "已停止填写" : "填写准备失败";
+  if (error.name !== "AbortError") runtime.failedFields.push(error.message || "填写准备失败");
+  updateOverlay();
+  return publicStatus();
+}
+
+function checkOperation(operation) {
+  if (!operation) return;
+  if (operation.controller?.signal.aborted || (runtime.stopRequested && (!operation.controller || operation.controller === runtime.operation?.controller))) {
+    const error = new Error("填写已停止");
+    error.name = "AbortError";
+    throw error;
+  }
+}
+
+async function checkpoint(operation) {
+  checkOperation(operation);
+  while (operation?.automatic && runtime.pauseRequested) {
+    await sleep(60);
+    checkOperation(operation);
+  }
+}
+
+async function operationSleep(ms, operation) {
+  // 短片段等待使停止/暂停在异步控件内部也能生效。
+  for (let remaining = ms; remaining > 0; remaining -= 60) {
+    await checkpoint(operation);
+    await sleep(Math.min(60, remaining));
+  }
+  await checkpoint(operation);
+}
+
+async function beforeWrite(target, operation) {
+  await checkpoint(operation);
+  if (!target.element?.isConnected || !isVisible(target.element) || isControlDisabled(target.element)) {
+    throw new Error("控件已消失、不可见或不可用");
+  }
+  if (operation?.protectExisting && !operation.written && hasExistingValue(target)) {
+    const error = new Error("保留网页已有内容");
+    error.name = "ExistingValueError";
+    throw error;
+  }
+  if (operation) operation.written = true;
+}
+
 function isVisible(element) {
   if (!element?.isConnected) return false;
   const style = window.getComputedStyle(element);
@@ -419,7 +477,8 @@ function findRepeatableAddControl(section, aiSectionMappings = []) {
     })[0] ?? null;
 }
 
-async function clickRepeatableAddControl(section, aiSectionMappings = []) {
+async function clickRepeatableAddControl(section, aiSectionMappings = [], operation) {
+  await checkpoint(operation);
   const control = findRepeatableAddControl(section, aiSectionMappings);
   if (!control) return false;
   control.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
@@ -427,10 +486,13 @@ async function clickRepeatableAddControl(section, aiSectionMappings = []) {
   const oldOffset = control.style.outlineOffset;
   control.style.outline = "3px solid #e6a23c";
   control.style.outlineOffset = "3px";
-  clickLikeUser(control);
-  await sleep(260);
-  control.style.outline = oldOutline;
-  control.style.outlineOffset = oldOffset;
+  try {
+    await clickLikeUser(control, operation);
+    await operationSleep(260, operation);
+  } finally {
+    control.style.outline = oldOutline;
+    control.style.outlineOffset = oldOffset;
+  }
   return true;
 }
 
@@ -439,9 +501,10 @@ function hasExistingValue(target) {
   const element = target.element;
   if (target.kind === "checkbox") return element.checked;
   if (target.kind === "contenteditable") return textOf(element) !== "";
-  if (target.kind === "combobox") return comboboxSelectedText(element) !== "";
+  if (target.kind === "combobox" || comboboxSurface(element) !== element) {
+    return comboboxSelectedText(element) !== "" || String(element.value ?? "").trim() !== "";
+  }
   const value = String(element.value ?? "").trim();
-  if (element.type === "number" && value === "0") return false;
   return value !== "";
 }
 
@@ -452,16 +515,18 @@ function isControlDisabled(element) {
   return Boolean(disabledHost);
 }
 
-async function waitForControlEnabled(element, timeout = 2600) {
+async function waitForControlEnabled(element, timeout = 2600, operation) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
+    await checkpoint(operation);
     if (element?.isConnected && isVisible(element) && !isControlDisabled(element)) return true;
-    await sleep(90);
+    await operationSleep(90, operation);
   }
   return Boolean(element?.isConnected && isVisible(element) && !isControlDisabled(element));
 }
 
-function setNativeValue(element, value) {
+function setNativeValue(element, value, operation) {
+  checkOperation(operation);
   const prototype = element instanceof HTMLTextAreaElement
     ? HTMLTextAreaElement.prototype
     : element instanceof HTMLSelectElement
@@ -472,9 +537,12 @@ function setNativeValue(element, value) {
   else element.value = value;
 }
 
-function dispatchValueEvents(element) {
+function dispatchValueEvents(element, operation) {
+  checkOperation(operation);
   element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  checkOperation(operation);
   element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  checkOperation(operation);
   element.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
 }
 
@@ -546,7 +614,8 @@ function fileFromDataUrl(attachment) {
   });
 }
 
-async function uploadAttachment(kindOrAttachment, attachmentOrUsedInputs, maybeUsedInputs) {
+async function uploadAttachment(kindOrAttachment, attachmentOrUsedInputs, maybeUsedInputs, operation) {
+  await checkpoint(operation);
   const legacyCall = typeof kindOrAttachment === "object";
   const kind = legacyCall ? "resume" : kindOrAttachment;
   const attachment = legacyCall ? kindOrAttachment : attachmentOrUsedInputs;
@@ -560,15 +629,18 @@ async function uploadAttachment(kindOrAttachment, attachmentOrUsedInputs, maybeU
   try {
     const transfer = new DataTransfer();
     transfer.items.add(file);
+    await checkpoint(operation);
     input.files = transfer.files;
     input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    checkOperation(operation);
     input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    await sleep(180);
+    await operationSleep(180, operation);
     const accepted = input.files?.length > 0 && input.files[0].name === file.name;
     if (!accepted) return { ok: false, message: `网页没有确认接受“${file.name}”` };
     usedInputs.add(input);
     return { ok: true, name: file.name };
   } catch (error) {
+    if (error.name === "AbortError") throw error;
     return { ok: false, message: error?.message || "网页拒绝了附件上传" };
   }
 }
@@ -584,14 +656,20 @@ function optionMatches(option, value) {
   );
 }
 
-function clickLikeUser(element) {
+async function clickLikeUser(element, operation) {
+  await checkpoint(operation);
   try { element.focus?.({ preventScroll: true }); } catch {}
+  checkOperation(operation);
   element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true, cancelable: true, view: window }));
+  checkOperation(operation);
   element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, composed: true, cancelable: true, view: window }));
+  checkOperation(operation);
   element.click();
 }
 
 function comboboxSurface(element) {
+  const component = element.closest(".ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.t-select,.vxe-select");
+  if (component) return component;
   let node = element;
   for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
     const role = node.getAttribute?.("role");
@@ -608,15 +686,14 @@ function comboboxSelectedText(element) {
   const surface = comboboxSurface(element);
   const selected = surface.querySelector?.([
     ".ant-select-selection-selected-value", ".ant-cascader-picker-label",
-    ".ant-select-selection-item", ".ant-picker-input input:not([value=''])",
-    "[class*='selection-item']", "[class*='selected-value']", "[aria-selected='true']"
+    ".ant-select-selection-item", "[class*='selection-item']",
+    "[class*='selected-value']", "[aria-selected='true']"
   ].join(","));
-  const directValue = String(element.value ?? element.getAttribute?.("aria-valuetext") ?? "").trim();
   const selectedValue = String(selected?.value ?? textOf(selected)).trim();
-  if (directValue || selectedValue) return directValue || selectedValue;
-  if (surface.querySelector?.(".ant-select-selection__placeholder,[class*='placeholder']")) return "";
-  const surfaceText = textOf(surface);
-  return /^(请选择|请先选择|选择|Select)/i.test(surfaceText) ? "" : surfaceText;
+  const ariaValue = element.getAttribute("aria-valuetext") || surface.getAttribute("aria-valuetext") || "";
+  if (selectedValue || ariaValue) return selectedValue || ariaValue;
+  // 可编辑输入框的 value 可能只是搜索词，不能证明已经选中。
+  return element.readOnly ? String(element.value ?? "").trim() : "";
 }
 
 const CUSTOM_OPTION_SELECTOR = [
@@ -632,97 +709,182 @@ const CUSTOM_OPTION_SELECTOR = [
   "[class*='select-option']", "[class*='SelectOption']"
 ].join(",");
 
-function visibleCustomOptions() {
-  return Array.from(document.querySelectorAll(CUSTOM_OPTION_SELECTOR)).filter((option) => {
-    if (!isVisible(option) || option.getAttribute("aria-disabled") === "true") return false;
+const CUSTOM_POPUP_SELECTOR = [
+  '[role="listbox"]', ".ant-select-dropdown", ".ant-cascader-menus", ".ant-cascader-dropdown",
+  ".el-select-dropdown", ".el-cascader__dropdown", ".el-cascader-panel", ".ivu-select-dropdown",
+  ".arco-select-popup", ".semi-select-option-list", ".t-select__dropdown", ".vxe-select--panel"
+].join(",");
+const CASCADER_COLUMN_SELECTOR = ".ant-cascader-menu,.el-cascader-menu,.ivu-cascader-menu,[role='group']";
+
+function popupRoots(doc) {
+  const panels = Array.from(doc.querySelectorAll(CUSTOM_POPUP_SELECTOR)).filter(isVisible);
+  return panels.filter((panel) => !panels.some((other) => other !== panel && other.contains(panel)));
+}
+
+function createOptionScope(element) {
+  const doc = element.ownerDocument || document;
+  return { element, doc, before: new Set(popupRoots(doc)), excludedColumns: new Set() };
+}
+
+function optionScopeRoots(scope) {
+  const surface = comboboxSurface(scope.element);
+  const owners = [scope.element, surface, ...Array.from(surface.querySelectorAll('[aria-controls],[aria-owns]'))];
+  const ids = [...new Set(owners.flatMap((owner) =>
+    `${owner.getAttribute("aria-controls") || ""} ${owner.getAttribute("aria-owns") || ""}`.trim().split(/\s+/).filter(Boolean)
+  ))];
+  if (ids.length) {
+    return [...new Set(ids.map((id) => {
+      const linked = scope.doc.getElementById(id);
+      return linked?.parentElement?.closest(CUSTOM_POPUP_SELECTOR) || linked;
+    }).filter((panel) => panel && isVisible(panel)))];
+  }
+  const local = Array.from(surface.querySelectorAll(CUSTOM_POPUP_SELECTOR)).filter(isVisible);
+  if (local.length) return local.filter((panel) => !local.some((other) => other !== panel && other.contains(panel)));
+  const opened = popupRoots(scope.doc).filter((panel) => !scope.before.has(panel));
+  // 无关联信息时，只接受本次操作唯一新出现的面板。
+  return opened.length === 1 ? opened : [];
+}
+
+function visibleCustomOptions(scope) {
+  const roots = optionScopeRoots(scope);
+  return [...new Set(roots.flatMap((root) => Array.from(root.querySelectorAll(CUSTOM_OPTION_SELECTOR))))].filter((option) => {
+    if (!isVisible(option) || isControlDisabled(option)) return false;
+    if (scope.excludedColumns.has(option.closest(CASCADER_COLUMN_SELECTOR))) return false;
     const value = textOf(option);
     return value && value.length <= 100;
   });
 }
 
-async function waitForCustomOption(value, timeout = 2200) {
+async function waitForCustomOption(value, scope, timeout = 2200, operation) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    const chosen = visibleCustomOptions().find((option) => optionMatches(option, value));
-    if (chosen) return chosen;
-    await sleep(90);
+    await checkpoint(operation);
+    const candidates = visibleCustomOptions(scope).filter((option) => optionMatches(option, value));
+    if (candidates.length === 1) return candidates[0];
+    await operationSleep(90, operation);
   }
   return null;
 }
 
-async function fillRadio(target, value) {
-  const chosen = target.elements.find((radio) => optionMatches({ value: radio.value, textContent: optionText(radio) }, value));
-  if (!chosen) return false;
-  const surface = radioSurface(chosen);
-  clickLikeUser(surface);
-  await sleep(100);
-  if (!radioIsChecked(chosen)) clickLikeUser(chosen);
+function radioMatchesValue(radio, value) {
+  return valueMatches(value, radio.value, radio.getAttribute("aria-label"),
+    ...Array.from(radio.labels ?? []).map(textOf), textOf(radioSurface(radio)));
+}
+
+async function fillRadio(target, value, operation) {
+  const candidates = target.elements.filter((radio) => !isControlDisabled(radio) && radioMatchesValue(radio, value));
+  if (candidates.length !== 1) return false;
+  const chosen = candidates[0];
+  await beforeWrite(target, operation);
+  await clickLikeUser(radioSurface(chosen), operation);
+  await operationSleep(100, operation);
+  if (!radioIsChecked(chosen)) await clickLikeUser(chosen, operation);
+  checkOperation(operation);
   chosen.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-  await sleep(100);
-  return radioIsChecked(chosen);
+  return waitForValueReflection(target, value, 1200, operation);
+}
+
+function comparableDate(value, monthOnly = false) {
+  const match = String(value ?? "").trim().match(/^(\d{4})[-/年.](\d{1,2})(?:[-/月.](\d{1,2})日?)?月?$/);
+  if (!match) return "";
+  const [, year, month, day] = match;
+  if (Number(month) < 1 || Number(month) > 12) return "";
+  const prefix = `${year}-${month.padStart(2, "0")}`;
+  if (monthOnly) return prefix;
+  if (!day || !parseDateValue(`${prefix}-${day.padStart(2, "0")}`)) return "";
+  return `${prefix}-${day.padStart(2, "0")}`;
 }
 
 function targetReflectsValue(target, value) {
   const element = target.element;
+  if (!element?.isConnected || element.getAttribute("aria-invalid") === "true" || element.validity?.valid === false) return false;
+  if (getFieldContainer(element)?.getAttribute("aria-invalid") === "true") return false;
   if (target.kind === "radio") {
-    return target.elements.some((radio) => radioIsChecked(radio) && optionMatches({ value: radio.value, textContent: optionText(radio) }, value));
+    return target.elements.some((radio) => radioIsChecked(radio) && radioMatchesValue(radio, value));
   }
-  if (target.kind === "checkbox") return true;
-  if (target.kind === "select") return optionMatches(element.selectedOptions?.[0] || { value: element.value }, value);
-  if (target.kind === "contenteditable") return optionMatches({ textContent: textOf(element) }, value);
-  const surface = comboboxSurface(element);
-  return optionMatches({ value: element.value, textContent: `${textOf(surface)} ${element.getAttribute("aria-valuetext") || ""}` }, value);
+  if (target.kind === "checkbox") return element.checked === ["是", "true", "yes", "1", "接受", "同意"].includes(String(value).trim().toLowerCase());
+  if (target.kind === "select") return optionMatches(element.selectedOptions?.[0], value);
+  const actual = target.kind === "contenteditable" ? element.textContent : element.value;
+  if (target.expectedFieldType === "date" || ["date", "month"].includes(element.type)) {
+    const monthOnly = element.type === "month";
+    const expected = comparableDate(value, monthOnly);
+    return Boolean(expected) && comparableDate(actual, monthOnly) === expected;
+  }
+  if (target.kind === "combobox" || target.verifyAsCombobox) {
+    const selected = comboboxSelectedText(element);
+    if (target.expectedRegionParts) {
+      const actualParts = splitRegionValue(selected);
+      return actualParts.length === target.expectedRegionParts.length
+        && target.expectedRegionParts.every((part, index) => valueMatches(part, actualParts[index]));
+    }
+    return valueMatches(value, selected);
+  }
+  // 普通输入和长文本必须完整相等，保留标点、大小写和正文空白。
+  return String(actual ?? "").replace(/\r\n/g, "\n") === String(value ?? "").replace(/\r\n/g, "\n");
 }
 
-async function waitForValueReflection(target, value, timeout = 1200) {
+async function waitForValueReflection(target, value, timeout = 1200, operation) {
   const deadline = Date.now() + timeout;
+  let stableSince = null;
   while (Date.now() < deadline) {
-    if (targetReflectsValue(target, value)) return true;
-    await sleep(80);
+    await checkpoint(operation);
+    if (targetReflectsValue(target, value)) {
+      if (stableSince === null) stableSince = Date.now();
+      if (Date.now() - stableSince >= 160) return true;
+    } else stableSince = null;
+    await operationSleep(80, operation);
   }
-  return targetReflectsValue(target, value);
+  return stableSince !== null && Date.now() - stableSince >= 160 && targetReflectsValue(target, value);
 }
 
-async function fillCustomCombobox(target, value) {
+async function fillCustomCombobox(target, value, operation) {
   const element = target.element;
   const surface = comboboxSurface(element);
-  clickLikeUser(surface);
-  let chosen = await waitForCustomOption(value);
+  const scope = createOptionScope(element);
+  await clickLikeUser(surface, operation);
+  let chosen = await waitForCustomOption(value, scope, 2200, operation);
   if (!chosen && element.matches("input") && !element.readOnly) {
     const previousValue = element.value;
-    setNativeValue(element, value);
+    await beforeWrite(target, operation);
+    setNativeValue(element, value, operation);
+    checkOperation(operation);
     element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-    chosen = await waitForCustomOption(value, 1400);
-    if (!chosen) setNativeValue(element, previousValue);
+    chosen = await waitForCustomOption(value, scope, 1400, operation);
+    if (!chosen && element.isConnected && element.value === String(value)) {
+      await checkpoint(operation);
+      setNativeValue(element, previousValue, operation);
+      checkOperation(operation);
+      element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    }
   }
   if (!chosen) {
+    await checkpoint(operation);
     surface.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
     return false;
   }
+  await beforeWrite(target, operation);
   chosen.scrollIntoView?.({ block: "nearest" });
-  clickLikeUser(chosen);
-  return waitForValueReflection(target, value);
+  await clickLikeUser(chosen, operation);
+  return waitForValueReflection({ ...target, verifyAsCombobox: true }, value, 1200, operation);
 }
 
-async function fillCustomRegionCombobox(target, entry) {
+async function fillCustomRegionCombobox(target, entry, operation) {
   const parts = entry.regionParts?.length ? entry.regionParts : splitRegionValue(entry.value);
-  if (parts.length <= 1) return fillCustomCombobox(target, parts[0] || entry.value);
-  const surface = comboboxSurface(target.element);
-  clickLikeUser(surface);
-  const selected = [];
+  if (parts.length <= 1) return fillCustomCombobox(target, parts[0] || entry.value, operation);
+  const scope = createOptionScope(target.element);
+  await clickLikeUser(comboboxSurface(target.element), operation);
   for (const part of parts) {
-    const chosen = await waitForCustomOption(part, selected.length ? 1800 : 2200);
-    if (!chosen) {
-      if (!selected.length) return false;
-      return waitForValueReflection(target, selected.join(""), 700);
-    }
+    const chosen = await waitForCustomOption(part, scope, 2200, operation);
+    if (!chosen) return false;
+    await beforeWrite(target, operation);
     chosen.scrollIntoView?.({ block: "nearest" });
-    clickLikeUser(chosen);
-    selected.push(part);
-    await sleep(120);
+    const column = chosen.closest(CASCADER_COLUMN_SELECTOR);
+    await clickLikeUser(chosen, operation);
+    if (column) scope.excludedColumns.add(column);
+    await operationSleep(120, operation);
   }
-  return await waitForValueReflection(target, entry.regionValue || parts.join(""), 1400)
-    || waitForValueReflection(target, parts.at(-1), 500);
+  // 整条路径都必须完成；不再把只选中省份或末级的部分结果算成功。
+  return waitForValueReflection({ ...target, verifyAsCombobox: true, expectedRegionParts: parts }, entry.value, 1400, operation);
 }
 
 function parseDateValue(value) {
@@ -750,12 +912,13 @@ function visibleCalendar() {
   ].join(","))).filter(isVisible).at(-1) || null;
 }
 
-async function waitForVisibleCalendar(timeout = 1600) {
+async function waitForVisibleCalendar(timeout = 1600, operation) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
+    await checkpoint(operation);
     const calendar = visibleCalendar();
     if (calendar) return calendar;
-    await sleep(70);
+    await operationSleep(70, operation);
   }
   return visibleCalendar();
 }
@@ -770,8 +933,9 @@ function calendarButton(calendar, selectors) {
   return calendar.querySelector(selectors);
 }
 
-async function navigateCalendar(calendar, wanted) {
+async function navigateCalendar(calendar, wanted, operation) {
   for (let attempts = 0; attempts < 160; attempts += 1) {
+    await checkpoint(operation);
     calendar = visibleCalendar() || calendar;
     const year = calendarHeaderNumber(calendar, ".ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type");
     if (!Number.isFinite(year)) return null;
@@ -781,8 +945,8 @@ async function navigateCalendar(calendar, wanted) {
         : ".ant-calendar-prev-year-btn,.ant-picker-header-super-prev-btn";
       const button = calendarButton(calendar, selector);
       if (!button) return null;
-      clickLikeUser(button);
-      await sleep(80);
+      await clickLikeUser(button, operation);
+      await operationSleep(80, operation);
       continue;
     }
 
@@ -794,8 +958,8 @@ async function navigateCalendar(calendar, wanted) {
       : ".ant-calendar-prev-month-btn,.ant-picker-header-prev-btn";
     const button = calendarButton(calendar, selector);
     if (!button) return null;
-    clickLikeUser(button);
-    await sleep(80);
+    await clickLikeUser(button, operation);
+    await operationSleep(80, operation);
   }
   return null;
 }
@@ -811,26 +975,27 @@ function findCalendarDay(calendar, wanted) {
     });
 }
 
-async function fillCustomDatePicker(target, value) {
+async function fillCustomDatePicker(target, value, operation) {
   const wanted = parseDateValue(value);
   const surface = customDatePickerSurface(target.element);
   if (!wanted || !surface) return false;
-  clickLikeUser(target.element);
-  let calendar = await waitForVisibleCalendar(900);
+  await clickLikeUser(target.element, operation);
+  let calendar = await waitForVisibleCalendar(900, operation);
   if (!calendar) {
-    clickLikeUser(surface);
-    calendar = await waitForVisibleCalendar();
+    await clickLikeUser(surface, operation);
+    calendar = await waitForVisibleCalendar(1600, operation);
   }
   if (!calendar) return false;
-  calendar = await navigateCalendar(calendar, wanted);
+  calendar = await navigateCalendar(calendar, wanted, operation);
   if (!calendar) return false;
   const cell = findCalendarDay(calendar, wanted);
   if (!cell) return false;
-  clickLikeUser(cell);
-  if (await waitForValueReflection(target, value, 700)) return true;
+  await beforeWrite(target, operation);
+  await clickLikeUser(cell, operation);
+  if (await waitForValueReflection(target, value, 700, operation)) return true;
   const inner = cell.querySelector(".ant-calendar-date,.ant-picker-cell-inner,a,button");
-  if (inner?.isConnected && isVisible(inner)) clickLikeUser(inner);
-  return waitForValueReflection(target, value, 1800);
+  if (inner?.isConnected && isVisible(inner)) await clickLikeUser(inner, operation);
+  return waitForValueReflection(target, value, 1800, operation);
 }
 
 const REGION_FIELD_IDS = new Set([
@@ -838,51 +1003,59 @@ const REGION_FIELD_IDS = new Set([
   "currentCity", "schoolCity", "schoolDistrict", "expectedCity"
 ]);
 
-async function fillTarget(target, entry) {
+async function fillTarget(target, entry, operation) {
+  target = { ...target, expectedFieldType: entry.fieldType };
   const element = target.element;
   const value = entry.value;
-  const fieldType = entry.fieldType;
-  if (!await waitForControlEnabled(element)) return false;
-  if (target.kind === "radio") return fillRadio(target, value);
+  const fieldType = entry.fieldType || "text";
+  if (!await waitForControlEnabled(element, 2600, operation)) return false;
+  await checkpoint(operation);
+  if (operation?.protectExisting && hasExistingValue(target)) {
+    const error = new Error("保留网页已有内容");
+    error.name = "ExistingValueError";
+    throw error;
+  }
+  if (target.kind === "radio") return fillRadio(target, value, operation);
   if (target.kind === "checkbox") {
     const checked = ["是", "true", "yes", "1", "接受", "同意"].includes(String(value).trim().toLowerCase());
-    if (element.checked !== checked) element.click();
-    element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    return element.checked === checked;
+    await beforeWrite(target, operation);
+    if (element.checked !== checked) await clickLikeUser(element, operation);
+    dispatchValueEvents(element, operation);
+    return waitForValueReflection(target, value, 1200, operation);
   }
   if (target.kind === "select") {
     const wantedValues = entry.regionParts?.length > 1
       ? [entry.regionValue, entry.regionParts.at(-1), value].filter(Boolean)
       : [value];
-    const chosen = Array.from(element.options).find((option) => wantedValues.some((wanted) => optionMatches(option, wanted)));
-    if (!chosen) return false;
-    setNativeValue(element, chosen.value);
-    dispatchValueEvents(element);
-    return waitForValueReflection(target, chosen.value);
+    const candidates = Array.from(element.options).filter((option) => !option.disabled && wantedValues.some((wanted) => optionMatches(option, wanted)));
+    if (candidates.length !== 1) return false;
+    const chosen = candidates[0];
+    await beforeWrite(target, operation);
+    setNativeValue(element, chosen.value, operation);
+    dispatchValueEvents(element, operation);
+    return waitForValueReflection(target, chosen.value, 1200, operation);
   }
   if (fieldType === "date" && customDatePickerSurface(element)) {
-    return fillCustomDatePicker(target, value);
+    return fillCustomDatePicker(target, value, operation);
   }
   const looksLikeCustomSelect = target.kind === "combobox"
-    || element.readOnly
     || element.getAttribute("aria-haspopup") === "listbox"
     || /请选择/.test(element.getAttribute("placeholder") || "")
-    || comboboxSurface(element) !== element
-    || REGION_FIELD_IDS.has(entry.fieldId);
+    || comboboxSurface(element) !== element;
   if (looksLikeCustomSelect && (target.kind === "combobox" || fieldType.includes("select") || REGION_FIELD_IDS.has(entry.fieldId))) {
     if (REGION_FIELD_IDS.has(entry.fieldId) && (entry.regionParts?.length > 1 || splitRegionValue(value).length > 1)) {
-      if (await fillCustomRegionCombobox(target, entry)) return true;
+      return fillCustomRegionCombobox(target, entry, operation);
     }
-    if (await fillCustomCombobox(target, value)) return true;
+    // 已识别为选择控件时，选项失败不能退回“写搜索词”并冒充成功。
+    return fillCustomCombobox(target, value, operation);
   }
-  if (target.kind === "contenteditable") {
-    element.textContent = value;
-    dispatchValueEvents(element);
-    return waitForValueReflection(target, value);
-  }
-  setNativeValue(element, value);
-  dispatchValueEvents(element);
-  return waitForValueReflection(target, value, 500);
+  if (element.readOnly) return false;
+  await beforeWrite(target, operation);
+  checkOperation(operation);
+  if (target.kind === "contenteditable") element.textContent = value;
+  else setNativeValue(element, element.type === "month" && fieldType === "date" ? comparableDate(value, true) : value, operation);
+  dispatchValueEvents(element, operation);
+  return waitForValueReflection(target, value, 500, operation);
 }
 
 function ensureOverlay() {
@@ -910,7 +1083,7 @@ function ensureOverlay() {
 function updateOverlay() {
   const host = ensureOverlay();
   const root = host.shadowRoot;
-  const labels = { running: "正在填写", paused: "已暂停", reviewing: "等待检查", preparing: "准备中", completed: "填写完成", stopped: "已停止", idle: "等待开始" };
+  const labels = { running: "正在填写", paused: "已暂停", reviewing: "等待检查", preparing: "准备中", prepared: "已识别", completed: "填写完成", stopped: "已停止", idle: "等待开始" };
   root.querySelector("[data-status]").textContent = labels[runtime.status] ?? runtime.status;
   const progressTotal = runtime.status === "reviewing" ? runtime.review?.items.length || 0 : runtime.tasks.length;
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
@@ -941,6 +1114,7 @@ function publicStatus() {
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   return {
     status: runtime.status,
+    operationId: runtime.operation?.id,
     total: progressTotal,
     processed: progressIndex,
     filled: runtime.filled,
@@ -954,6 +1128,7 @@ function publicStatus() {
     unmatchedProfile: runtime.unmatchedProfile,
     unusedEntries: unusedProfileEntries(),
     currentLabel: runtime.currentLabel,
+    failedCount: runtime.failedFields.length,
     failedFields: runtime.failedFields.slice(-6),
     attachments: runtime.attachments,
     attachment: runtime.attachments.resume || { status: "idle", name: "" },
@@ -1034,7 +1209,7 @@ function pendingRepeatableEntries(analysis, section) {
   return pendingItems.filter((entry) => availableTargets.some((target) => scoreMatch(entry, target.metadata) >= 70));
 }
 
-async function waitForRepeatableRefresh(profile, options, previousAnalysis) {
+async function waitForRepeatableRefresh(profile, options, previousAnalysis, operation) {
   const previousFingerprint = previousAnalysis.targets
     .map((target) => `${Math.round(target.top)}|${Math.round(target.left)}|${targetSignature(target.metadata)}`)
     .join("\n");
@@ -1046,17 +1221,19 @@ async function waitForRepeatableRefresh(profile, options, previousAnalysis) {
       .map((target) => `${Math.round(target.top)}|${Math.round(target.left)}|${targetSignature(target.metadata)}`)
       .join("\n") === previousFingerprint
   ) {
-    await sleep(110);
+    await operationSleep(110, operation);
     analysis = analyze(profile, options);
   }
   return analysis;
 }
 
-async function ensureRepeatableTargets(profile, options = {}) {
+async function ensureRepeatableTargets(profile, options = {}, operation) {
+  await checkpoint(operation);
   let analysis = analyze(profile, options);
   const exhaustedSections = new Set();
 
   for (let attempt = 0; attempt < 64; attempt += 1) {
+    await checkpoint(operation);
     const candidates = RESUME_SCHEMA
       .filter((section) => section.repeatable && !exhaustedSections.has(section.id))
       .map((section) => ({ section, pending: pendingRepeatableEntries(analysis, section) }))
@@ -1067,12 +1244,12 @@ async function ensureRepeatableTargets(profile, options = {}) {
 
     const sectionId = candidate.section.id;
     const beforeMatched = matchedSourceKeysForSection(analysis, sectionId).size;
-    if (!await clickRepeatableAddControl(candidate.section, options.aiSectionMappings)) {
+    if (!await clickRepeatableAddControl(candidate.section, options.aiSectionMappings, operation)) {
       exhaustedSections.add(sectionId);
       continue;
     }
 
-    analysis = await waitForRepeatableRefresh(profile, options, analysis);
+    analysis = await waitForRepeatableRefresh(profile, options, analysis, operation);
     const afterMatched = matchedSourceKeysForSection(analysis, sectionId).size;
     if (afterMatched <= beforeMatched) {
       exhaustedSections.add(sectionId);
@@ -1083,21 +1260,28 @@ async function ensureRepeatableTargets(profile, options = {}) {
 
 async function prepare(profile, options = {}) {
   if (runtime.preparePromise) return runtime.preparePromise;
-  runtime.preparePromise = (async () => {
+  if (["running", "paused", "reviewing"].includes(runtime.status)) return publicStatus();
+  const operation = beginOperation();
+  runtime.status = "preparing";
+  runtime.failedFields = [];
+  runtime.currentLabel = "正在准备页面字段…";
+  updateOverlay();
+  const pending = (async () => {
     const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
     const uploadSummary = options.preflight || !options.autoUpload
       ? { resumeUploaded: false }
-      : await uploadStoredAttachments(attachments);
-    const effectiveOptions = {
-      ...options,
-      overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded)
-    };
-    if (runtime.reviewPending) return analyze(profile, effectiveOptions);
-    return ensureRepeatableTargets(profile, effectiveOptions);
-  })()
-    .then((analysis) => analysis.summary)
-    .finally(() => { runtime.preparePromise = null; });
-  return runtime.preparePromise;
+      : await uploadStoredAttachments(attachments, operation);
+    const effectiveOptions = { ...options, overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded) };
+    const analysis = runtime.reviewPending ? analyze(profile, effectiveOptions) : await ensureRepeatableTargets(profile, effectiveOptions, operation);
+    await checkpoint(operation);
+    runtime.status = "prepared";
+    runtime.currentLabel = "页面识别完成，等待开始填写";
+    updateOverlay();
+    return { ...analysis.summary, operationId: operation.id };
+  })().catch((error) => operationFailure(error, operation))
+    .finally(() => { if (runtime.preparePromise === pending) runtime.preparePromise = null; });
+  runtime.preparePromise = pending;
+  return pending;
 }
 
 function inspect(profile, options = {}) {
@@ -1505,58 +1689,61 @@ function resolveCurrentTaskTarget(task) {
   return refreshed?.target || task.target;
 }
 
-async function runSequentially() {
-  while (runtime.index < runtime.tasks.length && !runtime.stopRequested) {
-    while (runtime.pauseRequested && !runtime.stopRequested) await sleep(120);
-    if (runtime.stopRequested) break;
-
-    const task = runtime.tasks[runtime.index];
-    task.target = resolveCurrentTaskTarget(task);
-    runtime.currentLabel = `${task.entry.sectionTitle} · ${task.entry.label}`;
-    updateOverlay();
-
-    if (!task.target.element.isConnected || !isVisible(task.target.element)) {
-      runtime.skipped += 1;
-      runtime.failedFields.push(`${task.entry.label}：控件已消失或不可见`);
+async function runSequentially(operation = runtime.operation || { automatic: true }) {
+  try {
+    while (runtime.index < runtime.tasks.length) {
+      await checkpoint(operation);
+      const task = runtime.tasks[runtime.index];
+      task.target = resolveCurrentTaskTarget(task);
+      runtime.currentLabel = `${task.entry.sectionTitle} · ${task.entry.label}`;
+      updateOverlay();
+      let removeHighlight = () => {};
+      try {
+        if (!task.target.element.isConnected || !isVisible(task.target.element)) {
+          throw new Error("控件已消失或不可见");
+        }
+        const writeOperation = { ...operation, protectExisting: !runtime.overwrite, written: false };
+        if (writeOperation.protectExisting && hasExistingValue(task.target)) {
+          const error = new Error("保留网页已有内容");
+          error.name = "ExistingValueError";
+          throw error;
+        }
+        task.target.element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        removeHighlight = highlightTarget(task.target);
+        await operationSleep(Math.min(320, Math.max(140, runtime.delay / 3)), operation);
+        if (!await fillTarget(task.target, task.entry, writeOperation)) throw new Error("页面未确认写入结果");
+        checkOperation(operation);
+        runtime.filled += 1;
+        runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
+      } catch (error) {
+        if (error.name === "AbortError") throw error;
+        runtime.skipped += 1;
+        if (error.name === "ExistingValueError") runtime.skippedExisting += 1;
+        else runtime.failedFields.push(`${task.entry.label}：${error.message || "页面未确认写入结果"}`);
+      } finally {
+        removeHighlight();
+      }
       runtime.index += 1;
-      continue;
+      updateOverlay();
+      await operationSleep(runtime.delay, operation);
     }
-
-    task.target.element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
-    const removeHighlight = highlightTarget(task.target);
-    await sleep(Math.min(320, Math.max(140, runtime.delay / 3)));
-
-    let success = false;
-    try {
-      success = await fillTarget(task.target, task.entry);
-    } catch {
-      success = false;
-    }
-    if (success) {
-      runtime.filled += 1;
-      runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
-    }
-    else {
-      runtime.skipped += 1;
-      runtime.failedFields.push(`${task.entry.label}：页面未确认写入结果`);
-    }
-    runtime.index += 1;
-    updateOverlay();
-    await sleep(runtime.delay);
-    removeHighlight();
+    checkOperation(operation);
+    runtime.status = "completed";
+    runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
+  } catch (error) {
+    if (operation.controller && operation.controller !== runtime.operation?.controller) return;
+    runtime.status = "stopped";
+    runtime.currentLabel = `已停止：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
+    if (error.name !== "AbortError") runtime.failedFields.push(error.message || "填写中断");
   }
-
-  runtime.status = runtime.stopRequested ? "stopped" : "completed";
-  runtime.currentLabel = runtime.stopRequested
-    ? `已停止：成功 ${runtime.filled}，跳过 ${runtime.skipped}`
-    : `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
   updateOverlay();
 }
 
-async function uploadStoredAttachments(attachments) {
+async function uploadStoredAttachments(attachments, operation) {
   const usedInputs = new Set();
   let resumeUploaded = false;
   for (const kind of Object.keys(ATTACHMENT_DEFINITIONS)) {
+    await checkpoint(operation);
     const attachment = attachments[kind];
     if (!attachment?.dataUrl) continue;
     const attachmentKey = attachmentFingerprint(attachment);
@@ -1568,7 +1755,7 @@ async function uploadStoredAttachments(attachments) {
     runtime.attachments[kind] = { status: "uploading", name: attachment.name || ATTACHMENT_DEFINITIONS[kind].label };
     runtime.currentLabel = `正在上传${ATTACHMENT_DEFINITIONS[kind].label}：${runtime.attachments[kind].name}`;
     updateOverlay();
-    const uploaded = await uploadAttachment(kind, attachment, usedInputs);
+    const uploaded = await uploadAttachment(kind, attachment, usedInputs, operation);
     runtime.attachments[kind] = {
       status: uploaded.ok ? "uploaded" : "failed",
       name: attachment.name || ATTACHMENT_DEFINITIONS[kind].label,
@@ -1580,7 +1767,8 @@ async function uploadStoredAttachments(attachments) {
       resumeUploaded = true;
       runtime.currentLabel = "等待网页完成简历识别…";
       updateOverlay();
-      await waitForPageToSettle();
+      await waitForPageToSettle(2200, 320, 900, operation);
+      await checkpoint(operation);
       const afterUpload = captureTargetSnapshot();
       runtime.uploadBaseline = beforeUpload;
       runtime.resumeUploadChanged = pageTargetsChanged(beforeUpload, afterUpload);
@@ -1600,8 +1788,9 @@ function attachmentFingerprint(attachment) {
   return `${attachment?.name || ""}|${attachment?.type || ""}|${attachment?.size || 0}|${attachment?.lastModified || 0}|${hash >>> 0}`;
 }
 
-function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 900) {
-  if (!document.body || typeof MutationObserver !== "function") return sleep(timeout).then(() => false);
+function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 900, operation) {
+  checkOperation(operation);
+  if (!document.body || typeof MutationObserver !== "function") return operationSleep(timeout, operation).then(() => false);
   return new Promise((resolve) => {
     let mutated = false;
     let quietTimer;
@@ -1612,6 +1801,7 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
       window.clearTimeout(quietTimer);
       window.clearTimeout(timeoutTimer);
       observer.disconnect();
+      operation?.controller.signal.removeEventListener("abort", finish);
       resolve(mutated);
     };
     function scheduleFinish() {
@@ -1619,21 +1809,15 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
       window.clearTimeout(quietTimer);
       quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
     }
+    operation?.controller.signal.addEventListener("abort", finish, { once: true });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     timeoutTimer = window.setTimeout(finish, timeout);
   });
 }
 
-async function beginSequentialRun(profile, effectiveOptions) {
-  let analysis;
-  if (effectiveOptions.rescanAfterReview) {
-    runtime.currentLabel = "检查完成，正在重新扫描整个页面…";
-    updateOverlay();
-    analysis = await ensureRepeatableTargets(profile, effectiveOptions);
-  } else {
-    await prepare(profile, effectiveOptions);
-    analysis = analyze(profile, effectiveOptions);
-  }
+async function beginSequentialRun(profile, effectiveOptions, operation = runtime.operation) {
+  const analysis = await ensureRepeatableTargets(profile, effectiveOptions, operation);
+  await checkpoint(operation);
   runtime.detected = analysis.targets.length;
   runtime.profileEntries = analysis.entries.length;
   runtime.matched = analysis.matches.length;
@@ -1653,40 +1837,46 @@ async function beginSequentialRun(profile, effectiveOptions) {
     ? "已匹配字段，准备从顶部开始"
     : diagnosticMessage(runtime.profileEntries, runtime.detected, runtime.matched, runtime.tasks.length);
   updateOverlay();
-  if (runtime.tasks.length) void runSequentially();
+  if (runtime.tasks.length) void runSequentially(operation);
   return publicStatus();
 }
 
 async function start(profile, options = {}) {
+  if (options.operationId !== undefined && (options.operationId !== runtime.operation?.id || runtime.operation.controller.signal.aborted)) {
+    return { status: "stopped", operationId: options.operationId };
+  }
   if (["running", "paused", "reviewing", "preparing"].includes(runtime.status)) return publicStatus();
-  runtime.failedFields = [];
+  const operation = runtime.status === "prepared" && !runtime.operation?.controller.signal.aborted ? runtime.operation : beginOperation();
   runtime.usedEntryKeys = new Set();
   runtime.profile = profile;
-  const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
-  runtime.attachments = Object.fromEntries(Object.keys(attachments).map((kind) => [kind, runtime.attachments[kind]]));
-  const uploadSummary = options.autoUpload ? await uploadStoredAttachments(attachments) : { resumeUploaded: false };
-  const effectiveOptions = {
-    ...options,
-    overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded)
-  };
-  runtime.options = {
-    aiMappings: effectiveOptions.aiMappings,
-    aiSectionMappings: effectiveOptions.aiSectionMappings,
-    useAiSemantics: Boolean(effectiveOptions.useAiSemantics),
-    overwrite: effectiveOptions.overwrite,
-    delay: effectiveOptions.delay,
-    autoUpload: false
-  };
-  runtime.stopRequested = false;
-  runtime.pauseRequested = false;
-  if (uploadSummary.resumeUploaded && activateReview(profile, effectiveOptions)) return publicStatus();
   runtime.status = "preparing";
   runtime.currentLabel = "正在准备页面字段…";
   updateOverlay();
-  return beginSequentialRun(profile, effectiveOptions);
+  try {
+    const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
+    runtime.attachments = Object.fromEntries(Object.keys(attachments).map((kind) => [kind, runtime.attachments[kind]]));
+    const uploadSummary = options.autoUpload ? await uploadStoredAttachments(attachments, operation) : { resumeUploaded: false };
+    await checkpoint(operation);
+    const effectiveOptions = { ...options, overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded) };
+    runtime.options = {
+      aiMappings: effectiveOptions.aiMappings,
+      aiSectionMappings: effectiveOptions.aiSectionMappings,
+      useAiSemantics: Boolean(effectiveOptions.useAiSemantics),
+      overwrite: effectiveOptions.overwrite,
+      delay: effectiveOptions.delay,
+      autoUpload: false
+    };
+    if (uploadSummary.resumeUploaded && activateReview(profile, effectiveOptions)) return publicStatus();
+    return await beginSequentialRun(profile, effectiveOptions, operation);
+  } catch (error) {
+    return operationFailure(error, operation);
+  }
 }
 
 async function continueReview(semanticOptions = {}) {
+  if (semanticOptions.operationId !== undefined && (semanticOptions.operationId !== runtime.operation?.id || runtime.operation.controller.signal.aborted)) {
+    return { status: "stopped", operationId: semanticOptions.operationId };
+  }
   if (runtime.status !== "reviewing" || !runtime.profile) return publicStatus();
   clearReviewHighlight();
   runtime.review = null;
@@ -1703,7 +1893,12 @@ async function continueReview(semanticOptions = {}) {
     overwrite: true,
     rescanAfterReview: true
   };
-  return beginSequentialRun(runtime.profile, runtime.options);
+  const operation = runtime.operation;
+  try {
+    return await beginSequentialRun(runtime.profile, runtime.options, operation);
+  } catch (error) {
+    return operationFailure(error, operation);
+  }
 }
 
 function targetFromElement(element) {
@@ -1765,15 +1960,18 @@ function resume() {
 function stop() {
   runtime.stopRequested = true;
   runtime.pauseRequested = false;
+  runtime.operation?.controller.abort();
+  runtime.preparePromise = null;
   if (runtime.status === "reviewing") {
     clearReviewHighlight();
     runtime.review = null;
     runtime.reviewPending = false;
     runtime.resumeUploadChanged = false;
-    runtime.status = "stopped";
-    runtime.currentLabel = "已停止，尚未继续自动填写";
-    updateOverlay();
   }
+  runtime.status = "stopped";
+  runtime.currentLabel = "已停止填写";
+  updateOverlay();
+
   return publicStatus();
 }
 

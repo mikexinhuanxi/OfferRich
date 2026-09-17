@@ -95,13 +95,25 @@ function normalizeText(value) {
     .replace(/[\s\p{P}\p{S}_]+/gu, "");
 }
 
+function normalizeValue(value) {
+  return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+const VALUE_EQUIVALENTS = [
+  ["CET-4（四级）", "CET-4", "CET4", "英语四级", "大学英语四级", "四级"],
+  ["CET-6（六级）", "CET-6", "CET6", "英语六级", "大学英语六级", "六级"]
+].map((values) => new Set(values.map(normalizeValue)));
+
 function valueMatches(value, ...candidates) {
-  const wanted = normalizeText(value);
+  const wanted = normalizeValue(value);
   if (!wanted) return false;
-  return candidates
-    .map(normalizeText)
-    .filter(Boolean)
-    .some((candidate) => candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate));
+  return candidates.map(normalizeValue).filter(Boolean).some((candidate) => {
+    if (candidate === wanted) return true;
+    if (VALUE_EQUIVALENTS.some((values) => values.has(wanted) && values.has(candidate))) return true;
+    // 仅接受明确的省/市后缀省略，不把名称前缀或区县简称当作相等。
+    return /[省市]$/.test(wanted) && wanted.slice(0, -1) === candidate
+      || /[省市]$/.test(candidate) && candidate.slice(0, -1) === wanted;
+  });
 }
 
 function camelWords(value) {
