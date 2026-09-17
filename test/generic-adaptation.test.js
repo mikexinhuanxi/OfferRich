@@ -185,3 +185,78 @@ test('动态重扫保留本次已写入节点的经历绑定，节点或值改�
   form.metadata.currentValue = '其他';
   assert.equal(matcher.matchEntriesToTargets(source, [form, school], 70, { confirmedBindings }).length, 0);
 });
+
+function educationFields(specs) {
+  return specs.map(([label, value = '', record, root = 'page', section]) => ({
+    ...target(label), repeatGroupKey: record, sectionInstanceKey: section,
+    metadata: { ...target(label).metadata, sectionContext: '教育经历', currentValue: value, rootContext: root }
+  }));
+}
+const educationEntries = records => matcher.buildProfileEntries({ education: records }, schema);
+
+test('结构模型记录 Section、Record、Field 及绑定来源，不带资料值', () => {
+  const fields = educationFields([['学校', '', 'a'], ['专业', '', 'a'], ['学校', '', 'b'], ['专业', '', 'b']]);
+  const source = educationEntries([{ schoolName: '甲大学', major: '计算机' }, { schoolName: '乙大学', major: '数学' }]);
+  matcher.matchEntriesToTargets(source, fields);
+  const graph = matcher.formStructure(fields);
+  assert.equal(graph.length, 1); assert.equal(graph[0].records.length, 2);
+  assert.deepEqual(graph[0].records.map(record => record.sourceRecord), ['education.0', 'education.1']);
+  assert.deepEqual(graph[0].records[1].fields.map(field => field.sourceField), ['education.1.schoolName', 'education.1.major']);
+  assert.equal(JSON.stringify(graph).includes('甲大学'), false);
+});
+test('部分字段无容器不推翻其余物理记录，也不按邻近位置跨记录绑定', () => {
+  const fields = educationFields([['专业', '', 'a'], ['专业', '', 'b'], ['开始时间']]);
+  const matches = matcher.matchEntriesToTargets(educationEntries([{ major: '计算机' }, { major: '数学' }]), fields);
+  assert.deepEqual(matches.map(match => match.sourceKey), ['education.0.major', 'education.1.major']);
+  assert.equal(fields[2].repeatSkip, true);
+});
+test('不同 iframe 使用同一记录键仍拆为独立记录', () => {
+  const fields = educationFields([['专业', '', 'record', 'frame:a'], ['专业', '', 'record', 'frame:b']]);
+  const matches = matcher.matchEntriesToTargets(educationEntries([{ major: '计算机' }, { major: '数学' }]), fields);
+  assert.deepEqual(matches.map(match => match.entry.value), ['计算机', '数学']);
+  assert.equal(matcher.formStructure(fields).length, 2);
+});
+test('同标题的独立分区保留实例边界，不把字段合进另一分区记录', () => {
+  const fields = educationFields([['学校', '', null, 'page', 'first'], ['专业', '', null, 'page', 'second']]);
+  const matches = matcher.matchEntriesToTargets(educationEntries([{ schoolName: '甲大学', major: '计算机' }]), fields);
+  assert.deepEqual(matches.map(match => match.entry.fieldId), ['schoolName']);
+  assert.equal(fields[1].repeatSkip, true);
+});
+test('已有经历顺序颠倒时整组随证据绑定而非按网页序号', () => {
+  const fields = educationFields([['学校', '乙大学', 'a'], ['专业', '', 'a'], ['学校', '甲大学', 'b'], ['专业', '', 'b']]);
+  const matches = matcher.matchEntriesToTargets(educationEntries([{ schoolName: '甲大学', major: '计算机' }, { schoolName: '乙大学', major: '数学' }]), fields);
+  assert.deepEqual(matches.map(match => match.entry.value), ['乙大学', '数学', '甲大学', '计算机']);
+});
+test('同段学校与专业分别指向不同资料时整段跳过', () => {
+  const fields = educationFields([['学校', '甲大学', 'a'], ['专业', '数学', 'a']]);
+  assert.equal(matcher.matchEntriesToTargets(educationEntries([{ schoolName: '甲大学', major: '计算机' }, { schoolName: '乙大学', major: '数学' }]), fields).length, 0);
+  assert.ok(fields.every(field => field.repeatSkip));
+});
+test('两个网页记录争用同一资料时不将次优资料塞给后一条，也不挪给空记录', () => {
+  const fields = educationFields([['学校', '甲大学', 'a'], ['学校', '甲大学', 'b'], ['学校', '', 'c']]);
+  const matches = matcher.matchEntriesToTargets(educationEntries([{ schoolName: '甲大学' }, { schoolName: '乙大学' }]), fields);
+  assert.deepEqual(matches.map(match => match.entry.value), ['乙大学']);
+  assert.ok(fields.slice(0, 2).every(field => field.repeatSkip));
+});
+test('缺少记录边界的日期不能绕过结构绑定由 AI 猜选', () => {
+  const fields = educationFields([['开始时间']]);
+  const source = educationEntries([{ dateRange: { startDate: '2020-09-01' } }]);
+  const rules = matcher.matchEntriesToTargets(source, fields);
+  const merged = matcher.mergeAiMappings(source, fields, rules, [{ targetIndex: 0, entryKey: 'education.0.dateRange.startDate', confidence: 1 }]);
+  assert.equal(merged.length, 0); assert.equal(fields[0].repeatSkip, true);
+});
+test('结构重扫不会沿用已变更的网页记录绑定', () => {
+  const source = educationEntries([{ schoolName: '甲大学' }, { schoolName: '乙大学' }]);
+  const fields = educationFields([['学校', '甲大学', 'a']]);
+  matcher.matchEntriesToTargets(source, fields);
+  assert.equal(fields[0].structure.sourceRecord, 'education.0');
+  fields[0].metadata.currentValue = '乙大学';
+  matcher.matchEntriesToTargets(source, fields);
+  assert.equal(fields[0].structure.sourceRecord, 'education.1');
+});
+
+test('两个重复开始日期不冒充开始和结束双证据', () => {
+  const fields = educationFields([['开始时间', '2020-09-01', 'a'], ['开始时间', '2020-09-01', 'a']]);
+  const source = educationEntries([{ dateRange: { startDate: '2020-09-01', endDate: '2024-06-30' } }]);
+  assert.equal(matcher.matchEntriesToTargets(source, fields).length, 0);
+});

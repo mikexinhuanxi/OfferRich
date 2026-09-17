@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.6.1";
+const CONTENT_RUNTIME_VERSION = "1.7.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -363,8 +363,11 @@ function metadataFor(element, controlType, container = getFieldContainer(element
 }
 
 function repeatGroupKeyForElement(element) {
+  // 显式索引属于网页记录身份，不直接当成本地资料序号。
+  const indexedName = String(element?.getAttribute?.('name') || '').match(/^(.+?)(?:\[(\d+)\]|\.(\d+)\.)(?:\.?[a-zA-Z_]|\[)/);
+  if (indexedName) return `${rootContext(element)}:name:${indexedName[1]}:${indexedName[2] ?? indexedName[3]}`;
   const fieldOnlyPattern = /(?:^|[-_])(form[-_]?item|field)(?:[-_]|$)/i;
-  const recordPattern = /(?:^|[-_])(item|entry|record|row|group|card)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:item|entry|record|row|card)/i;
+  const recordPattern = /(?:^|[-_])(item|entry|record|card)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:item|entry|record|row|card)/i;
   const sectionPattern = /(?:^|[-_])(section|panel|block|container|list)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:section|panel|block|list)/i;
   const indexedControl = element?.hasAttribute?.("data-index") || element?.hasAttribute?.("data-item-index")
     ? element
@@ -481,6 +484,16 @@ function collectTargets() {
     });
   }
 
+  for (const target of targets) {
+    // 同一文档中标题相同的两个独立区域仍是两个 Section 实例。
+    for (let node = target.element.parentElement; node && node !== document.body; node = node.parentElement) {
+      const heading = node.querySelector?.(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > legend,:scope > .section-title');
+      if (heading && knownSectionTitle(textOf(heading))) {
+        target.sectionInstanceKey = `section:${nodeId(node)}`;
+        break;
+      }
+    }
+  }
   const occurrences = new Map();
   for (const target of targets) {
     const base = `${rootContext(target.element)}|${SiteMappings.signature(target.metadata)}`;
@@ -1644,6 +1657,7 @@ function analyze(profile, options = {}) {
     !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target))
   );
   const analysis = {
+    structure: globalThis.OfferFieldMatcher.formStructure(targets),
     entries,
     targets,
     matches,
@@ -1704,6 +1718,8 @@ function pendingRepeatableEntries(analysis, section) {
   if (!pendingItems.length) return [];
 
   const sectionTargets = analysis.targets.filter((target) => sectionMatchesTarget(section, target));
+  // 无法绑定已有记录不等于网页缺少记录，不能因此自动补建重复经历。
+  if (sectionTargets.some(target => target.structure?.binding === 'unresolved')) return [];
   const sectionHasMatches = analysis.matches.some((match) => match.entry.sectionId === section.id);
   if (!sectionTargets.length && !sectionHasMatches) return pendingItems;
   const availableTargets = sectionTargets.length ? sectionTargets : analysis.targets;

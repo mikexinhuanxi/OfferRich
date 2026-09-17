@@ -29,6 +29,8 @@ function harness() {
       return selector.split(',').some(part => {
         const s = part.trim();
         if (s === 'input') return this.tagName === 'INPUT';
+        if (s.startsWith('input:not(')) return this.tagName === 'INPUT'
+          && ![...s.matchAll(/:not\(\[type="([^"]+)"\]\)/g)].some(match => this.type === match[1]);
         if (s === 'select') return this.tagName === 'SELECT';
         if (s === 'textarea') return this.tagName === 'TEXTAREA';
         if (s.startsWith('.')) return this.className.split(' ').includes(s.slice(1));
@@ -74,7 +76,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
@@ -731,4 +733,30 @@ test('日期直接输入后的等待阶段停止，不再打开日历', async ()
   h.setTick(() => h.api.stop());
   await assert.rejects(h.api.fillTarget(h.target(input), { fieldType: 'date', value: '2001-03-24' }, { automatic: true }), { name: 'AbortError' });
   assert.equal(input.clicks, 0); assert.equal(surface.clicks, 0);
+});
+
+
+test('显式控件 name 索引把乱序字段归入同一网页记录，不直接绑定本地序号', () => {
+  const h = harness();
+  const school = new h.Input({ name: 'education[7].schoolName' });
+  const major = new h.Input({ name: 'education[7].major' });
+  const other = new h.Input({ name: 'education[2].major' });
+  assert.equal(h.api.repeatGroupKeyForElement(school), h.api.repeatGroupKeyForElement(major));
+  assert.notEqual(h.api.repeatGroupKeyForElement(school), h.api.repeatGroupKeyForElement(other));
+});
+test('记录内部普通布局 row 不拆断父级经历记录', () => {
+  const h = harness(); const record = new h.Element({ class: 'education-record' });
+  const rowA = new h.Element({ class: 'form-row' }); const rowB = new h.Element({ class: 'form-row' });
+  record.append(rowA); record.append(rowB);
+  const school = new h.Input(); const major = new h.Input(); const start = new h.Input(); const end = new h.Input();
+  rowA.append(school); rowA.append(major); rowB.append(start); rowB.append(end);
+  assert.equal(h.api.repeatGroupKeyForElement(school), record);
+  assert.equal(h.api.repeatGroupKeyForElement(start), record);
+});
+
+test('已有记录结构未确认时不把未匹配资料当成缺少经历而自动新增', () => {
+  const h = harness();
+  const analysis = { entries: [{ key: 'education.0.schoolName', sectionId: 'education', value: '甲大学' }], matches: [],
+    targets: [{ metadata: { label: '学校', sectionContext: '教育经历' }, structure: { binding: 'unresolved' } }] };
+  assert.equal(h.api.pendingRepeatableEntries(analysis, { id: 'education', title: '教育经历' }).length, 0);
 });

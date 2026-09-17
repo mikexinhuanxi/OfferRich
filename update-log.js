@@ -3,6 +3,17 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.7.0": Object.freeze({
+    title: "重复经历结构化绑定",
+    date: "2026-09-17",
+    summary: "先确认分区、经历记录和字段，再将同一段经历整体绑定到一条简历资料，减少重复字段串填。",
+    items: Object.freeze([
+      "分开识别分区实例、记录容器和字段，支持控件名称中的记录索引，并隔离不同 iframe 和独立区域。",
+      "已有经历根据同分区内的内容证据绑定，空记录按剩余资料顺序分配；网页序号不直接等于简历序号。",
+      "记录证据冲突、多个网页记录争用同一资料或无法确认记录边界时整段留待处理，AI 不绕过绑定。",
+      "修复普通布局行拆断经历、重复开始日期被当作双日期证据的问题。"
+    ])
+  }),
   "1.6.1": Object.freeze({
     title: "保持备注标记不改变卡片尺寸",
     date: "2026-09-17",

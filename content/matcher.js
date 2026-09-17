@@ -303,13 +303,13 @@ function sectionTitleMatches(sectionId, text, fallbackTitles = []) {
 }
 
 const REPEATABLE_ANCHOR_LABELS = Object.freeze({
-  education: ["学历", "学历层次", "最高学历", "学校", "院校名称", "毕业院校", "degree"],
+  education: ["学历", "学历层次", "最高学历", "教育形式", "学校", "院校名称", "毕业院校", "degree"],
   internship: ["单位名称", "公司名称", "实习单位", "公司", "company"],
   project: ["项目名称", "项目", "项目经历", "project name"],
   campusPosition: ["职务名称", "担任职务", "职位名称", "position"],
   campusActivity: ["活动名称", "实践名称", "项目/活动名称"],
   familyMember: ["姓名", "成员姓名", "name"],
-  award: ["奖项类别", "获奖类别", "奖项名称", "获奖名称"],
+  award: ["奖项类别", "获奖类别", "奖项名称", "获奖名称", "奖励名称"],
   certificate: ["证书名称", "证书", "certificate name"],
   paper: ["发表时间", "发表日期", "论文名称", "论文题目"],
   patent: ["发表时间", "发表日期", "专利名称"]
@@ -332,10 +332,6 @@ function repeatSectionIdForTarget(target) {
   if (matches.length > 1) return "";
   const aiSectionId = String(target?.aiSectionId || "");
   return REPEATABLE_SECTION_TITLES[aiSectionId] ? aiSectionId : "";
-}
-
-function sectionTargetMatches(sectionId, target) {
-  return repeatSectionIdForTarget(target) === sectionId;
 }
 
 function targetMatchesAnchorLabel(target, label) {
@@ -414,67 +410,83 @@ function repeatableRecords(entries) {
   return [...records.values()].sort((a, b) => a.entries[0].order - b.entries[0].order);
 }
 
+// Section → Record → Field：物理容器优先；无容器时仅在同一分区实例内使用锚点。
 function repeatTargetGroups(entries, targets) {
   const groups = [];
-  const assignedTargets = new Set();
-  const orderedTargets = [...targets].sort((a, b) => Math.abs(a.top - b.top) > 4
-    ? a.top - b.top
-    : a.left - b.left);
-
-  for (const [sectionId, anchorLabels] of Object.entries(REPEATABLE_ANCHOR_LABELS)) {
-    const sectionTargets = orderedTargets.filter((target) =>
-      !assignedTargets.has(target) && sectionTargetMatches(sectionId, target)
-    );
-    if (!sectionTargets.length) continue;
-
-    if (sectionTargets.every(hasRepeatGroupKey)) {
-      const physicalGroups = new Map();
-      for (const target of sectionTargets) {
-        const key = target.repeatGroupKey;
-        if (!physicalGroups.has(key)) physicalGroups.set(key, []);
-        physicalGroups.get(key).push(target);
+  const sections = new Map();
+  const ordered = [...targets].sort((a, b) => Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left);
+  for (const target of ordered) {
+    const sectionId = repeatSectionIdForTarget(target);
+    if (!sectionId) continue;
+    const sectionKey = `${target.metadata?.rootContext || 'page'}|${sectionId}|${target.sectionInstanceKey || 'default'}`;
+    if (!sections.has(sectionKey)) sections.set(sectionKey, { sectionId, targets: [] });
+    sections.get(sectionKey).targets.push(target);
+  }
+  for (const [sectionKey, section] of sections) {
+    const { sectionId, targets: fields } = section;
+    const physical = new Map();
+    const loose = [];
+    for (const target of fields) {
+      if (!hasRepeatGroupKey(target)) { loose.push(target); continue; }
+      if (!physical.has(target.repeatGroupKey)) physical.set(target.repeatGroupKey, []);
+      physical.get(target.repeatGroupKey).push(target);
+    }
+    const records = [...physical.values()].map(targets => ({ targets, origin: 'container' }));
+    if (physical.size) {
+      // 部分字段没有容器时不推翻已确认的记录，也不按相邻位置塞进某段经历。
+      for (const target of loose) records.push({ targets: [target], origin: 'unresolved' });
+    } else {
+      const anchors = REPEATABLE_ANCHOR_LABELS[sectionId];
+      const anchor = anchors.find(label => fields.some(target => targetMatchesAnchorLabel(target, label)));
+      let current = null;
+      for (const target of fields) {
+        if (anchor && targetMatchesAnchorLabel(target, anchor)) {
+          current = { targets: [], origin: 'anchor' }; records.push(current);
+        }
+        if (current) current.targets.push(target);
+        else records.push({ targets: [target], origin: 'unresolved' });
       }
-      [...physicalGroups.values()]
-        .sort((a, b) => (a[0].top - b[0].top) || (a[0].left - b[0].left))
-        .forEach((groupTargets, repeatGroupIndex) => {
-          groupTargets.forEach((target) => {
-            target.repeatSectionId = sectionId;
-            target.repeatGroupIndex = repeatGroupIndex;
-            assignedTargets.add(target);
-          });
-          groups.push({ sectionId, repeatGroupIndex, targets: groupTargets });
-        });
-      continue;
     }
-
-    const anchorLabel = anchorLabels.find((label) => sectionTargets.some((target) => targetMatchesAnchorLabel(target, label)));
-    if (!anchorLabel) continue;
-
-    let groupIndex = 0;
-    let sawAnchor = false;
-    const sectionGroups = new Map();
-    for (const target of sectionTargets) {
-      const isAnchor = targetMatchesAnchorLabel(target, anchorLabel);
-      if (isAnchor && sawAnchor) groupIndex += 1;
-      target.repeatSectionId = sectionId;
-      target.repeatGroupIndex = groupIndex;
-      if (!sectionGroups.has(groupIndex)) sectionGroups.set(groupIndex, []);
-      sectionGroups.get(groupIndex).push(target);
-      assignedTargets.add(target);
-      if (isAnchor) sawAnchor = true;
-    }
-    for (const [repeatGroupIndex, groupTargets] of sectionGroups) {
-      groups.push({ sectionId, repeatGroupIndex, targets: groupTargets });
-    }
+    records.sort((a, b) => a.targets[0].top - b.targets[0].top || a.targets[0].left - b.targets[0].left);
+    records.forEach((record, repeatGroupIndex) => {
+      const recordKey = `${sectionKey}|record:${repeatGroupIndex}`;
+      record.targets.forEach((target, fieldIndex) => {
+        target.repeatSectionId = sectionId;
+        target.repeatGroupIndex = repeatGroupIndex;
+        target.structure = { sectionId, sectionKey, recordKey, recordIndex: repeatGroupIndex,
+          fieldKey: `${recordKey}|field:${fieldIndex}`, origin: record.origin, binding: 'unresolved' };
+      });
+      groups.push({ ...record, sectionId, sectionKey, recordKey, repeatGroupIndex });
+    });
   }
   return groups;
+}
+
+// 仅含结构与绑定标识，不携带网页值或简历值，不持久化 DOM 节点。
+function formStructure(targets) {
+  const sections = new Map();
+  for (const target of targets) {
+    const structure = target.structure;
+    if (!structure) continue;
+    if (!sections.has(structure.sectionKey)) sections.set(structure.sectionKey, {
+      key: structure.sectionKey, sectionId: structure.sectionId, records: new Map()
+    });
+    const section = sections.get(structure.sectionKey);
+    if (!section.records.has(structure.recordKey)) section.records.set(structure.recordKey, {
+      key: structure.recordKey, index: structure.recordIndex, origin: structure.origin,
+      binding: structure.binding, sourceRecord: structure.sourceRecord || null, fields: []
+    });
+    section.records.get(structure.recordKey).fields.push({ key: structure.fieldKey, targetKey: target.key || '',
+      fieldId: structure.fieldId || null, sourceField: structure.sourceField || null });
+  }
+  return [...sections.values()].map(section => ({ ...section, records: [...section.records.values()] }));
 }
 
 function recordEvidenceScore(groupTargets, record) {
   let score = 0;
   let hits = 0;
   let strongHits = 0;
-  let dateHits = 0;
+  const dateFields = new Set();
   for (const target of groupTargets) {
     const currentValue = target.metadata?.currentValue;
     if (!hasUsefulCurrentValue(currentValue)) continue;
@@ -482,19 +494,21 @@ function recordEvidenceScore(groupTargets, record) {
     if (!evidenceScore) continue;
     score += evidenceScore;
     hits += 1;
-    if (record.entries.some((entry) => entry.fieldId === "dateRange"
-      && scoreEntryForTarget(entry, target) >= 70
-      && evidenceValuesMatch(currentValue, entry.value))) dateHits += 1;
+    for (const entry of record.entries) {
+      if (entry.fieldId === "dateRange" && scoreEntryForTarget(entry, target) >= 70
+        && evidenceValuesMatch(currentValue, entry.value)) dateFields.add(entry.key.split('.').at(-1));
+    }
     if (isDistinctiveEvidenceValue(currentValue)) strongHits += 1;
   }
-  return { score, hits, strongHits, dateHits };
+  return { score, hits, strongHits, dateHits: dateFields.size };
 }
 
-function setRepeatTargetBinding(group, record) {
+function setRepeatTargetBinding(group, record, reason = "evidence") {
   group.targets.forEach((target) => {
     delete target.repeatSkip;
     target.repeatSourceSectionId = record.sectionId;
     target.repeatItemIndex = record.itemIndex;
+    Object.assign(target.structure, { binding: reason, sourceRecord: record.key });
   });
 }
 
@@ -503,6 +517,7 @@ function markRepeatTargetSkipped(group) {
     delete target.repeatSourceSectionId;
     delete target.repeatItemIndex;
     target.repeatSkip = true;
+    if (target.structure) Object.assign(target.structure, { binding: 'unresolved', sourceRecord: null });
   });
 }
 
@@ -512,6 +527,7 @@ function repeatGroupHasUsefulValue(group) {
 
 function prepareRepeatTargetBindings(entries, targets, options = {}) {
   for (const target of targets) {
+    delete target.structure;
     delete target.repeatSectionId;
     delete target.repeatGroupIndex;
     delete target.repeatSourceSectionId;
@@ -523,7 +539,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
   const records = repeatableRecords(entries);
   if (!groups.length) return;
   if (!records.length) {
-    if (options.strictRepeatBinding) groups.forEach(markRepeatTargetSkipped);
+    groups.forEach(markRepeatTargetSkipped);
     return;
   }
 
@@ -546,7 +562,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
       sameSection: record.sectionId === group.sectionId
     };
   }))
-    .filter((candidate) => candidate.sameSection && candidate.score > 0 && (candidate.confirmed || candidate.strongHits > 0 || candidate.dateHits >= 2))
+    .filter((candidate) => candidate.group.origin !== "unresolved" && candidate.sameSection && candidate.score > 0 && (candidate.confirmed || candidate.strongHits > 0 || candidate.dateHits >= 2))
     .sort((a, b) => b.score - a.score
       || Number(b.sameSection) - Number(a.sameSection)
       || b.strongHits - a.strongHits
@@ -557,34 +573,48 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
   const ambiguousGroups = new Set();
   for (const group of groups) {
     const ranked = candidates.filter(candidate => candidate.group === group);
-    if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
+    const uniquelySupported = new Set();
+    for (const target of group.targets) {
+      if (!isDistinctiveEvidenceValue(target.metadata?.currentValue)) continue;
+      const supported = records.filter(record => record.sectionId === group.sectionId && currentEvidenceScore(target, record.entries) > 0);
+      if (supported.length === 1) uniquelySupported.add(supported[0].key);
+    }
+    if (uniquelySupported.size > 1 || (ranked.length > 1 && ranked[0].score - ranked[1].score < (options.recordMinimumMargin ?? 8))) {
       ambiguousGroups.add(group);
       markRepeatTargetSkipped(group);
-      group.targets.forEach(target => { target.matchIssue = "多条经历证据相同，无法确认记录"; });
+      group.targets.forEach(target => { target.matchIssue = "经历证据冲突或过于接近，无法确认记录"; });
     }
   }
-  for (const candidate of candidates) {
-    if (ambiguousGroups.has(candidate.group)) continue;
-    if (assignedGroups.has(candidate.group)) continue;
+  // 已有记录只允许唯一最佳候选；某条资料被两个网页记录同时争用时不退而绑定次优资料。
+  const preferred = groups.filter(group => !ambiguousGroups.has(group)).map(group => candidates.find(candidate => candidate.group === group)).filter(Boolean);
+  for (const candidate of preferred) {
+    const rivals = preferred.filter(other => other.record.key === candidate.record.key);
+    const bestScore = Math.max(...rivals.map(other => other.score));
+    if (candidate.score !== bestScore || rivals.filter(other => other.score === bestScore).length !== 1) {
+      ambiguousGroups.add(candidate.group);
+      markRepeatTargetSkipped(candidate.group);
+      candidate.group.targets.forEach(target => { target.matchIssue = "多个网页记录争用同一段资料，无法确认归属"; });
+      continue;
+    }
     const assignedRecords = assignedRecordsByPageSection.get(candidate.group.sectionId) || new Set();
-    if (assignedRecords.has(candidate.record.key)) continue;
-    setRepeatTargetBinding(candidate.group, candidate.record);
+    setRepeatTargetBinding(candidate.group, candidate.record, candidate.confirmed ? 'confirmed' : 'evidence');
     assignedGroups.add(candidate.group);
     assignedRecords.add(candidate.record.key);
     assignedRecordsByPageSection.set(candidate.group.sectionId, assignedRecords);
   }
 
+  const reservedRecords = new Set(candidates.filter(candidate => !assignedGroups.has(candidate.group)).map(candidate => candidate.record.key));
   for (const group of groups) {
     if (assignedGroups.has(group) || ambiguousGroups.has(group)) continue;
     const assignedRecords = assignedRecordsByPageSection.get(group.sectionId) || new Set();
     const fallback = records.find((record) =>
-      record.sectionId === group.sectionId && !assignedRecords.has(record.key)
+      record.sectionId === group.sectionId && !assignedRecords.has(record.key) && !reservedRecords.has(record.key)
     );
-    if (!fallback || repeatGroupHasUsefulValue(group)) {
+    if (group.origin === "unresolved" || !fallback || repeatGroupHasUsefulValue(group)) {
       markRepeatTargetSkipped(group);
       continue;
     }
-    setRepeatTargetBinding(group, fallback);
+    setRepeatTargetBinding(group, fallback, "empty-order");
     assignedGroups.add(group);
     assignedRecords.add(fallback.key);
     assignedRecordsByPageSection.set(group.sectionId, assignedRecords);
@@ -733,6 +763,7 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
       continue;
     }
     if (best) {
+      if (target.structure) Object.assign(target.structure, { fieldId: best.entry.fieldId, sourceField: best.sourceEntry.key });
       usageCounts.set(best.sourceEntry.key, (usageCounts.get(best.sourceEntry.key) ?? 0) + 1);
       matches.push({ entry: best.entry, sourceKey: best.sourceEntry.key, source: best.remembered ? "local" : "rule", score: best.score, target: best.target });
     } else if (!target.matchIssue) target.matchIssue = target.repeatSkip ? "经历记录无法可靠绑定" : "没有足够明确的字段匹配";
@@ -742,6 +773,7 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
 
 function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfidence = 0.78, options = {}) {
   prepareRepeatTargetBindings(entries, targets, options);
+  for (const match of ruleMatches) if (match.target.structure) Object.assign(match.target.structure, { fieldId: match.entry.fieldId, sourceField: match.sourceKey || match.entry.key });
   const merged = [...ruleMatches];
   const usedTargets = new Set(ruleMatches.map((match) => match.target));
   const usageCounts = new Map();
@@ -763,6 +795,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
     const usageIndex = usageCounts.get(sourceEntry.key) ?? 0;
     const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
     if (!entry) continue;
+    if (target.structure) Object.assign(target.structure, { fieldId: entry.fieldId, sourceField: sourceEntry.key });
     merged.push({
       entry,
       sourceKey: sourceEntry.key,
@@ -781,6 +814,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
 
 globalThis.OfferFieldMatcher = Object.freeze({
   buildProfileEntries,
+  formStructure,
   matchEntriesForTitle,
   matchEntryForTitle,
   matchEntriesToTargets,
