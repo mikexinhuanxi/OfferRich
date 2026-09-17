@@ -49,3 +49,10 @@
 - 原因：旧识别顺序把 `og:site_name` 和 hostname 作为公司候选，缺少职位页结构化数据、标题解析和招聘平台名称过滤。
 - 规则：优先使用职位页公司节点和 `JobPosting.hiringOrganization`，再使用职位标题/元数据候选；平台名称必须排除，无法确认时公司字段留空，hostname 只能继续作为独立链接保存。
 - 证据：`company-bookmarks.js` 的 `detectCompanyFromPageData()`、`content/floating-ui.js` 的 `detectCompanyContext()` 及投递记录公司识别回归；真实招聘页面兼容性仍需单独验证。
+
+## LES-009：组件下拉必须同时验证事件链和选中值 DOM
+
+- 现象：华电 Semi Select 展开了弹层，但页面未完成选中，自动流程随后处理下一项。
+- 原因：通用点击只有 mouse 事件，且选中值读取器不认识 `.semi-select-selection-text`；组件即使更新也会被误判失败。
+- 规则：组件适配必须基于真实页面确认弹层归属、选项节点和选中值节点；发送完整 pointer/mouse 事件，等待选中值稳定回显。补点子节点只允许在原唯一候选仍可见时进行。
+- 证据：华电网申页只读 DOM、`clickLikeUser()`、`comboboxSelectedText()`、`fillCustomCombobox()` 与 Semi 回归；修复后的真实整轮填写仍由用户验证。

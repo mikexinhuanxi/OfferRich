@@ -3,6 +3,16 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.4.2": Object.freeze({
+    title: "修复 Semi 下拉框只展开不选中",
+    date: "2026-09-17",
+    summary: "修复部分网申下拉框展开后没有完成选择、填写流程却继续处理下一项的问题。",
+    items: Object.freeze([
+      "补充 Semi Select 的选中值读取，选项实际选中后可以被正确确认。",
+      "模拟点击补齐 pointer 事件，兼容依赖完整指针事件序列的下拉组件。",
+      "父选项点击后仍未选中且同一选项仍可见时，补点选项文字节点；不会盲点其他候选。"
+    ])
+  }),
   "1.4.1": Object.freeze({
     title: "修复填写启动时识别提示卡住",
     date: "2026-09-17",

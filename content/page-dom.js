@@ -66,7 +66,8 @@ function visible(element) {
   return true;
 }
 function event(element, type, kind = 'Event', init = {}) {
-  const view = viewOf(element); const Constructor = view[kind] || globalThis[kind];
+  const view = viewOf(element);
+  const Constructor = view[kind] || globalThis[kind] || view.MouseEvent || globalThis.MouseEvent || view.Event || globalThis.Event;
   return new Constructor(type, { bubbles: true, composed: true, ...init, ...(kind === 'MouseEvent' ? { view } : {}) });
 }
 globalThis.OfferPageDom = Object.freeze({ snapshot, queryAll, rootOf, byId, viewOf, rect, visible, event, isExtensionNode });

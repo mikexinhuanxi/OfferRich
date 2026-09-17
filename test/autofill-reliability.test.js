@@ -469,3 +469,51 @@ test('已有自定义多选标签不会因为搜索框为空而被覆盖', () =>
   surface.append(input); surface.append(chip);
   assert.equal(h.api.hasExistingValue(h.target(input)), true);
 });
+
+test('Semi Select 读取实际选择文本，忽略空占位文本', () => {
+  const h = harness();
+  const surface = new h.Element({ class: 'semi-select' });
+  const selected = new h.Element({ class: 'semi-select-selection-text' });
+  selected.textContent = '是';
+  surface.append(selected);
+  assert.equal(h.api.targetReflectsValue(h.target(surface, 'combobox'), '是'), true);
+
+  selected.className = 'semi-select-selection-text semi-select-selection-placeholder semi-select-selection-text-inactive';
+  selected.textContent = '请选择';
+  assert.equal(h.api.targetReflectsValue(h.target(surface, 'combobox'), '请选择'), false);
+});
+
+test('自定义下拉点击包含 pointer 与 mouse 事件序列', async () => {
+  const h = harness();
+  const input = new h.Input({ role: 'combobox', 'aria-controls': 'popup' });
+  const panel = new h.Element({ role: 'listbox' });
+  const option = new h.Element({ role: 'option' });
+  option.textContent = '是';
+  panel.append(option);
+  h.nodes.set('popup', panel);
+  h.panels.push(panel);
+  option.onClick = () => { input.readOnly = true; input.value = '是'; };
+  assert.equal(await h.api.fillCustomCombobox(h.target(input, 'combobox'), '是'), true);
+  assert.deepEqual(option.events.slice(0, 4), ['pointerdown', 'mousedown', 'pointerup', 'mouseup']);
+});
+
+test('Semi Select 父选项未触发选择时补点文字节点', async () => {
+  const h = harness();
+  const surface = new h.Element({ class: 'semi-select', role: 'combobox', 'aria-controls': 'popup' });
+  const selection = new h.Element({ class: 'semi-select-selection-text semi-select-selection-placeholder semi-select-selection-text-inactive' });
+  surface.append(selection);
+  const panel = new h.Element({ role: 'listbox' });
+  const option = new h.Element({ class: 'semi-select-option', role: 'option' });
+  const text = new h.Element({ class: 'semi-select-option-text' });
+  text.textContent = '否';
+  option.textContent = '否';
+  option.append(text); panel.append(option);
+  h.nodes.set('popup', panel); h.panels.push(panel);
+  text.onClick = () => {
+    selection.className = 'semi-select-selection-text';
+    selection.textContent = '否';
+  };
+  assert.equal(await h.api.fillCustomCombobox(h.target(surface, 'combobox'), '否'), true);
+  assert.equal(option.clicks, 1);
+  assert.equal(text.clicks, 1);
+});

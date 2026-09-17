@@ -7,7 +7,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.4.1");
+  assert.equal(manifest.version, "1.4.2");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -42,6 +42,8 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(background, /details\.reason !== "update"/);
   assert.match(background, /UPDATE_LOG_STORAGE_KEY/);
   assert.match(background, /chrome\.runtime\.openOptionsPage/);
+  assert.match(updateLog, /"1\.4\.2"/);
+  assert.match(updateLog, /修复 Semi 下拉框只展开不选中/);
   assert.match(updateLog, /"1\.4\.1"/);
   assert.match(updateLog, /修复填写启动时识别提示卡住/);
   assert.match(updateLog, /"1\.4\.0"/);

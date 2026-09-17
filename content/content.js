@@ -739,7 +739,11 @@ async function clickLikeUser(element, operation) {
   await checkpoint(operation);
   try { element.focus?.({ preventScroll: true }); } catch {}
   checkOperation(operation);
+  element.dispatchEvent(pageEvent(element, "pointerdown", "PointerEvent", { cancelable: true, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+  checkOperation(operation);
   element.dispatchEvent(pageEvent(element, "mousedown", "MouseEvent", { cancelable: true }));
+  checkOperation(operation);
+  element.dispatchEvent(pageEvent(element, "pointerup", "PointerEvent", { cancelable: true, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
   checkOperation(operation);
   element.dispatchEvent(pageEvent(element, "mouseup", "MouseEvent", { cancelable: true }));
   checkOperation(operation);
@@ -763,11 +767,17 @@ function comboboxSurface(element) {
 
 function comboboxSelectedText(element) {
   const surface = comboboxSurface(element);
-  const selected = surface.querySelector?.([
+  const selected = Array.from(surface.querySelectorAll?.([
     ".ant-select-selection-selected-value", ".ant-cascader-picker-label",
     ".ant-select-selection-item", "[class*='selection-item']",
-    "[class*='selected-value']", "[aria-selected='true']"
-  ].join(","));
+    "[class*='selected-value']",
+    ".semi-select-selection-text",
+    "[aria-selected='true']"
+  ].join(",")) || []).find((candidate) => {
+    const className = typeof candidate.className === "string" ? candidate.className : "";
+    return !/\bsemi-select-selection-(?:placeholder|text-inactive)\b/.test(className)
+      && String(candidate.value ?? textOf(candidate)).trim();
+  });
   const selectedValue = String(selected?.value ?? textOf(selected)).trim();
   const ariaValue = element.getAttribute("aria-valuetext") || surface.getAttribute("aria-valuetext") || "";
   if (selectedValue || ariaValue) return selectedValue || ariaValue;
@@ -954,7 +964,16 @@ async function fillCustomCombobox(target, value, operation) {
   await beforeWrite(target, operation);
   chosen.scrollIntoView?.({ block: "nearest" });
   await clickLikeUser(chosen, operation);
-  return waitForValueReflection({ ...target, verifyAsCombobox: true }, value, 1200, operation);
+  const verificationTarget = { ...target, verifyAsCombobox: true };
+  if (await waitForValueReflection(verificationTarget, value, 1200, operation)) return true;
+
+  // Semi Select 的部分版本把选择处理器挂在文字节点；父 option 收到脚本点击时
+  // 可能只保持弹层展开。仅在第一次点击后仍未选中且同一选项仍可见时补点文字节点。
+  const retryOption = await waitForCustomOption(value, scope, 240, operation);
+  const retrySurface = retryOption?.querySelector?.(".semi-select-option-text");
+  if (!retrySurface || !isVisible(retrySurface)) return false;
+  await clickLikeUser(retrySurface, operation);
+  return waitForValueReflection(verificationTarget, value, 1200, operation);
 }
 
 async function fillCustomRegionCombobox(target, entry, operation) {
