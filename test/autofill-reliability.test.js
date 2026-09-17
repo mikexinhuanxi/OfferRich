@@ -74,7 +74,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
@@ -438,7 +438,7 @@ test('月份与年份控件按实际粒度验证，日期控件不接受截短�
 test('月份面板选择后只点击对应日历的确认按钮并核对实际月份', async () => {
   const h = harness();
   const surface = new h.Element({ class: 'ant-picker' });
-  const input = new h.Input({ placeholder: '选择月份' });
+  const input = new h.Input({ placeholder: '选择月份' }); input.readOnly = true;
   surface.append(input);
   const panel = new h.Element();
   const cell = new h.Element(); cell.textContent = '六月';
@@ -626,4 +626,109 @@ test('两个独立 Semi 同名选项去重后仍然拒绝猜选', async () => {
   }
   await assert.rejects(h.api.fillTarget(target, { value: '男' }), { code: 'OPTION_AMBIGUOUS' });
   assert.equal(panel.children.reduce((sum, option) => sum + option.clicks, 0), 0);
+});
+
+for (const actual of ['2001年03月24日', '2001/3/24', '2001-03-24T00:00:00', '2001-03-24T00:00:00Z']) {
+  test(`日期语义验证接受 ${actual}`, () => {
+    const h = harness(); const input = new h.Input(); input.value = actual;
+    assert.equal(h.api.targetReflectsValue({ ...h.target(input), expectedFieldType: 'date' }, '2001-03-24'), true);
+    input.value = actual.replace('2001', '2021');
+    assert.equal(h.api.targetReflectsValue({ ...h.target(input), expectedFieldType: 'date' }, '2001-03-24'), false);
+  });
+}
+test('日期拒绝不存在的日期与额外文本', () => {
+  const h = harness(); const input = new h.Input();
+  const target = { ...h.target(input), expectedFieldType: 'date' };
+  for (const actual of ['2023-02-29', '2024-02-29 extra', '2024-02']) {
+    input.value = actual; assert.equal(h.api.targetReflectsValue(target, '2024-02-29'), false);
+  }
+});
+test('Semi 日期可输入路径按格式写入并等待回显，无需打开日历', async () => {
+  const h = harness(); const surface = new h.Element({ class: 'semi-datepicker' });
+  const input = new h.Input({ placeholder: 'yyyy/MM/dd' }); surface.append(input);
+  assert.equal(await h.api.fillTarget(h.target(input), { value: '2001-03-24', fieldType: 'date' }), true);
+  assert.equal(input.value, '2001/03/24'); assert.equal(input.clicks, 0);
+});
+test('日期输入被网页异步清空时不能误报成功', async () => {
+  const h = harness(); const surface = new h.Element({ class: 'semi-datepicker' });
+  const input = new h.Input(); surface.append(input);
+  h.setTick(() => { input.value = ''; });
+  await assert.rejects(h.api.fillTarget(h.target(input), { value: '2001-03-24', fieldType: 'date' }), { code: 'VERIFY_FAILED' });
+});
+test('地区分隔符保留无行政区后缀的层级', () => {
+  const h = harness();
+  for (const value of ['河北/石家庄/长安区', '河北 石家庄 长安区', '河北 → 石家庄 → 长安区']) {
+    assert.deepEqual(Array.from(h.matcher.splitRegionValue(value)), ['河北', '石家庄', '长安区']);
+  }
+});
+function regionFixture(h, selected, leafOnly = true) {
+  const surface = new h.Element({ class: 'semi-cascader', 'aria-controls': 'regions' });
+  const input = new h.Input(); surface.append(input);
+  const panel = new h.Element({ class: 'semi-cascader-popover' }); h.nodes.set('regions', panel);
+  const names = ['河北省', '石家庄市', '长安区']; const nodes = [];
+  function add(depth) {
+    const column = new h.Element({ class: 'semi-cascader-option-list' });
+    const option = new h.Element({ class: 'semi-cascader-option' }); option.textContent = names[depth];
+    column.append(option); panel.append(column); nodes.push(option);
+    option.onClick = () => {
+      if (selected) option.attrs['aria-selected'] = 'true';
+      if (depth < 2) add(depth + 1);
+      else input.attrs['aria-valuetext'] = leafOnly ? names[2] : names.join(' / ');
+    };
+  }
+  add(0);
+  return { input, nodes, entry: { fieldType: 'region', fieldId: 'birthPlace', value: names.join('/') } };
+}
+test('Semi 三级地区选择按列执行，末级显示需要每层选中证据', async () => {
+  const h = harness(); const { input, nodes, entry } = regionFixture(h, true);
+  assert.equal(await h.api.fillTarget(h.target(input), entry), true);
+  assert.deepEqual(nodes.map(node => node.clicks), [1, 1, 1]);
+});
+test('地区仅有末级文字而无选中证据时保守失败', async () => {
+  const h = harness(); const { input, entry } = regionFixture(h, false);
+  await assert.rejects(h.api.fillTarget(h.target(input), entry), { code: 'VERIFY_FAILED', driver: 'region-cascader' });
+});
+test('地区完整回显不依赖组件选中 class', async () => {
+  const h = harness(); const { input, entry } = regionFixture(h, false, false);
+  assert.equal(await h.api.fillTarget(h.target(input), entry), true);
+});
+test('日历无完整标题时只接受当前月唯一日期，排除相邻月份', () => {
+  const h = harness(); const panel = new h.Element();
+  const day = new h.Element({ class: 'ant-picker-cell ant-picker-cell-in-view', role: 'gridcell' }); day.textContent = '24';
+  const adjacent = new h.Element({ class: 'ant-picker-cell', role: 'gridcell' }); adjacent.textContent = '24';
+  panel.append(day); panel.append(adjacent);
+  assert.equal(h.api.findCalendarDay(panel, { year: 2001, month: 3, day: 24 }), day);
+  day.attrs['aria-disabled'] = 'true';
+  assert.equal(h.api.findCalendarDay(panel, { year: 2001, month: 3, day: 24 }), null);
+});
+test('只读日期从年面板到月面板再选日期并最终验证', async () => {
+  const h = harness(); const surface = new h.Element({ class: 'ant-picker' });
+  const input = new h.Input(); input.readOnly = true; surface.append(input);
+  const panel = new h.Element(); let stage = 'day'; let year = 2026; let month = 9; let open = false;
+  const header = new h.Element(); const monthHeader = new h.Element();
+  const yearCell = new h.Element(); yearCell.textContent = '2001';
+  const monthCell = new h.Element(); monthCell.textContent = '三月';
+  const day = new h.Element({ class: 'ant-picker-cell ant-picker-cell-in-view', title: '2001-03-24' });
+  input.onClick = () => { open = true; };
+  header.onClick = () => { stage = 'year'; };
+  yearCell.onClick = () => { year = 2001; stage = 'month'; };
+  monthCell.onClick = () => { month = 3; stage = 'day'; };
+  day.onClick = () => { input.value = '2001年3月24日'; open = false; };
+  panel.querySelectorAll = selector => selector.includes('year-panel') ? (stage === 'year' ? [yearCell] : [])
+    : selector.includes('month-panel') ? (stage === 'month' ? [monthCell] : []) : stage === 'day' ? [day] : [];
+  panel.querySelector = selector => {
+    header.textContent = String(year); monthHeader.textContent = String(month);
+    if (selector.includes('ok')) return null;
+    return selector.includes('year') || selector.includes('decade') ? header : monthHeader;
+  };
+  h.context.document.querySelectorAll = () => open ? [panel] : [];
+  assert.equal(await h.api.fillTarget(h.target(input), { fieldType: 'date', value: '2001-03-24' }), true);
+  assert.deepEqual([header.clicks, yearCell.clicks, monthCell.clicks, day.clicks], [1, 1, 1, 1]);
+});
+test('日期直接输入后的等待阶段停止，不再打开日历', async () => {
+  const h = harness(); const surface = new h.Element({ class: 'ant-picker' });
+  const input = new h.Input(); surface.append(input);
+  h.setTick(() => h.api.stop());
+  await assert.rejects(h.api.fillTarget(h.target(input), { fieldType: 'date', value: '2001-03-24' }, { automatic: true }), { name: 'AbortError' });
+  assert.equal(input.clicks, 0); assert.equal(surface.clicks, 0);
 });

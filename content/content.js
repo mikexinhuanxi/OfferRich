@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.5.1";
+const CONTENT_RUNTIME_VERSION = "1.5.2";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -755,7 +755,7 @@ async function clickLikeUser(element, operation) {
 }
 
 function comboboxSurface(element) {
-  const component = element.closest(".ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.t-select,.vxe-select");
+  const component = element.closest(".ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.semi-cascader,.t-select,.vxe-select");
   if (component) return component;
   let node = element;
   for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
@@ -775,7 +775,7 @@ function comboboxSelectedText(element) {
     ".ant-select-selection-selected-value", ".ant-cascader-picker-label",
     ".ant-select-selection-item", "[class*='selection-item']",
     "[class*='selected-value']",
-    ".semi-select-selection-text",
+    ".semi-select-selection-text", ".semi-cascader-selection",
     "[aria-selected='true']"
   ].join(",")) || []).find((candidate) => {
     const className = typeof candidate.className === "string" ? candidate.className : "";
@@ -793,7 +793,7 @@ const CUSTOM_OPTION_ROOT_SELECTOR = [
   '[role="option"]',
   ".el-select-dropdown__item", ".el-cascader-node",
   ".ant-select-item-option", ".ant-select-dropdown-menu-item", ".ant-cascader-menu-item",
-  ".ivu-select-item", ".ivu-cascader-menu-item",
+  ".ivu-select-item", ".ivu-cascader-menu-item", ".semi-cascader-option",
   ".arco-select-option", ".semi-select-option", ".t-select-option", ".vxe-select-option"
 ].join(",");
 const CUSTOM_OPTION_SELECTOR = [
@@ -808,9 +808,9 @@ const CUSTOM_OPTION_SELECTOR = [
 const CUSTOM_POPUP_SELECTOR = [
   '[role="listbox"]', ".ant-select-dropdown", ".ant-cascader-menus", ".ant-cascader-dropdown",
   ".el-select-dropdown", ".el-cascader__dropdown", ".el-cascader-panel", ".ivu-select-dropdown",
-  ".arco-select-popup", ".semi-select-option-list", ".t-select__dropdown", ".vxe-select--panel"
+  ".arco-select-popup", ".semi-select-option-list", ".semi-cascader-popover", ".t-select__dropdown", ".vxe-select--panel"
 ].join(",");
-const CASCADER_COLUMN_SELECTOR = ".ant-cascader-menu,.el-cascader-menu,.ivu-cascader-menu,[role='group']";
+const CASCADER_COLUMN_SELECTOR = ".ant-cascader-menu,.el-cascader-menu,.ivu-cascader-menu,.semi-cascader-option-list,[role='group']";
 
 function popupRoots(doc) {
   const panels = Array.from(doc.querySelectorAll(CUSTOM_POPUP_SELECTOR)).filter(isVisible);
@@ -854,7 +854,13 @@ function visibleCustomOptions(scope) {
   }).filter(Boolean);
   return [...new Set(normalized)].filter((option) => {
     if (!isVisible(option) || isControlDisabled(option)) return false;
-    if (scope.excludedColumns.has(option.closest(CASCADER_COLUMN_SELECTOR))) return false;
+    const column = option.closest(CASCADER_COLUMN_SELECTOR);
+    if (scope.excludedColumns.has(column)) return false;
+    // 重绘后的旧列也必须排除，不能依赖旧 DOM 身份。
+    if (scope.regionDepth != null) {
+      const columns = [...new Set(roots.flatMap(root => Array.from(root.querySelectorAll(CASCADER_COLUMN_SELECTOR))))].filter(isVisible);
+      if (columns.length && column !== columns[scope.regionDepth]) return false;
+    }
     const value = textOf(option);
     return value && value.length <= 100;
   });
@@ -891,7 +897,7 @@ async function fillRadio(target, value, operation) {
 }
 
 function comparableDate(value, monthOnly = false) {
-  const match = String(value ?? "").trim().match(/^(\d{4})[-/年.](\d{1,2})(?:[-/月.](\d{1,2})日?)?月?$/);
+  const match = String(value ?? "").trim().replace(/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/, "").match(/^(\d{4})[-/年.](\d{1,2})(?:[-/月.](\d{1,2})日?)?月?$/);
   if (!match) return "";
   const [, year, month, day] = match;
   if (Number(month) < 1 || Number(month) > 12) return "";
@@ -930,8 +936,10 @@ function targetReflectsValue(target, value) {
     const selected = comboboxSelectedText(element);
     if (target.expectedRegionParts) {
       const actualParts = splitRegionValue(selected);
-      return actualParts.length === target.expectedRegionParts.length
+      const fullPath = actualParts.length === target.expectedRegionParts.length
         && target.expectedRegionParts.every((part, index) => valueMatches(part, actualParts[index]));
+      return fullPath || (actualParts.length === 1 && valueMatches(actualParts[0], target.expectedRegionParts.at(-1))
+        && target.regionPathConfirmed?.() === true);
     }
     return valueMatches(value, selected);
   }
@@ -1088,19 +1096,28 @@ async function fillCustomRegionCombobox(target, entry, operation) {
   const parts = entry.regionParts?.length ? entry.regionParts : splitRegionValue(entry.value);
   if (parts.length <= 1) return fillCustomCombobox(target, parts[0] || entry.value, operation);
   const scope = createOptionScope(target.element);
-  await clickLikeUser(comboboxSurface(target.element), operation);
-  for (const part of parts) {
-    const chosen = await waitForCustomOption(part, scope, 2200, operation);
-    if (!chosen) return false;
+  const driver = selectDrivers.at(-1);
+  const fail = code => { target.fillFailure = ControlAdapters.failure(code, 'region-cascader'); return false; };
+  await driver.open(target, scope, operation);
+  if (!await driver.locatePopup(scope, operation)) return fail('POPUP_NOT_FOUND');
+  const selectedPath = [];
+  for (let depth = 0; depth < parts.length; depth++) {
+    scope.regionDepth = depth;
+    const chosen = await waitForCustomOption(parts[depth], scope, 2200, operation);
+    if (!chosen) return fail(optionFailure(scope, parts[depth]));
     await beforeWrite(target, operation);
+    if (!chosen.isConnected || !isVisible(chosen) || isControlDisabled(chosen)) return fail('CONTROL_UNAVAILABLE');
     chosen.scrollIntoView?.({ block: "nearest" });
-    const column = chosen.closest(CASCADER_COLUMN_SELECTOR);
     await clickLikeUser(chosen, operation);
-    if (column) scope.excludedColumns.add(column);
+    selectedPath.push(chosen);
     await operationSleep(120, operation);
   }
-  // 整条路径都必须完成；不再把只选中省份或末级的部分结果算成功。
-  return waitForValueReflection({ ...target, verifyAsCombobox: true, expectedRegionParts: parts }, entry.value, 1400, operation);
+  // 仅显示末级时，还必须存在每层选中标记，点击过不能作为证据。
+  const regionPathConfirmed = () => selectedPath.length === parts.length && selectedPath.every((node, index) =>
+    node.isConnected && optionMatches(node, parts[index]) && (node.getAttribute('aria-selected') === 'true'
+      || node.matches('.ant-cascader-menu-item-active,.el-cascader-node.is-active,.semi-cascader-option-selected')));
+  return await waitForValueReflection({ ...target, verifyAsCombobox: true, expectedRegionParts: parts, regionPathConfirmed }, entry.value, 1400, operation)
+    || fail('VERIFY_FAILED');
 }
 
 function parseDateValue(value) {
@@ -1116,12 +1133,12 @@ function parseDateValue(value) {
 
 function customDatePickerSurface(element) {
   return element.closest([
-    ".ant-calendar-picker", ".ant-picker", ".el-date-editor",
+    ".ant-calendar-picker", ".ant-picker", ".el-date-editor", ".semi-datepicker",
     "[class*='date-picker']", "[class*='DatePicker']", "[class*='datepicker']"
   ].join(","));
 }
 
-const CALENDAR_SELECTOR = ".ant-calendar,.ant-picker-panel-container,.ant-picker-panel,.el-picker-panel,[class*='date-picker-panel'],[class*='DatePickerPanel']";
+const CALENDAR_SELECTOR = ".semi-datepicker-dropdown,.ant-calendar,.ant-picker-panel-container,.ant-picker-panel,.el-picker-panel,[class*='date-picker-panel'],[class*='DatePickerPanel']";
 function calendarRoots(root) {
   const nodes = Array.from(root.querySelectorAll(CALENDAR_SELECTOR)).filter(isVisible);
   return nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
@@ -1169,16 +1186,30 @@ function calendarButton(calendar, selectors) {
 }
 
 async function navigateCalendar(calendar, wanted, operation, scope) {
+  let openedYear = false;
   for (let attempts = 0; attempts < 160; attempts += 1) {
     await checkpoint(operation);
     calendar = visibleCalendar(scope) || (calendar.isConnected ? calendar : null);
     if (!calendar) return null;
-    const year = calendarHeaderNumber(calendar, ".ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type");
+    const yearCell = findCalendarPeriod(calendar, wanted, 'year');
+    if (yearCell) {
+      await clickLikeUser(yearCell, operation);
+      await operationSleep(100, operation);
+      continue;
+    }
+    const year = calendarHeaderNumber(calendar, ".ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type,.ant-picker-decade-btn,.ant-calendar-year-panel-decade-select");
     if (!Number.isFinite(year)) return null;
     if (year !== wanted.year) {
+      const header = calendar.querySelector('.ant-picker-year-btn,.ant-calendar-year-select,.el-date-picker__header-label:first-of-type');
+      if (!openedYear && header && typeof header.click === 'function' && isVisible(header) && !isControlDisabled(header)) {
+        openedYear = true;
+        await clickLikeUser(header, operation);
+        await operationSleep(100, operation);
+        continue;
+      }
       const selector = year < wanted.year
-        ? ".ant-calendar-next-year-btn,.ant-picker-header-super-next-btn,.el-date-picker__next-btn.d-arrow-right"
-        : ".ant-calendar-prev-year-btn,.ant-picker-header-super-prev-btn,.el-date-picker__prev-btn.d-arrow-left";
+        ? ".ant-calendar-next-year-btn,.ant-calendar-year-panel-next-decade-btn,.ant-picker-header-super-next-btn,.el-date-picker__next-btn.d-arrow-right"
+        : ".ant-calendar-prev-year-btn,.ant-calendar-year-panel-prev-decade-btn,.ant-picker-header-super-prev-btn,.el-date-picker__prev-btn.d-arrow-left";
       const button = calendarButton(calendar, selector);
       if (!button) return null;
       await clickLikeUser(button, operation);
@@ -1186,6 +1217,12 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
       continue;
     }
 
+    const monthCell = findCalendarPeriod(calendar, wanted, 'month');
+    if (monthCell) {
+      await clickLikeUser(monthCell, operation);
+      await operationSleep(100, operation);
+      continue;
+    }
     const month = calendarHeaderNumber(calendar, ".ant-calendar-month-select,.ant-picker-month-btn,.el-date-picker__header-label:nth-of-type(2)");
     if (!Number.isFinite(month)) return null;
     if (month === wanted.month) return calendar;
@@ -1203,12 +1240,23 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
 function findCalendarDay(calendar, wanted) {
   const chineseTitle = `${wanted.year}年${wanted.month}月${wanted.day}日`;
   const isoTitle = `${wanted.year}-${String(wanted.month).padStart(2, "0")}-${String(wanted.day).padStart(2, "0")}`;
-  return Array.from(calendar.querySelectorAll(".ant-calendar-cell,.ant-picker-cell,.el-date-table td,[role='gridcell']"))
-    .find((cell) => {
-      if (!isVisible(cell) || /disabled/.test(String(cell.className))) return false;
-      const title = cell.getAttribute("title") || cell.getAttribute("aria-label") || cell.getAttribute("data-value") || "";
-      return title === chineseTitle || title === isoTitle || normalizeText(title) === normalizeText(isoTitle);
-    });
+  const cells = Array.from(calendar.querySelectorAll(".ant-calendar-cell,.ant-picker-cell,.el-date-table td,.semi-datepicker-day,[role='gridcell']"))
+    .filter(cell => isVisible(cell) && !isControlDisabled(cell)
+      && !/disabled|prev-month|next-month|last-month|adjacent/.test(String(cell.className)));
+  const exact = cells.filter(cell => {
+    const title = cell.getAttribute("title") || cell.getAttribute("aria-label") || cell.getAttribute("data-value") || "";
+    return title === chineseTitle || comparableDate(title) === isoTitle;
+  });
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const days = cells.filter(cell => {
+    const classes = String(cell.className);
+    const title = cell.getAttribute('title') || cell.getAttribute('aria-label') || cell.getAttribute('data-value') || '';
+    if (parseDateValue(title)) return false;
+    const current = cell.matches('.ant-picker-cell-in-view,.ant-calendar-cell,.el-date-table td,.semi-datepicker-day');
+    return current && !/ant-calendar-last-month|ant-calendar-next-month/.test(classes)
+      && Number(textOf(cell)) === wanted.day;
+  });
+  return days.length === 1 ? days[0] : null;
 }
 
 function dateGranularity(target) {
@@ -1220,7 +1268,7 @@ function dateGranularity(target) {
 }
 function findCalendarPeriod(calendar, wanted, granularity) {
   const selector = granularity === "year" ? ".ant-picker-year-panel td,.ant-calendar-year-panel-cell,.el-year-table td" : ".ant-picker-month-panel td,.ant-calendar-month-panel-cell,.el-month-table td";
-  const cells = Array.from(calendar.querySelectorAll(selector)).filter(cell => isVisible(cell) && !/disabled/.test(String(cell.className)));
+  const cells = Array.from(calendar.querySelectorAll(selector)).filter(cell => isVisible(cell) && !isControlDisabled(cell) && !/disabled/.test(String(cell.className)));
   const matches = cells.filter(cell => {
     const title = cell.getAttribute("title") || cell.getAttribute("data-value") || textOf(cell);
     if (granularity === "year") return Number(String(title).replace(/年$/, "")) === wanted.year;
@@ -1236,9 +1284,22 @@ async function fillCustomDatePicker(target, value, operation) {
   const surface = customDatePickerSurface(target.element);
   if (!wanted || !surface) return false;
   const granularity = dateGranularity(target);
-  const verificationTarget = { ...target, dateGranularity: granularity };
+  const verificationTarget = { ...target, expectedFieldType: 'date', dateGranularity: granularity };
   const scope = createCalendarScope(target.element);
-  await clickLikeUser(target.element, operation);
+  if (!target.element.readOnly) {
+    await beforeWrite(target, operation);
+    const format = target.element.getAttribute('data-format') || target.element.getAttribute('placeholder') || '';
+    let inputValue = comparableDate(value, granularity === 'month');
+    if (granularity === 'year') inputValue = String(wanted.year);
+    else if (/yyyy\/mm/i.test(format)) inputValue = inputValue.replaceAll('-', '/');
+    else if (/yyyy年mm/i.test(format)) inputValue = granularity === 'month'
+      ? `${wanted.year}年${wanted.month}月` : `${wanted.year}年${wanted.month}月${wanted.day}日`;
+    setNativeValue(target.element, inputValue, operation);
+    dispatchValueEvents(target.element, operation);
+    if (await waitForValueReflection(verificationTarget, value, 700, operation)) return true;
+  }
+  await beforeWrite(target, operation);
+  if (!visibleCalendar(scope)) await clickLikeUser(target.element, operation);
   let calendar = await waitForVisibleCalendar(900, operation, scope);
   if (!calendar) {
     await clickLikeUser(surface, operation);
@@ -1332,7 +1393,7 @@ const controlAdapters = ControlAdapters.create({
   read: targetCurrentValue, radio: fillRadio, dateSurface: customDatePickerSurface, date: fillCustomDatePicker,
   multiple: isCustomMultiple, readMultiple: selectedMultipleValues, fillMultiple: fillCustomMultiple,
   customSelect: looksLikeCustomSelect,
-  select: (target, entry, operation) => REGION_FIELD_IDS.has(entry.fieldId) && (entry.regionParts?.length > 1 || splitRegionValue(entry.value).length > 1)
+  select: (target, entry, operation) => (entry.fieldType === "region" || REGION_FIELD_IDS.has(entry.fieldId)) && (entry.regionParts?.length > 1 || splitRegionValue(entry.value).length > 1)
     ? fillCustomRegionCombobox(target, entry, operation) : fillCustomCombobox(target, entry.value, operation),
   checkbox: async (target, entry, operation) => {
     const normalized = String(entry.value).trim().toLowerCase();

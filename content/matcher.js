@@ -637,6 +637,8 @@ function targetSignature(metadata) {
 }
 
 function splitRegionValue(value) {
+  const separated = String(value ?? "").trim().split(/[\s,，/＞>→]+/).filter(Boolean);
+  if (separated.length > 1) return separated;
   const compact = String(value ?? "").replace(/[\s,，/]+/g, "").trim();
   if (!compact) return [];
   const parts = compact.match(/(?:北京市|天津市|上海市|重庆市|香港特别行政区|澳门特别行政区|[^省市区县州盟旗]+省|[^市区县州盟旗]+自治区|[^市区县州盟旗]+市|[^区县州盟旗]+(?:自治州|州|盟)|[^区县旗]+(?:自治县|区|县|旗))/g);

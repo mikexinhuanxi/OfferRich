@@ -3,6 +3,17 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.5.2": Object.freeze({
+    title: "修复地区级联与日期填写",
+    date: "2026-09-17",
+    summary: "地区按层级选择并核对完整路径，日期优先输入并验证，必要时使用日历面板。",
+    items: Object.freeze([
+      "补齐 Semi 地区级联识别，支持斜杠、空格和箭头分隔的地区路径，按当前层查找候选。",
+      "仅显示末级地区时要求每层选中证据，避免把局部选择误报为完成。",
+      "日期支持常见中文、斜杠和 ISO 日期时间回显，严格核对年月日；补齐年、月、日面板切换与无完整标题日期格。",
+      "保留已有内容保护、暂停和停止机制；无法确认的组件仍列入待处理。"
+    ])
+  }),
   "1.5.1": Object.freeze({
     title: "修复下拉选项重复识别",
     date: "2026-09-17",
