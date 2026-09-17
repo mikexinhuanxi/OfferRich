@@ -3,6 +3,16 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.4.1": Object.freeze({
+    title: "修复填写启动时识别提示卡住",
+    date: "2026-09-17",
+    summary: "修复模块未完整加载时初始化失败却仍显示识别中的问题，并补充重新加载指引与错误提示。",
+    items: Object.freeze([
+      "填写引擎会先检查依赖，初始化成功后才标记已加载；补齐模块后可以重新初始化。",
+      "模块缺失时直接提示重新加载 OfferRich 并刷新网申页面，不再显示不可用的填写窗口。",
+      "准备或启动失败会显示具体错误，并恢复开始按钮，避免一直停留在识别提示。"
+    ])
+  }),
   "1.4.0": Object.freeze({
     title: "网申适配与待处理字段",
     date: "2026-09-17",

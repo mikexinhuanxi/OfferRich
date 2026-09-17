@@ -1,6 +1,10 @@
 (() => {
-if (globalThis.__OfferSequentialAutofillLoaded) return;
-globalThis.__OfferSequentialAutofillLoaded = true;
+if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) return;
+const requiredModules = ["OfferResumeSchema", "OfferAttachmentSchema", "OfferFieldMatcher", "OfferPageDom", "OfferTaskPlanner", "OfferSiteMappings", "OfferControlAdapters"];
+const missingModules = requiredModules.filter(name => !globalThis[name]);
+if (missingModules.length) {
+  throw new Error("OfferRich 模块未完整加载（" + missingModules.join(", ") + "）。请在扩展管理页重新加载 OfferRich，再刷新网申页面。");
+}
 
 const { RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 const { ATTACHMENT_DEFINITIONS, normalizeAttachments } = globalThis.OfferAttachmentSchema;
@@ -80,7 +84,7 @@ function beginOperation() {
 function operationFailure(error, operation) {
   if (operation !== runtime.operation) return { status: "stopped", operationId: operation.id };
   runtime.status = "stopped";
-  runtime.currentLabel = error.name === "AbortError" ? "已停止填写" : "填写准备失败";
+  runtime.currentLabel = error.name === "AbortError" ? "已停止填写" : `填写准备失败：${error.message || "未知错误"}`;
   if (error.name !== "AbortError") runtime.failedFields.push(error.message || "填写准备失败");
   updateOverlay();
   return publicStatus();
@@ -2357,4 +2361,5 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "OFFER_AUTOFILL_STATUS") sendResponse(publicStatus());
   return true;
 });
+globalThis.__OfferSequentialAutofillLoaded = true;
 })();

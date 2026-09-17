@@ -1,6 +1,18 @@
 (() => {
+if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom) {
+  let notice = document.getElementById("offer-autofill-load-error");
+  if (!notice) {
+    notice = document.createElement("div");
+    notice.id = "offer-autofill-load-error";
+    notice.setAttribute("data-offer-ui", "");
+    notice.style.cssText = "position:fixed;right:20px;top:20px;z-index:2147483647;max-width:360px;padding:16px;background:white;color:#a23d23;border:1px solid #a23d23;border-radius:10px;font:14px/1.6 sans-serif;box-shadow:0 4px 20px #0002";
+    document.documentElement.append(notice);
+  }
+  notice.textContent = "OfferRich 模块未完整加载。请在浏览器扩展管理页重新加载 OfferRich，再刷新当前网申页面。";
+  return;
+}
 if (globalThis.__OfferFloatingUiLoaded) return;
-globalThis.__OfferFloatingUiLoaded = true;
+document.getElementById("offer-autofill-load-error")?.remove();
 
 const STORAGE_KEY = "offerResumeProfile";
 const ATTACHMENT_STORAGE_KEY = "offerResumeAttachment";
@@ -28,6 +40,7 @@ let manualEntries = [];
 let selectedTarget = null;
 let selectedTargetLabel = "";
 let pollTimer;
+let startError = "";
 let bookmarks = [];
 let editingBookmarkId = "";
 let bookmarkSearch = "";
@@ -258,6 +271,8 @@ function applyStatus(status) {
   root.querySelector("[data-pause]").textContent = status.status === "paused" ? "继续" : "暂停";
   if (status.status === "reviewing") {
     setMessage(REVIEW_NOTICE);
+  } else if (status.status === "stopped") {
+    setMessage(startError || status.failedFields?.at(-1) || status.currentLabel || "已停止填写", Boolean(startError || status.failedFields?.length));
   } else if (status.status === "completed" && status.failedFields?.length) {
     setMessage(`有 ${status.failedCount ?? status.failedFields.length} 项未被网页确认：${status.failedFields[0]}`, true);
   } else if (status.status === "completed" && status.unusedEntries?.length) {
@@ -548,6 +563,16 @@ function bindDrag() {
 }
 
 async function startAutofill() {
+  startError = "";
+  try {
+    await runAutofillPreparation();
+  } catch (error) {
+    startError = "无法开始填写：" + (error?.message || "扩展初始化失败，请重新加载扩展并刷新网页");
+    applyStatus(engine.stop());
+  }
+}
+
+async function runAutofillPreparation() {
   profile = await loadProfile();
   renderManualProfile();
   if (!profile) {
@@ -1066,4 +1091,5 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   sendResponse({ visible: host?.style.display !== "none" });
   return false;
 });
+globalThis.__OfferFloatingUiLoaded = true;
 })();
