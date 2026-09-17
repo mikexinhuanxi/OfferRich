@@ -372,9 +372,8 @@ body.about-view-active .back-to-top { display: none !important; }
 .board-col.is-drag-over .board-col-head { color: var(--primary); background: #eaf0ff; }
 .board-col-body { display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 440px; padding: 12px; transition: background .15s ease; }
 .stage-card { position: relative; padding: 12px; background: #fff; border: 1px solid #e6eaf2; border-radius: 12px; box-shadow: 0 4px 14px rgba(29, 41, 57, .07); }
-.stage-card.has-note { padding-top: 38px; }
-.stage-card-note-marker { position: absolute; top: 0; left: 0; display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px 5px 7px; color: #8a4b08; background: #fff4d6; border: 1px solid #f2d28a; border-top: 0; border-left: 0; border-radius: 0 0 9px 0; font-size: 11px; font-weight: 750; line-height: 1; }
-.stage-card-note-marker svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.stage-card-note-marker { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 21px; height: 21px; color: #8a4b08; background: #fff4d6; border: 1px solid #f2d28a; border-radius: 6px; line-height: 1; }
+.stage-card-note-marker svg { width: 13px; height: 13px; }
 .stage-card[draggable="true"] { cursor: grab; }
 .stage-card[draggable="true"]:active { cursor: grabbing; }
 .stage-card[draggable="true"]:hover { border-color: #c9d5f7; box-shadow: 0 7px 18px rgba(48, 86, 211, .12); }

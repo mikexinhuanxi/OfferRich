@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.6.1": Object.freeze({
+    title: "保持备注标记不改变卡片尺寸",
+    date: "2026-09-17",
+    summary: "备注角标改为覆盖在卡片左上角，不再为卡片额外增加顶部空间。",
+    items: Object.freeze([
+      "有备注职位继续在卡片左上角显示小图标。",
+      "移除角标带来的额外顶部内边距，卡片原有大小、圆角和内容布局保持不变。"
+    ])
+  }),
   "1.6.0": Object.freeze({
     title: "投递记录备注提示",
     date: "2026-09-17",

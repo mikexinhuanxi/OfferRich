@@ -383,8 +383,9 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   assert.match(app, /class="stage-card\$\{hasNote \? " has-note" : ""\}"/);
   assert.match(app, /stage-card-note-marker/);
   assert.match(app, /title="此职位卡片有备注"/);
-  assert.match(styles, /\.stage-card\.has-note/);
+  assert.doesNotMatch(app, /<span>有备注<\/span>/);
   assert.match(styles, /\.stage-card-note-marker/);
+  assert.doesNotMatch(styles, /\.stage-card\.has-note\s*\{[^}]*padding/);
   assert.match(app, /data-card-action/);
   assert.match(app, /computeInsights/);
   assert.match(app, /renderInsights/);
