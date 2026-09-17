@@ -119,3 +119,12 @@
 ## 验证边界
 
 `npm run check` 和 `npm test` 只能证明语法、静态约束和 Node 回归测试通过，不能证明真实招聘页面上的 DOM 匹配、原生/组件控件行为、上传、滚动、高亮或视觉布局。除非用户明确授权，后续工作不自动启动浏览器或本地演示。
+
+### 下拉驱动与诊断（1.5.0）
+
+- 原生 select 保留独立适配器；自定义单选按 Semi、可搜索、通用顺序识别驱动，执行展开、定位弹层、等待、搜索/有限滚动、选择和稳定回显验证。驱动策略位于 control-adapters.js，DOM 与取消机制由 content.js 提供。
+- 搜索只接受控件与所属弹层内唯一可编辑文本输入；展开后重新识别以覆盖弹层内搜索。正常失败只恢复未被外部改动的搜索值并发 Escape；取消后不再恢复、点击或关闭。
+- 优先关联 aria-controls/aria-owns，再使用局部或唯一新出现面板；aria-expanded 为 true 不再次点击关闭。aria-busy 为 true 时不点击旧候选。只滚动所属弹层中唯一可滚动容器，最多八次；无法唯一确认则留待处理，不保证任意虚拟列表覆盖。
+- 点击前重读唯一候选；Semi 文字补点仅限 Semi 驱动。搜索词、aria-activedescendant 高亮均不代表实际选中，仍要求选中值至少稳定 160ms。
+- 待处理字段附 code/driver，不记录实际简历值；含 FIELD_AMBIGUOUS、POPUP_NOT_FOUND、OPTIONS_NOT_LOADED、OPTION_NOT_FOUND、OPTION_AMBIGUOUS、CLICK_NOT_EFFECTIVE、VERIFY_FAILED、CONTROL_UNAVAILABLE。其他控件失败仍以验证失败兜底，不假装已经定位原因。
+- 同名候选、无关联弹层或滚动范围外的选项不猜选。地区级联、多选和日期保留原有专用流程；AntD/Element 暂走通用或可搜索驱动，未新增专用驱动。仅 Node 回归，真实招聘页面待用户验证。

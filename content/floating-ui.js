@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.4.3";
+const FLOATING_UI_VERSION = "1.5.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -221,7 +221,7 @@ function renderDiagnostics(status) {
     + '<small>这里只显示可读取控件。封闭组件和跨域嵌入页面可能无法识别。</small>'
     + fields.map(field => {
       const choices = (status.fieldChoices || []).map(choice => '<option value="' + escapeHtml(choice.key) + '"' + (choice.key === field.entryKey ? ' selected' : '') + '>' + escapeHtml(choice.label) + '</option>').join("");
-      return '<div class="diagnostic-field" data-field-id="' + escapeHtml(field.id) + '"><b>' + escapeHtml(field.label) + '</b><p>' + escapeHtml(field.reason) + '</p>'
+      return '<div class="diagnostic-field" data-field-id="' + escapeHtml(field.id) + '"><b>' + escapeHtml(field.label) + '</b><p>' + escapeHtml(field.reason) + (field.code ? ' <small>' + escapeHtml(field.code) + '</small>' : '') + '</p>'
         + '<button type="button" data-field-action="focus">定位</button> <button type="button" data-field-action="retry"' + (busy ? ' disabled' : '') + '>重试此项</button>'
         + '<label>对应资料字段<select aria-label="选择对应资料字段"' + (busy ? ' disabled' : '') + '><option value="">请选择</option>' + choices + '</select></label>'
         + '<button type="button" data-field-action="remember"' + (busy ? ' disabled' : '') + '>记住映射</button></div>';

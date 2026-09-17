@@ -3,6 +3,17 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.5.0": Object.freeze({
+    title: "下拉驱动与失败原因诊断",
+    date: "2026-09-17",
+    summary: "下拉操作按通用、可搜索与 Semi 组件分别处理，待处理字段显示具体失败原因，帮助定位展开后无法选择的问题。",
+    items: Object.freeze([
+      "区分弹层未找到、选项未就绪、候选缺失或重名、点击未生效等原因，并在待处理字段显示原因码。",
+      "搜索支持控件内或所属弹层内的唯一输入框，异步等待候选；失败时恢复仍由本次操作写入的搜索词。",
+      "仅在所属弹层内尝试有限滚动查找选项，点击前重新确认候选，选中值稳定回显后才计为成功。",
+      "Semi 文字节点补点限定在 Semi 驱动内；保持停止、暂停与已有内容保护。"
+    ])
+  }),
   "1.4.3": Object.freeze({
     title: "阻止旧页面脚本继续填写",
     date: "2026-09-17",

@@ -517,3 +517,92 @@ test('Semi Select 父选项未触发选择时补点文字节点', async () => {
   assert.equal(option.clicks, 1);
   assert.equal(text.clicks, 1);
 });
+
+function dropdownFixture({ semi = false, search = false } = {}) {
+  const h = harness();
+  const surface = new h.Element({ role: 'combobox', 'aria-controls': 'owned', ...(semi ? { class: 'semi-select' } : {}) });
+  const panel = new h.Element({ role: 'listbox' });
+  h.nodes.set('owned', panel); h.panels.push(panel);
+  const input = search ? new h.Input() : null;
+  if (input) panel.append(input);
+  const target = h.target(surface, 'combobox');
+  const add = (label = '北京大学') => { const option = new h.Element({ role: 'option' }); option.textContent = label; panel.append(option); return option; };
+  return { h, surface, panel, input, target, add };
+}
+for (const [kind, expected] of [['missing', 'POPUP_NOT_FOUND'], ['empty', 'OPTIONS_NOT_LOADED'], ['absent', 'OPTION_NOT_FOUND'], ['duplicate', 'OPTION_AMBIGUOUS'], ['ineffective', 'CLICK_NOT_EFFECTIVE']]) {
+  test(`下拉失败明确报告 ${expected} 并保留驱动标识`, async () => {
+    const { h, target, add } = dropdownFixture();
+    if (kind === 'missing') h.nodes.clear();
+    if (kind === 'absent') add('另一学校');
+    if (kind === 'duplicate') { add(); add(); }
+    if (kind === 'ineffective') add();
+    await assert.rejects(h.api.fillTarget(target, { value: '北京大学', fieldType: 'select' }), { code: expected, driver: 'generic-select' });
+  });
+}
+test('弹层内搜索输入触发异步选项后才选择，使用 searchable 驱动', async () => {
+  const { h, surface, input, target, add } = dropdownFixture({ search: true });
+  input.onEvent = event => { if (event.type === 'input' && input.value === '北京大学') h.setTick(() => {
+    h.setTick(() => {}); const option = add(); option.onClick = () => { surface.attrs['aria-valuetext'] = '北京大学'; };
+  }); };
+  assert.equal(await h.api.fillTarget(target, { value: '北京大学' }), true);
+  assert.equal(surface.attrs['aria-valuetext'], '北京大学');
+});
+test('搜索失败恢复原搜索词，搜索词与活动选项均不能冒充选中', async () => {
+  const { h, surface, input, target } = dropdownFixture({ search: true });
+  input.value = '原搜索'; surface.attrs['aria-activedescendant'] = 'active';
+  await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }), { code: 'OPTIONS_NOT_LOADED', driver: 'searchable-select' });
+  assert.equal(input.value, '原搜索');
+  assert.equal(h.api.targetReflectsValue(target, '北京大学'), false);
+});
+test('已有展开状态不再点击触发器关闭弹层', async () => {
+  const { h, surface, target, add } = dropdownFixture();
+  surface.attrs['aria-expanded'] = 'true';
+  add().onClick = () => { surface.attrs['aria-valuetext'] = '北京大学'; };
+  assert.equal(await h.api.fillTarget(target, { value: '北京大学' }), true);
+  assert.equal(surface.clicks, 0);
+});
+test('aria-busy 未解除时不点击列表中的旧候选', async () => {
+  const { h, panel, target, add } = dropdownFixture();
+  panel.attrs['aria-busy'] = 'true'; const option = add();
+  await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }), { code: 'OPTIONS_NOT_LOADED' });
+  assert.equal(option.clicks, 0);
+});
+test('虚拟列表只滚动所属唯一容器，重新读取渲染后的候选', async () => {
+  const { h, surface, panel, target, add } = dropdownFixture();
+  panel.clientHeight = 100; panel.scrollHeight = 400; panel.scrollTop = 0;
+  h.context.window.getComputedStyle = () => ({ display: 'block', visibility: 'visible', opacity: '1', overflowY: 'auto' });
+  add('其他学校');
+  panel.onEvent = event => { if (event.type === 'scroll' && panel.children.length === 1) add().onClick = () => { surface.attrs['aria-valuetext'] = '北京大学'; }; };
+  assert.equal(await h.api.fillTarget(target, { value: '北京大学' }), true);
+  assert.ok(panel.scrollTop > 0);
+});
+test('打开后用户写入已有值，选择前仍保护用户内容', async () => {
+  const { h, surface, target, add } = dropdownFixture(); const option = add();
+  surface.onClick = () => { surface.attrs['aria-valuetext'] = '用户所选'; };
+  await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }, { protectExisting: true, written: false }), { name: 'ExistingValueError' });
+  assert.equal(option.clicks, 0);
+  assert.equal(surface.attrs['aria-valuetext'], '用户所选');
+});
+test('失败原因码与驱动标识进入待处理记录', async () => {
+  const { h, target } = dropdownFixture(); target.key = 'school';
+  Object.assign(h.api.runtime, { tasks: [{ target, entry: { value: '北京大学', label: '学校', sectionTitle: '教育', key: 'education.0.school' } }], status: 'running' });
+  await h.api.runSequentially();
+  const record = h.api.runtime.fieldResults.get('school');
+  assert.equal(record.code, 'OPTIONS_NOT_LOADED');
+  assert.equal(record.driver, 'generic-select');
+  assert.match(record.reason, /选项尚未就绪/);
+});
+test('搜索等待中停止后不恢复搜索词、不点选项、不发送关闭事件', async () => {
+  const { h, surface, input, target } = dropdownFixture({ search: true });
+  const controller = new AbortController();
+  input.onEvent = event => { if (event.type === 'input') controller.abort(); };
+  await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }, { controller }), { name: 'AbortError' });
+  assert.equal(input.value, '北京大学');
+  assert.equal(surface.events.includes('keydown'), false);
+});
+test('通用驱动不会使用其他组件的 Semi 文字补点', async () => {
+  const { h, target, add } = dropdownFixture(); const option = add();
+  const text = new h.Element({ class: 'semi-select-option-text' }); option.append(text);
+  await assert.rejects(h.api.fillTarget(target, { value: '北京大学' }), { code: 'CLICK_NOT_EFFECTIVE', driver: 'generic-select' });
+  assert.equal(text.clicks, 0);
+});

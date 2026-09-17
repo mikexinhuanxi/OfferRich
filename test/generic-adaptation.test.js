@@ -148,7 +148,7 @@ test('原生多选只写唯一的所有候选，并核对完整选中集合', as
   assert.equal(await adapter.fill({ element }, { value: 'A,B' }), true);
   assert.equal(writes, 1);
   assert.deepEqual(options.map(option => option.selected), [true, true, false]);
-  assert.equal(await adapter.fill({ element }, { value: 'A,D' }), false);
+  await assert.rejects(adapter.fill({ element }, { value: 'A,D' }), { code: 'OPTION_NOT_FOUND', driver: 'native-select' });
   assert.equal(writes, 1);
 });
 

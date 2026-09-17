@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.4.3";
+const CONTENT_RUNTIME_VERSION = "1.5.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -123,7 +123,7 @@ async function operationSleep(ms, operation) {
 async function beforeWrite(target, operation) {
   await checkpoint(operation);
   if (!target.element?.isConnected || !isVisible(target.element) || isControlDisabled(target.element)) {
-    throw new Error("控件已消失、不可见或不可用");
+    throw ControlAdapters.failure('CONTROL_UNAVAILABLE');
   }
   if (operation?.protectExisting && !operation.written && hasExistingValue(target)) {
     const error = new Error("保留网页已有内容");
@@ -852,7 +852,8 @@ async function waitForCustomOption(value, scope, timeout = 2200, operation) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     await checkpoint(operation);
-    const candidates = visibleCustomOptions(scope).filter((option) => optionMatches(option, value));
+    const busy = optionScopeRoots(scope).some(root => root.getAttribute('aria-busy') === 'true');
+    const candidates = busy ? [] : visibleCustomOptions(scope).filter((option) => optionMatches(option, value));
     if (candidates.length === 1) return candidates[0];
     await operationSleep(90, operation);
   }
@@ -940,44 +941,135 @@ async function waitForValueReflection(target, value, timeout = 1200, operation) 
   return stableSince !== null && Date.now() - stableSince >= 160 && targetReflectsValue(target, value);
 }
 
-async function fillCustomCombobox(target, value, operation) {
-  const element = target.element;
-  const surface = comboboxSurface(element);
-  const scope = createOptionScope(element);
-  await clickLikeUser(surface, operation);
-  let chosen = await waitForCustomOption(value, scope, 2200, operation);
-  if (!chosen && element.matches("input") && !element.readOnly) {
-    const previousValue = element.value;
+function selectSearchInput(target, scope) {
+  const surface = comboboxSurface(target.element);
+  const inputs = [target.element, ...Array.from(surface.querySelectorAll('input')),
+    ...optionScopeRoots(scope).flatMap(root => Array.from(root.querySelectorAll('input')))];
+  const candidates = [...new Set(inputs)].filter(node => node.matches('input') && !node.readOnly
+    && !isControlDisabled(node) && isVisible(node) && ['text', 'search', ''].includes(node.type || ''));
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+function optionFailure(scope, value) {
+  const roots = optionScopeRoots(scope);
+  if (!roots.length) return 'POPUP_NOT_FOUND';
+  const options = visibleCustomOptions(scope);
+  if (roots.some(root => root.getAttribute('aria-busy') === 'true') || !options.length) return 'OPTIONS_NOT_LOADED';
+  return options.filter(option => optionMatches(option, value)).length > 1 ? 'OPTION_AMBIGUOUS' : 'OPTION_NOT_FOUND';
+}
+
+const selectDrivers = ControlAdapters.createSelectDrivers({
+  semi: target => Boolean(target.element.closest('.semi-select')),
+  searchable: (target, scope) => Boolean(selectSearchInput(target, scope)),
+  open: async (target, scope, operation) => {
+    const wasWritten = operation?.written;
     await beforeWrite(target, operation);
-    setNativeValue(element, value, operation);
-    checkOperation(operation);
-    element.dispatchEvent(pageEvent(element, "input"));
-    chosen = await waitForCustomOption(value, scope, 1400, operation);
-    if (!chosen && element.isConnected && element.value === String(value)) {
+    if (operation) operation.written = wasWritten;
+    const surface = comboboxSurface(target.element);
+    if (target.element.getAttribute('aria-expanded') !== 'true' && surface.getAttribute('aria-expanded') !== 'true') {
+      await clickLikeUser(surface, operation);
+    }
+  },
+  locatePopup: async (scope, operation) => {
+    const deadline = Date.now() + 1800;
+    while (Date.now() < deadline) {
       await checkpoint(operation);
-      setNativeValue(element, previousValue, operation);
+      if (optionScopeRoots(scope).length) return true;
+      await operationSleep(90, operation);
+    }
+    return false;
+  },
+  waitOptions: waitForCustomOption,
+  search: async (target, scope, value, operation) => {
+    const input = selectSearchInput(target, scope);
+    if (!input) return null;
+    await beforeWrite(target, operation);
+    const previous = input.value;
+    setNativeValue(input, value, operation);
+    checkOperation(operation);
+    input.dispatchEvent(pageEvent(input, 'input'));
+    return { input, previous, query: String(value) };
+  },
+  scroll: async (scope, operation) => {
+    // 仅滚动所属弹层内唯一可滚动列表；不滚动整页或猜测多个滚动容器。
+    const candidates = [...new Set(optionScopeRoots(scope).flatMap(root => [root, ...Array.from(root.querySelectorAll('*'))]))]
+      .filter(node => isVisible(node) && node.clientHeight > 0 && node.scrollHeight > node.clientHeight
+        && /auto|scroll/.test((node.ownerDocument?.defaultView || window).getComputedStyle(node).overflowY || ''));
+    if (candidates.length !== 1) return false;
+    const node = candidates[0];
+    await checkpoint(operation);
+    const before = node.scrollTop;
+    node.scrollTop = Math.min(node.scrollHeight - node.clientHeight, before + Math.max(1, node.clientHeight * 0.8));
+    if (node.scrollTop === before) return false;
+    node.dispatchEvent(pageEvent(node, 'scroll'));
+    await operationSleep(160, operation);
+    return true;
+  },
+  select: async (option, target, operation) => {
+    await beforeWrite(target, operation);
+    if (!option.isConnected || !isVisible(option) || isControlDisabled(option)) return false;
+    option.scrollIntoView?.({ block: 'nearest' });
+    await clickLikeUser(option, operation);
+    return true;
+  },
+  verify: (target, value, operation) => waitForValueReflection({ ...target, verifyAsCombobox: true }, value, 1200, operation),
+  retrySemi: async (scope, value, target, operation) => {
+    const option = await waitForCustomOption(value, scope, 240, operation);
+    const text = option?.querySelector('.semi-select-option-text');
+    if (!text || !isVisible(text) || !text.isConnected) return false;
+    await beforeWrite(target, operation);
+    await clickLikeUser(text, operation);
+    return true;
+  }
+});
+
+async function fillCustomCombobox(target, value, operation) {
+  const scope = createOptionScope(target.element);
+  let driver = selectDrivers.find(item => item.detect(target, scope));
+  let searchState = null;
+  let success = false;
+  let opened = false;
+  delete target.fillFailure;
+  const fail = code => { target.fillFailure = ControlAdapters.failure(code, driver.id); return false; };
+  try {
+    await driver.open(target, scope, operation);
+    opened = true;
+    if (!await driver.locatePopup(scope, operation)) return fail('POPUP_NOT_FOUND');
+    // 部分组件的搜索框只在弹层展开后出现。
+    driver = selectDrivers.find(item => item.detect(target, scope));
+    let chosen = await driver.waitOptions(value, scope, 1200, operation);
+    if (!chosen && optionFailure(scope, value) === 'OPTION_AMBIGUOUS') return fail('OPTION_AMBIGUOUS');
+    if (!chosen) {
+      searchState = await driver.search(target, scope, value, operation);
+      if (searchState) chosen = await driver.waitOptions(value, scope, 2200, operation);
+    }
+    for (let page = 0; !chosen && page < 8; page++) {
+      if (optionFailure(scope, value) === 'OPTION_AMBIGUOUS') return fail('OPTION_AMBIGUOUS');
+      if (!await driver.scroll(scope, operation)) break;
+      chosen = await driver.waitOptions(value, scope, 500, operation);
+    }
+    if (!chosen) return fail(optionFailure(scope, value));
+    // 搜索或虚拟列表可能重建节点，点击前重新确认当前唯一候选。
+    chosen = await driver.waitOptions(value, scope, 240, operation);
+    if (!chosen) return fail(optionFailure(scope, value));
+    if (!await driver.select(chosen, target, operation)) return fail('CONTROL_UNAVAILABLE');
+    success = await driver.verify(target, value, operation);
+    if (!success && await driver.retry(scope, value, target, operation)) success = await driver.verify(target, value, operation);
+    return success || fail('CLICK_NOT_EFFECTIVE');
+  } finally {
+    // 取消后不再产生任何页面操作；正常失败仅恢复仍由本次搜索写入的值。
+    if (opened && !success && !operation?.controller?.signal.aborted && !runtime.stopRequested) {
+      await checkpoint(operation);
+      if (searchState && searchState.input.isConnected && searchState.input.value === searchState.query) {
+        setNativeValue(searchState.input, searchState.previous, operation);
+        checkOperation(operation);
+        searchState.input.dispatchEvent(pageEvent(searchState.input, 'input'));
+      }
       checkOperation(operation);
-      element.dispatchEvent(pageEvent(element, "input"));
+      const surface = comboboxSurface(target.element);
+      if (surface.isConnected) surface.dispatchEvent(pageEvent(surface, 'keydown', 'KeyboardEvent', { key: 'Escape' }));
     }
   }
-  if (!chosen) {
-    await checkpoint(operation);
-    surface.dispatchEvent(pageEvent(surface, "keydown", "KeyboardEvent", { key: "Escape" }));
-    return false;
-  }
-  await beforeWrite(target, operation);
-  chosen.scrollIntoView?.({ block: "nearest" });
-  await clickLikeUser(chosen, operation);
-  const verificationTarget = { ...target, verifyAsCombobox: true };
-  if (await waitForValueReflection(verificationTarget, value, 1200, operation)) return true;
-
-  // Semi Select 的部分版本把选择处理器挂在文字节点；父 option 收到脚本点击时
-  // 可能只保持弹层展开。仅在第一次点击后仍未选中且同一选项仍可见时补点文字节点。
-  const retryOption = await waitForCustomOption(value, scope, 240, operation);
-  const retrySurface = retryOption?.querySelector?.(".semi-select-option-text");
-  if (!retrySurface || !isVisible(retrySurface)) return false;
-  await clickLikeUser(retrySurface, operation);
-  return waitForValueReflection(verificationTarget, value, 1200, operation);
 }
 
 async function fillCustomRegionCombobox(target, entry, operation) {
@@ -1253,14 +1345,16 @@ const controlAdapters = ControlAdapters.create({
 
 async function fillTarget(target, entry, operation) {
   target = { ...target, expectedFieldType: entry.fieldType };
-  if (!await waitForControlEnabled(target.element, 2600, operation)) return false;
+  if (!await waitForControlEnabled(target.element, 2600, operation)) throw ControlAdapters.failure('CONTROL_UNAVAILABLE');
   await checkpoint(operation);
   if (operation?.protectExisting && hasExistingValue(target)) {
     const error = new Error("保留网页已有内容"); error.name = "ExistingValueError"; throw error;
   }
   const adapter = controlAdapters.find(candidate => candidate.matches(target, entry));
   if (!adapter) return false;
-  return adapter.fill(target, entry, operation);
+  const ok = await adapter.fill(target, entry, operation);
+  if (!ok) throw target.fillFailure || ControlAdapters.failure('VERIFY_FAILED', adapter.id);
+  return true;
 }
 
 function ensureOverlay() {
@@ -1321,13 +1415,13 @@ function diagnosticFields() {
     if (matched.has(target.key) || hasExistingValue(target)) continue;
     if (!results.has(target.key)) results.set(target.key, {
       id: target.key, label: target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder || "未命名字段",
-      status: "unmatched", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
+      status: "unmatched", code: "FIELD_AMBIGUOUS", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
     });
   }
   return [...results.values()].filter(result => result.status === "failed" || result.status === "unmatched");
 }
 
-function recordTaskResult(task, status, reason = "") {
+function recordTaskResult(task, status, reason = "", error = null) {
   if (status === "filled" && task.target.repeatSourceSectionId) {
     runtime.confirmedBindings.set(task.target.element, {
       sectionId: task.target.repeatSourceSectionId, itemIndex: task.target.repeatItemIndex,
@@ -1335,7 +1429,7 @@ function recordTaskResult(task, status, reason = "") {
     });
   }
   if (!task.target.key) return;
-  runtime.fieldResults.set(task.target.key, { id: task.target.key, label: `${task.entry.sectionTitle} · ${task.entry.label}`, status, reason, failureText: status === "failed" ? `${task.entry.label}：${reason}` : "", entryKey: task.sourceKey || task.entry.key });
+  runtime.fieldResults.set(task.target.key, { id: task.target.key, label: `${task.entry.sectionTitle} · ${task.entry.label}`, status, reason, code: error?.code || (status === "failed" ? "VERIFY_FAILED" : ""), driver: error?.driver || "", failureText: status === "failed" ? `${task.entry.label}：${reason}` : "", entryKey: task.sourceKey || task.entry.key });
 }
 
 async function refreshTaskQueue(operation) {
@@ -1428,7 +1522,7 @@ async function retryField(id) {
     else {
       if (priorFailure) { const index = runtime.failedFields.indexOf(priorFailure); if (index >= 0) runtime.failedFields.splice(index, 1); }
       runtime.failedFields.push(`${task.entry.label}：${error.message}`);
-      recordTaskResult(task, "failed", error.message); runtime.status = "completed"; runtime.currentLabel = error.message; }
+      recordTaskResult(task, "failed", error.message, error); runtime.status = "completed"; runtime.currentLabel = error.message; }
   }
   analyze(runtime.profile, runtime.options);
   updateOverlay();
@@ -2070,7 +2164,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
         } else {
           const reason = error.message || "页面未确认写入结果";
           runtime.failedFields.push(`${task.entry.label}：${reason}`);
-          recordTaskResult(task, "failed", reason);
+          recordTaskResult(task, "failed", reason, error);
         }
       } finally {
         removeHighlight();
