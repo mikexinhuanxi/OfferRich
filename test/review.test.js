@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import "../resume-schema.js";
 import "../attachment-schema.js";
 import "../content/matcher.js";
+import "../content/page-dom.js";
+import "../content/task-planner.js";
+import "../content/site-mappings.js";
+import "../content/control-adapters.js";
 
 globalThis.chrome = {
   runtime: {

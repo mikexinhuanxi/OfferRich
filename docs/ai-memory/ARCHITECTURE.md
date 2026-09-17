@@ -13,6 +13,10 @@
 | `background.js` | 点击插件图标后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
 | `content/matcher.js` | 网页控件候选生成、别名/上下文匹配、重复资料展开 | schema、匹配测试 |
 | `content/content.js` | 控件检测、上传后页面变化复核、区域定位/高亮、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
+| `content/page-dom.js` | 同源 frame / 开放 Shadow DOM 扫描、所属根标签、跨文档坐标与事件 | content、floating-ui |
+| `content/task-planner.js` | 动态任务合并、已尝试和已完成去重、视觉排序 | content |
+| `content/control-adapters.js` | 文本、单选、多选、日期等适配器分派与统一验证依赖 | content |
+| `content/site-mappings.js` | 本地字段语义记忆，按页面路径和结构失效，不保存资料值 | matcher、content |
 | `content/floating-ui.js` | Shadow DOM 浮窗、拖拽缩放、自动填写控制、上传后识别复核、手动简历预览和双击填写 | matcher、content、样式/静态测试 |
 | `popup/*` | 不支持页面的引导弹窗和设置页入口 | manifest、静态测试 |
 
@@ -22,7 +26,7 @@
 2. 多份简历保存在 `offerResumeProfiles`（`{ activeResumeId, defaultResumeId, items: [{ id, name, locked, createdAt, updatedAt, profile }] }`），由 `resume-library.js` 负责读写。`defaultResumeId` 决定网页填写使用哪一份，`activeResumeId` 只是设置页正在查看/编辑的一份；`offerResumeProfile` 始终保存默认简历的资料快照，设置页保存、设为默认或删除默认简历后立即同步，因此内容脚本和弹窗不需要改动。升级时若只有旧的单份快照，`ensureLibrary()` 会把它迁移成清单中的“我的简历”，并同时作为默认简历。
 2a. 编辑简历页的“导出当前”从 `activeResumeId` 对应项构造 `offerrich-resume` / 版本 1 JSON 包，通过浏览器 Blob 下载到本地；“导入 JSON”先校验格式、版本和名称，再用 `mergeStoredState()` 投影到当前 schema，按 JSON 名称导入为新增未上锁简历并切换 `activeResumeId`。导入不会覆盖原清单项，不调用默认快照同步，也不读取或写入附件、AI 配置和投递记录。
 3. 用户点击扩展图标后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。
-4. 默认浮窗入口注入当前页面的主框架；`content/content.js` 在当前 document 中收集控件（旧 popup 有独立的多 frame 选择流程，尚无统一跨框架协调），`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
+4. 默认浮窗入口注入当前页面的主框架；`content/content.js` 通过 page-dom 扫描主页面、可访问同源 iframe 和开放 Shadow DOM，统一转换到主页面视觉坐标（旧 popup 保留独立 frame 选择），`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
 5. 自动填写按页面视觉顺序一次处理一个控件，滚动/高亮后写入并等待；默认保留已有值（包括数字 0），执行和首次写入前复查。operationId / AbortController 贯穿准备、上传、控件等待、点击和写入，旧异步结果不能恢复已取消任务；手动填写不使用自动任务的取消上下文。下拉先确认面板归属，结果验证读取实际值/选中状态并检查短暂稳定与原生/ARIA 校验状态。
 6. 简历附件上传后，`content.js` 比较上传前后的稳定控件快照并等待页面重绘完成；成功上传后始终进入复核，存在新增或值变化的非空控件时按识别区域维护游标和高亮，否则保留整体检查步骤，不把空控件伪装成变化。
 7. 复核只维护识别区域的游标、滚动和高亮，不修改页面内容；导航优先复用仍连接的变动控件，控件失效时才重新分析；用户自行修改、删除或保留网页识别结果。

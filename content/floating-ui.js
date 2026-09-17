@@ -190,6 +190,49 @@ function updateReviewPanel(status) {
   root.querySelector("[data-review-next]").disabled = !review.canNext;
 }
 
+let diagnosticRenderKey = "";
+function renderDiagnostics(status) {
+  const container = root.querySelector("[data-diagnostics]");
+  if (!container) return;
+  const busy = ["preparing", "prepared", "reviewing", "running", "paused"].includes(status.status);
+  const fields = status.fields || [];
+  const key = JSON.stringify([fields, status.fieldChoices, busy, status.blockedFrames]);
+  if (key === diagnosticRenderKey) return;
+  diagnosticRenderKey = key;
+  container.innerHTML = '<strong>待处理字段（' + fields.length + '）</strong>'
+    + (status.blockedFrames ? '<p>有 ' + status.blockedFrames + ' 个嵌入页面无法读取，可在新标签页打开后使用插件。</p>' : '')
+    + '<small>这里只显示可读取控件。封闭组件和跨域嵌入页面可能无法识别。</small>'
+    + fields.map(field => {
+      const choices = (status.fieldChoices || []).map(choice => '<option value="' + escapeHtml(choice.key) + '"' + (choice.key === field.entryKey ? ' selected' : '') + '>' + escapeHtml(choice.label) + '</option>').join("");
+      return '<div class="diagnostic-field" data-field-id="' + escapeHtml(field.id) + '"><b>' + escapeHtml(field.label) + '</b><p>' + escapeHtml(field.reason) + '</p>'
+        + '<button type="button" data-field-action="focus">定位</button> <button type="button" data-field-action="retry"' + (busy ? ' disabled' : '') + '>重试此项</button>'
+        + '<label>对应资料字段<select aria-label="选择对应资料字段"' + (busy ? ' disabled' : '') + '><option value="">请选择</option>' + choices + '</select></label>'
+        + '<button type="button" data-field-action="remember"' + (busy ? ' disabled' : '') + '>记住映射</button></div>';
+    }).join("")
+    + '<button type="button" data-clear-mappings' + (busy ? ' disabled' : '') + '>清除本页映射记忆</button>';
+}
+
+async function handleDiagnosticAction(event) {
+  const button = event.target.closest("button");
+  if (!button) return;
+  try {
+    if (button.hasAttribute("data-clear-mappings")) { applyStatus(await engine.clearSiteMappings()); setMessage("本页映射记忆已清除。"); return; }
+    const row = button.closest("[data-field-id]");
+    if (!row) return;
+    const id = row.dataset.fieldId;
+    if (button.dataset.fieldAction === "focus") engine.focusField(id);
+    if (button.dataset.fieldAction === "remember") {
+      applyStatus(await engine.rememberField(id, row.querySelector("select").value));
+      setMessage("已记住字段对应关系，点击重试才会填写；经历条目仍按页面证据确认。");
+    }
+    if (button.dataset.fieldAction === "retry") { button.disabled = true; applyStatus(await engine.retryField(id)); }
+  } catch (error) {
+    diagnosticRenderKey = "";
+    renderDiagnostics(engine.publicStatus());
+    setMessage(error.message || "操作失败", true);
+  }
+}
+
 function applyStatus(status) {
   if (!status || !root) return;
   root.querySelector("[data-status]").textContent = statusLabels(status.status);
@@ -204,6 +247,7 @@ function applyStatus(status) {
     " 个 · 匹配 ", status.matched || 0, " 项 · 已有 ", status.skippedExisting || 0, " 项"
   ].join("");
   if (status.aiMatched) root.querySelector("[data-result]").textContent += ` · AI ${status.aiMatched} 项`;
+  renderDiagnostics(status);
   updateReviewPanel(status);
   updateUnusedProfileMarkers(status);
   const fillingActive = status.status === "running" || status.status === "paused";
@@ -293,7 +337,7 @@ function targetName(element) {
   const id = element.id;
   let label = "";
   if (id) {
-    try { label = document.querySelector('label[for="' + CSS.escape(id) + '"]')?.textContent?.trim() || ""; } catch {}
+    try { label = globalThis.OfferPageDom.rootOf(element).querySelector('label[for="' + CSS.escape(id) + '"]')?.textContent?.trim() || ""; } catch {}
   }
   return label || aria || placeholder || name || element.tagName.toLowerCase();
 }
@@ -320,9 +364,10 @@ function updateSelectedTarget(element) {
 }
 
 function trackPageTarget(event) {
-  if (event.target?.dataset?.offerClipboardFallback) return;
+  const actualTarget = event.composedPath?.()[0] || event.target;
+  if (actualTarget?.dataset?.offerClipboardFallback) return;
   if (event.target === host || host?.contains?.(event.target)) return;
-  updateSelectedTarget(event.target);
+  updateSelectedTarget(actualTarget);
 }
 
 function selectionSectionContext(element) {
@@ -335,10 +380,10 @@ function selectionSectionContext(element) {
   const selectionTop = element?.getBoundingClientRect?.().top + window.scrollY;
   if (!Number.isFinite(selectionTop)) return "";
   let nearest = "";
-  for (const heading of document.querySelectorAll("h1,h2,h3,h4,legend,.section-title")) {
+  for (const heading of globalThis.OfferPageDom.rootOf(element).querySelectorAll("h1,h2,h3,h4,legend,.section-title")) {
     if (heading.closest("#offer-sequential-autofill-overlay")) continue;
     const rect = heading.getBoundingClientRect();
-    const style = window.getComputedStyle(heading);
+    const style = globalThis.OfferPageDom.viewOf(heading).getComputedStyle(heading);
     if (!rect.width || !rect.height || style.display === "none" || style.visibility === "hidden") continue;
     const top = rect.top + window.scrollY;
     if (top <= selectionTop) nearest = heading.textContent?.replace(/\s+/g, " ").trim() || nearest;
@@ -394,7 +439,7 @@ function titleIsNearControl(titleElement, control) {
 }
 
 function fieldTitleElementForClick(element) {
-  if (!(element instanceof Element) || element.closest(FIELD_TITLE_CONTROL_SELECTOR)) return null;
+  if (!element?.matches || element.closest(FIELD_TITLE_CONTROL_SELECTOR)) return null;
   const semanticTitle = element.closest(FIELD_TITLE_SELECTOR);
   if (semanticTitle) {
     const nestedControls = semanticTitle.querySelectorAll(FIELD_TITLE_CONTROL_SELECTOR);
@@ -421,14 +466,14 @@ function chooseTitleMatch(titleMatches, selectionElement) {
   const directTarget = directTargetNearTitle(selectionElement);
   if (!profile || !selectionElement) return { entry: candidates[0].entry, target: directTarget };
   const analysisMatches = engine.analyze(profile, {}).matches;
-  const selectedRect = selectionElement.getBoundingClientRect();
+  const selectedRect = globalThis.OfferPageDom.rect(selectionElement);
   const centerX = selectedRect.left + selectedRect.width / 2;
   const centerY = selectedRect.top + selectedRect.height / 2;
   const positioned = candidates.map((candidate) => {
     const targetMatch = analysisMatches.find((match) => (match.sourceKey || match.entry.key) === candidate.entry.key);
     const target = targetMatch?.target?.element ?? null;
     if (!target) return { ...candidate, target, distance: Infinity };
-    const rect = target.getBoundingClientRect();
+    const rect = globalThis.OfferPageDom.rect(target);
     return {
       ...candidate,
       target,
@@ -460,7 +505,7 @@ function focusMatchedEntry(entry, selectedTitle, target) {
 function trackFieldTitleClick(event) {
   if (!root || !host || host.style.display === "none" || !profile) return;
   if (event.target?.dataset?.offerClipboardFallback || event.target === host || host.contains?.(event.target)) return;
-  const titleElement = fieldTitleElementForClick(event.target);
+  const titleElement = fieldTitleElementForClick(event.composedPath?.()[0] || event.target);
   if (!titleElement) return;
   const title = cleanFieldTitleText(titleElement);
   const match = chooseTitleMatch(
@@ -816,6 +861,7 @@ async function handleBookmarkClick(event) {
 }
 
 function bindEvents() {
+  root.querySelector("[data-diagnostics]").addEventListener("click", handleDiagnosticAction);
   bindDrag();
   root.addEventListener("click", (event) => {
     const tab = event.target.closest("[data-tab]");
@@ -934,6 +980,7 @@ function create() {
     '<div class="attachment-state"><span>附件</span><b data-attachment-state>读取中</b></div>',
     '<div class="ai-state"><span>AI 语义补全</span><b data-ai-state>读取中</b></div></section>',
     '<div class="actions"><button class="primary" type="button" data-start>开始顺序填写</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div>',
+    '<section class="settings diagnostics" data-diagnostics aria-label="待处理字段"></section>',
     "</div>",
     '<div class="panel manual-panel" data-panel="manual" hidden>',
     '<div class="manual-tip"><span data-selected-target>尚未选择网页输入框</span><small>先点击要填写的输入框，再直接点击前面的字段标题定位资料；单击资料值复制，双击资料即可填入</small></div>',
@@ -955,13 +1002,23 @@ function create() {
   ].join("");
   document.documentElement.append(host);
   bindEvents();
-  document.addEventListener("focusin", trackPageTarget, true);
-  document.addEventListener("pointerdown", trackPageTarget, true);
-  document.addEventListener("click", trackFieldTitleClick, true);
+  bindPageRoots();
+}
+
+const trackedPageRoots = new WeakSet();
+function bindPageRoots() {
+  for (const { root: pageRoot } of globalThis.OfferPageDom.snapshot(document).roots) {
+    if (trackedPageRoots.has(pageRoot)) continue;
+    trackedPageRoots.add(pageRoot);
+    pageRoot.addEventListener("focusin", trackPageTarget, true);
+    pageRoot.addEventListener("pointerdown", trackPageTarget, true);
+    pageRoot.addEventListener("click", trackFieldTitleClick, true);
+  }
 }
 
 function styles() {
   return [
+    ".diagnostic-field{padding:10px 0;border-top:1px solid #e0e6ef}.diagnostic-field p{margin:6px 0;color:#a23d23}.diagnostic-field label{display:grid;margin:8px 0;gap:5px}.diagnostic-field select{max-width:100%}.diagnostics small{color:#667085}",
     ":host{--blue:#3157d5;--ink:#172033;--muted:#667085;--line:#e0e6ef;--bg:#f5f7fb;color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}",
     "*{box-sizing:border-box}button,select,input{font:inherit}.window{display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-width:340px;min-height:420px;overflow:hidden;background:#fff;border:1px solid #d8e0ec;border-radius:16px;box-shadow:0 24px 70px rgba(17,28,51,.26);resize:both}",
     ".titlebar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;background:linear-gradient(135deg,#f8faff,#eef3ff);border-bottom:1px solid var(--line);cursor:move;touch-action:none;user-select:none}.brand{display:flex;align-items:center;gap:10px}.logo{display:grid;place-items:center;width:32px;height:32px;color:#fff;background:var(--blue);border-radius:10px;font-weight:850}.brand strong,.brand small{display:block}.brand strong{font-size:14px}.brand small{margin-top:1px;color:#7a8496;font-size:10px}.title-actions{display:flex;align-items:center;gap:6px}.title-actions button{padding:6px 9px;color:var(--blue);background:#fff;border:1px solid #dbe3f3;border-radius:8px;cursor:pointer;font-weight:700}.title-actions .close{width:30px;padding:4px;color:#667085;font-size:20px;line-height:1}",
@@ -992,7 +1049,7 @@ async function show() {
   applyStatus(engine.publicStatus());
   window.clearInterval(pollTimer);
   pollTimer = window.setInterval(() => {
-    if (host.style.display !== "none") applyStatus(engine.publicStatus());
+    if (host.style.display !== "none") { bindPageRoots(); applyStatus(engine.publicStatus()); }
   }, 500);
 }
 

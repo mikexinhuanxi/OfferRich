@@ -3,6 +3,19 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.4.0": Object.freeze({
+    title: "网申适配与待处理字段",
+    date: "2026-09-17",
+    summary: "动态补入新出现的字段，扩展同源嵌入页面与开放组件扫描，新增字段映射记忆和单项重试。",
+    items: Object.freeze([
+      "每项填写后重新识别页面，按视觉顺序补入联动显示的字段，避免重复填写已完成资料。",
+      "相近字段或无法唯一确认的经历保留为待处理项，减少重复经历之间的串填。",
+      "支持可访问的同源 iframe 与开放 Shadow DOM；不可读取的嵌入页面会显示提示。",
+      "补充原生多选、复选框组及常见自定义多选；扩展月份、年份、日期范围双输入与日历确认按钮适配。",
+      "待处理列表支持定位、记住对应资料字段与单项重试；保存映射不会立即填写，重试仍遵守已有内容保护。",
+      "字段映射仅保存在本机，不包含真实简历值；页面结构变化后失效，并可清除本页记忆。"
+    ])
+  }),
   "1.3.2": Object.freeze({
     title: "自动填写可靠性修复",
     date: "2026-09-17",

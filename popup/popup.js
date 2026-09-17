@@ -52,7 +52,7 @@ function loadAttachments() {
 function injectScripts(tabId) {
   return chromeCall((done) => chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
-    files: ["attachment-schema.js", "resume-schema.js", "content/matcher.js", "content/content.js"]
+    files: ["attachment-schema.js", "resume-schema.js", "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js", "content/content.js"]
   }, done));
 }
 

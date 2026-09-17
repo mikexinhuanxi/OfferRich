@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
-const scripts = await Promise.all(['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/content.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
+const scripts = await Promise.all(['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/page-dom.js', 'content/task-planner.js', 'content/site-mappings.js', 'content/control-adapters.js', 'content/content.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
 
 // 执行真实脚本；仅替代浏览器边界和时钟，不替代匹配、填写或任务循环。
 function harness() {
@@ -61,9 +61,9 @@ function harness() {
     body: new Element(),
   };
   const context = vm.createContext({
-    console, AbortController, Event, MouseEvent: Event, KeyboardEvent: Event,
+    console, URL, location: { href: 'https://example.test/apply' }, AbortController, Event, MouseEvent: Event, KeyboardEvent: Event,
     HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Textarea,
-    chrome: { runtime: { onMessage: { addListener() {} } } }, document,
+    chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get(_keys, cb) { cb({}); }, set(_data, cb) { cb(); } } } }, document,
     Date: class extends Date { static now() { return now; } },
     window: {
       getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
@@ -71,9 +71,9 @@ function harness() {
       clearTimeout(id) { timers.delete(id); }, scrollY: 0, scrollX: 0,
     },
   });
-  for (const source of scripts.slice(0, 3)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar};';
-  vm.runInContext(scripts[3].replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
+  for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
+  const expose = 'globalThis.testApi = {runtime, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, dateRangeLabel, focusField, rememberField, retryField};';
+  vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
 }
@@ -317,4 +317,155 @@ test('旧复核 AI 结果不能继续一个后来开始的新复核流程', asyn
   assert.equal(result.status, 'stopped');
   assert.equal(engine.publicStatus().status, 'reviewing');
   assert.equal(engine.publicStatus().operationId, current.operationId);
+});
+
+function applicationPage(h, fields) {
+  h.context.document.querySelectorAll = selector => selector === '*' || selector.includes('input:not') ? fields.filter(field => field.visible) : [];
+  h.api.runtime.profile = { basicInfo: { name: '样例', phone: '13800000000' } };
+  h.api.runtime.options = { overwrite: false };
+  h.api.runtime.delay = 300;
+  h.api.runtime.status = 'running';
+}
+
+test('完整顺序循环重新扫描动态显现字段，不重复填写已完成字段', async () => {
+  const h = harness();
+  const name = new h.Input({ 'aria-label': '姓名' });
+  const phone = new h.Input({ 'aria-label': '手机号码' });
+  phone.visible = false;
+  name.onEvent = event => { if (event.type === 'change') phone.visible = true; };
+  applicationPage(h, [name, phone]);
+  const first = h.api.analyze(h.api.runtime.profile);
+  assert.equal(first.tasks.length, 1);
+  h.api.runtime.tasks = first.tasks;
+  await h.api.runSequentially({ automatic: true });
+  assert.equal(name.value, '样例');
+  assert.equal(phone.value, '13800000000');
+  assert.equal(h.api.runtime.filled, 2);
+  assert.equal(h.api.runtime.status, 'completed');
+});
+
+test('当前页无匹配但稍后显现字段时，尾部重扫仍补入任务', async () => {
+  const h = harness();
+  const phone = new h.Input({ 'aria-label': '手机号码' });
+  phone.visible = false;
+  applicationPage(h, [phone]);
+  let waited = 0;
+  h.setTick(ms => { waited += ms; if (waited >= 300) phone.visible = true; });
+  h.api.runtime.tasks = [];
+  await h.api.runSequentially({ automatic: true });
+  assert.equal(phone.value, '13800000000');
+  assert.equal(h.api.runtime.filled, 1);
+});
+
+test('保存纠正映射不写网页，显式重试只填写对应字段', async () => {
+  const h = harness();
+  const name = new h.Input({ 'aria-label': '未知项目' });
+  const phone = new h.Input({ 'aria-label': '手机号码' });
+  applicationPage(h, [name, phone]);
+  h.api.runtime.status = 'completed';
+  const analysis = h.api.analyze(h.api.runtime.profile);
+  const field = analysis.targets.find(item => item.element === name);
+  const status = await h.api.rememberField(field.key, 'basicInfo.0.name');
+  assert.equal(name.value, '');
+  assert.equal(status.fields.length, 1);
+  assert.match(status.fields[0].reason, /映射已保存/);
+  await h.api.retryField(field.key);
+  assert.equal(name.value, '样例');
+  assert.equal(phone.value, '');
+});
+
+test('纠正后重试仍保护用户刚填写的已有内容', async () => {
+  const h = harness();
+  const name = new h.Input({ 'aria-label': '姓名' });
+  applicationPage(h, [name]);
+  h.api.runtime.status = 'completed';
+  const field = h.api.analyze(h.api.runtime.profile).targets[0];
+  name.value = '用户输入';
+  const status = await h.api.retryField(field.key);
+  assert.equal(name.value, '用户输入');
+  assert.match(status.fields[0].reason, /已有/);
+});
+
+test('单项重试失败后成功时移除旧失败计数', async () => {
+  const h = harness();
+  const name = new h.Input({ 'aria-label': '姓名' });
+  applicationPage(h, [name]);
+  h.api.runtime.status = 'completed';
+  const field = h.api.analyze(h.api.runtime.profile).targets[0];
+  name.readOnly = true;
+  assert.equal((await h.api.retryField(field.key)).failedCount, 1);
+  name.readOnly = false;
+  await h.api.rememberField(field.key, 'basicInfo.0.name');
+  assert.equal((await h.api.retryField(field.key)).failedCount, 0);
+});
+
+test('页面单选组扫描使用跨文档坐标工具且不抛异常', () => {
+  const h = harness();
+  const radio = new h.Input({ type: 'radio', 'aria-label': '性别' });
+  radio.name = 'gender';
+  h.context.document.querySelectorAll = selector => selector === '*' || selector === 'input[type="radio"]' ? [radio] : [];
+  assert.equal(h.api.collectTargets()[0].kind, 'radio');
+});
+
+test('日历只接管唯一新面板，拒绝多个同时出现的日历', () => {
+  const h = harness();
+  const old = new h.Element();
+  const added = new h.Element();
+  const second = new h.Element();
+  let calendars = [old];
+  h.context.document.querySelectorAll = () => calendars;
+  const input = new h.Input();
+  const scope = h.api.createCalendarScope(input);
+  calendars = [old, added];
+  assert.equal(h.api.visibleCalendar(scope), added);
+  calendars = [old, added, second];
+  assert.equal(h.api.visibleCalendar(scope), null);
+});
+
+test('月份与年份控件按实际粒度验证，日期控件不接受截短日期', () => {
+  const h = harness();
+  const input = new h.Input({ placeholder: '选择月份' });
+  assert.equal(h.api.dateGranularity(h.target(input)), 'month');
+  input.value = '2024-06';
+  assert.equal(h.api.targetReflectsValue({ ...h.target(input), expectedFieldType: 'date', dateGranularity: 'month' }, '2024-06-01'), true);
+  assert.equal(h.api.targetReflectsValue({ ...h.target(input), expectedFieldType: 'date' }, '2024-06-01'), false);
+  input.value = '2024';
+  assert.equal(h.api.targetReflectsValue({ ...h.target(input), expectedFieldType: 'date', dateGranularity: 'year' }, '2024-06-01'), true);
+});
+
+test('月份面板选择后只点击对应日历的确认按钮并核对实际月份', async () => {
+  const h = harness();
+  const surface = new h.Element({ class: 'ant-picker' });
+  const input = new h.Input({ placeholder: '选择月份' });
+  surface.append(input);
+  const panel = new h.Element();
+  const cell = new h.Element(); cell.textContent = '六月';
+  const year = new h.Element(); year.textContent = '2024';
+  const confirm = new h.Element(); confirm.textContent = '确定';
+  let open = false;
+  input.onClick = () => { open = true; };
+  cell.onClick = () => { input.value = '2024-06'; };
+  panel.querySelectorAll = () => [cell];
+  panel.querySelector = selector => selector.includes('ok') ? confirm : year;
+  h.context.document.querySelectorAll = () => open ? [panel] : [];
+  assert.equal(await h.api.fillCustomDatePicker({ ...h.target(input), expectedFieldType: 'date' }, '2024-06-01'), true);
+  assert.equal(confirm.clicks, 1);
+});
+
+test('日期范围两个输入框获得不同的开始结束语义', () => {
+  const h = harness();
+  const range = new h.Element({ class: 'ant-picker-range' });
+  const start = new h.Input(); const end = new h.Input();
+  range.append(start); range.append(end);
+  assert.match(h.api.dateRangeLabel(start, '在校时间'), /开始日期/);
+  assert.match(h.api.dateRangeLabel(end, '在校时间'), /结束日期/);
+});
+
+test('已有自定义多选标签不会因为搜索框为空而被覆盖', () => {
+  const h = harness();
+  const surface = new h.Element({ class: 'ant-select ant-select-multiple' });
+  const input = new h.Input();
+  const chip = new h.Element({ class: 'ant-select-selection-item', title: '上海' });
+  surface.append(input); surface.append(chip);
+  assert.equal(h.api.hasExistingValue(h.target(input)), true);
 });

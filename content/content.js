@@ -6,6 +6,19 @@ const { RESUME_SCHEMA } = globalThis.OfferResumeSchema;
 const { ATTACHMENT_DEFINITIONS, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { buildProfileEntries, matchEntriesToTargets, mergeAiMappings, normalizeText, repeatableSectionTitles, scoreMatch, sectionTitleMatches, splitRegionValue, targetSignature, valueMatches } = globalThis.OfferFieldMatcher;
 
+const PageDom = globalThis.OfferPageDom;
+const TaskPlanner = globalThis.OfferTaskPlanner;
+const SiteMappings = globalThis.OfferSiteMappings;
+const ControlAdapters = globalThis.OfferControlAdapters;
+let pageScan;
+const nodeIds = new WeakMap();
+let nextNodeId = 0;
+function nodeId(node) { if (!nodeIds.has(node)) nodeIds.set(node, ++nextNodeId); return nodeIds.get(node); }
+function pageQueryAll(selector) { return PageDom.queryAll(selector, pageScan || PageDom.snapshot(document)); }
+function pageRect(element) { return PageDom.rect(element); }
+function rootContext(element) { return pageScan?.roots.find(item => item.root === PageDom.rootOf(element))?.path || "page"; }
+function pageEvent(element, type, kind = "Event", init = {}) { return PageDom.event(element, type, kind, init); }
+
 const runtime = {
   status: "idle",
   tasks: [],
@@ -36,7 +49,15 @@ const runtime = {
   reviewPending: false,
   review: null,
   reviewHighlightCleanup: null,
-  usedEntryKeys: new Set()
+  usedEntryKeys: new Set(),
+  completedEntries: new Set(),
+  confirmedBindings: new WeakMap(),
+  processedTasks: new Set(),
+  fieldResults: new Map(),
+  mappingRules: [],
+  latestAnalysis: null,
+  scanCount: 0,
+  blockedFrames: 0
 };
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -47,6 +68,11 @@ function beginOperation() {
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
   runtime.failedFields = [];
+  runtime.completedEntries = new Set();
+  runtime.confirmedBindings = new WeakMap();
+  runtime.processedTasks = new Set();
+  runtime.fieldResults = new Map();
+  runtime.scanCount = 0;
   runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true };
   return runtime.operation;
 }
@@ -99,12 +125,7 @@ async function beforeWrite(target, operation) {
   if (operation) operation.written = true;
 }
 
-function isVisible(element) {
-  if (!element?.isConnected) return false;
-  const style = window.getComputedStyle(element);
-  const rect = element.getBoundingClientRect();
-  return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0;
-}
+function isVisible(element) { return PageDom.visible(element); }
 
 function textOf(element) {
   return String(element?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -123,7 +144,7 @@ function getLabelText(element, container) {
   if (explicit.length) return explicit.join(" ");
   if (element.id) {
     try {
-      const label = document.querySelector(`label[for="${CSS.escape(element.id)}"]`);
+      const label = PageDom.rootOf(element).querySelector(`label[for="${CSS.escape(element.id)}"]`);
       if (label) return textOf(label);
     } catch {}
   }
@@ -147,7 +168,7 @@ function getAriaLabel(element) {
   if (direct) return direct;
   const labelledBy = element.getAttribute("aria-labelledby");
   if (!labelledBy) return "";
-  return labelledBy.split(/\s+/).map((id) => textOf(document.getElementById(id))).filter(Boolean).join(" ");
+  return labelledBy.split(/\s+/).map((id) => textOf(PageDom.byId(element, id))).filter(Boolean).join(" ");
 }
 
 function sectionAliases(section) {
@@ -197,12 +218,12 @@ function getSectionContext(element) {
   }
   const plainHeading = plainSectionContext(element);
   if (plainHeading) return plainHeading;
-  const headings = Array.from(document.querySelectorAll("h1,h2,h3,h4,legend"));
-  const elementTop = element.getBoundingClientRect().top + window.scrollY;
+  const headings = Array.from(PageDom.rootOf(element).querySelectorAll("h1,h2,h3,h4,legend"));
+  const elementTop = pageRect(element).top + window.scrollY;
   let nearest = "";
   for (const heading of headings) {
     if (!isVisible(heading)) continue;
-    const top = heading.getBoundingClientRect().top + window.scrollY;
+    const top = pageRect(heading).top + window.scrollY;
     if (top <= elementTop) {
       const headingText = textOf(heading);
       nearest = knownSectionTitle(headingText) || headingText;
@@ -244,12 +265,12 @@ function cleanVisualLabel(value) {
 function collectVisualLabelCandidates() {
   const candidates = [];
   const seen = new Set();
-  for (const element of document.querySelectorAll("label,legend,span,p,td,th,div")) {
+  for (const element of pageQueryAll("label,legend,span,p,td,th,div")) {
     if (!isVisible(element) || element.closest("#offer-sequential-autofill-overlay")) continue;
     if (element.querySelector("input,textarea,select,[contenteditable='true'],[role='combobox']")) continue;
     const text = cleanVisualLabel(textOf(element));
     if (!text || text.length > 32 || /^(请选择|请输入|上传|取消|保存|确定|下一步|上一步)$/.test(text)) continue;
-    const rect = element.getBoundingClientRect();
+    const rect = pageRect(element);
     const key = `${text}|${Math.round(rect.left)}|${Math.round(rect.top)}|${Math.round(rect.width)}|${Math.round(rect.height)}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -259,11 +280,12 @@ function collectVisualLabelCandidates() {
 }
 
 function findVisualLabel(element, candidates) {
-  const target = element.getBoundingClientRect();
+  const target = pageRect(element);
   const targetCenterY = target.top + target.height / 2;
   const targetCenterX = target.left + target.width / 2;
   let best;
   for (const candidate of candidates) {
+    if (PageDom.rootOf(candidate.element) !== PageDom.rootOf(element)) continue;
     if (candidate.element.contains(element) || element.contains(candidate.element)) continue;
     const rect = candidate.rect;
     const centerY = rect.top + rect.height / 2;
@@ -294,7 +316,8 @@ function currentValueForElement(element, controlType, elements = []) {
   }
   if (controlType === "combobox") return comboboxSelectedText(element);
   if (controlType === "select") return textOf(element.selectedOptions?.[0]) || String(element.value ?? "").trim();
-  if (controlType === "checkbox") return element.checked ? "是" : "";
+  if (controlType === "checkbox-group") return elements.filter(radioIsChecked).map(optionText).join(",");
+  if (controlType === "checkbox") return radioIsChecked(element) ? "是" : "";
   if (controlType === "contenteditable") return textOf(element);
   return String(element.value ?? "").trim();
 }
@@ -303,10 +326,18 @@ function targetCurrentValue(target) {
   return currentValueForElement(target.element, target.kind, target.elements);
 }
 
+function dateRangeLabel(element, label) {
+  const range = element.closest(".ant-picker-range,.el-range-editor,.ant-calendar-range-picker,[data-date-range]");
+  if (!range) return label;
+  const inputs = Array.from(range.querySelectorAll("input")).filter(input => input.type !== "hidden");
+  if (inputs.length !== 2 || !inputs.includes(element)) return label;
+  return `${label || "起止日期"} ${inputs.indexOf(element) === 0 ? "开始日期" : "结束日期"}`;
+}
+
 function metadataFor(element, controlType, container = getFieldContainer(element), visualCandidates = [], elements = []) {
   const nearbyText = textOf(container ?? element.parentElement?.parentElement).slice(0, 220);
   return {
-    label: getLabelText(element, container),
+    label: dateRangeLabel(element, getLabelText(element, container)),
     visualLabel: findVisualLabel(element, visualCandidates),
     ariaLabel: getAriaLabel(element),
     placeholder: element.getAttribute("placeholder") || "",
@@ -317,6 +348,8 @@ function metadataFor(element, controlType, container = getFieldContainer(element
     currentValue: currentValueForElement(element, controlType, elements),
     sectionContext: getSectionContext(element),
     controlType,
+    rootContext: rootContext(element),
+    multiple: Boolean(element.multiple || element.getAttribute("aria-multiselectable") === "true"),
     inputType: element.getAttribute("type") || ""
   };
 }
@@ -331,7 +364,7 @@ function repeatGroupKeyForElement(element) {
   const itemIndex = indexedControl?.getAttribute?.("data-index") ?? indexedControl?.getAttribute?.("data-item-index");
   if (itemIndex !== null && itemIndex !== undefined && itemIndex !== "") {
     const sectionId = indexedControl?.getAttribute?.("data-section") || "unknown";
-    return `data-repeat:${sectionId}:${itemIndex}`;
+    return `${rootContext(element)}:data-repeat:${sectionId}:${itemIndex}`;
   }
   for (let node = element?.parentElement; node && node !== document.body; node = node.parentElement) {
     if (node.matches?.("form,main,[role='main'],[role='form']")) continue;
@@ -342,34 +375,64 @@ function repeatGroupKeyForElement(element) {
     const controlCount = node.querySelectorAll?.(REVIEW_CONTROL_SELECTOR).length || 0;
     if (hasIndex || (controlCount > 1 && recordPattern.test(identity) && !sectionPattern.test(identity))) return node;
   }
+  for (let node = element?.parentElement; node && node.parentElement; node = node.parentElement) {
+    if (node.matches?.("form,main,[role='main']")) break;
+    const controls = Array.from(node.querySelectorAll?.(REVIEW_CONTROL_SELECTOR) || []);
+    if (controls.length < 2) continue;
+    const structure = candidate => Array.from(candidate.querySelectorAll?.(REVIEW_CONTROL_SELECTOR) || [])
+      .map(control => `${control.tagName}:${control.type || ""}:${getLabelText(control, getFieldContainer(control))}`).join("|");
+    const shape = structure(node);
+    if (Array.from(node.parentElement.children || []).some(sibling => sibling !== node && sibling.tagName === node.tagName && structure(sibling) === shape)) return node;
+  }
   return null;
 }
 
 function collectTargets() {
+  pageScan = PageDom.snapshot(document);
   const targets = [];
   const visualCandidates = collectVisualLabelCandidates();
   const radioGroups = new Map();
+  const checkboxGroups = new Map();
+  const groupedCheckboxes = new Set();
+  for (const checkbox of pageQueryAll('input[type="checkbox"],[role="checkbox"]')) {
+    const surface = checkbox.closest("label,[role='checkbox']") || checkbox;
+    if (!isVisible(surface) || (checkbox.getAttribute("role") === "checkbox" && checkbox.querySelector('input[type="checkbox"]'))) continue;
+    const container = checkbox.closest("[role='group'],fieldset,.ant-checkbox-group,.el-checkbox-group") || getFieldContainer(checkbox);
+    if (!container && !checkbox.name) continue;
+    const key = `${rootContext(checkbox)}:${nodeId(container || PageDom.rootOf(checkbox))}:${checkbox.name || "group"}`;
+    if (!checkboxGroups.has(key)) checkboxGroups.set(key, { element: surface, elements: [], container });
+    checkboxGroups.get(key).elements.push(checkbox);
+  }
+  for (const group of checkboxGroups.values()) {
+    if (group.elements.length < 2) continue;
+    group.elements.forEach(element => groupedCheckboxes.add(element));
+    const rect = pageRect(group.element);
+    const metadata = metadataFor(group.element, "checkbox-group", group.container, visualCandidates, group.elements);
+    const question = group.container?.querySelector(":scope > legend,:scope > label,:scope > .el-form-item__label,:scope > .ant-form-item-label");
+    if (question && !question.querySelector("input,[role='checkbox']")) metadata.label = textOf(question);
+    targets.push({ ...group, kind: "checkbox-group", metadata, repeatGroupKey: repeatGroupKeyForElement(group.element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
+  }
 
-  for (const radio of document.querySelectorAll('input[type="radio"]')) {
+  for (const radio of pageQueryAll('input[type="radio"]')) {
     const surface = radioSurface(radio);
     if (!isVisible(radio) && !isVisible(surface)) continue;
     const container = getFieldContainer(radio);
-    const key = radio.name || container || radio;
+    const key = `${rootContext(radio)}:${nodeId(container || radio.form || PageDom.rootOf(radio))}:${radio.name || nodeId(radio)}`;
     if (!radioGroups.has(key)) radioGroups.set(key, { element: surface, elements: [], container });
     radioGroups.get(key).elements.push(radio);
   }
 
-  for (const radio of document.querySelectorAll('[role="radio"]')) {
+  for (const radio of pageQueryAll('[role="radio"]')) {
     if (!isVisible(radio) || radio.querySelector('input[type="radio"]')) continue;
     const container = getFieldContainer(radio);
     const group = radio.closest('[role="radiogroup"]') || container || radio.parentElement;
-    const key = radio.getAttribute("name") || radio.getAttribute("aria-labelledby") || group || radio;
+    const key = `${rootContext(radio)}:${nodeId(group || radio)}:${radio.getAttribute("name") || radio.getAttribute("aria-labelledby") || "radio"}`;
     if (!radioGroups.has(key)) radioGroups.set(key, { element: radio, elements: [], container });
     radioGroups.get(key).elements.push(radio);
   }
 
   for (const group of radioGroups.values()) {
-    const rect = group.element.getBoundingClientRect();
+    const rect = pageRect(group.element);
     const metadata = metadataFor(group.element, "radio", group.container, visualCandidates, group.elements);
     metadata.nearbyText = `${metadata.nearbyText} ${group.elements.map(optionText).join(" ")}`;
     targets.push({
@@ -384,20 +447,21 @@ function collectTargets() {
 
   const selector = [
     'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="radio"]):not([type="password"])',
-    "textarea", "select", '[contenteditable="true"]', '[role="combobox"]'
+    "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="checkbox"]'
   ].join(",");
 
   const seen = new Set();
-  for (const element of document.querySelectorAll(selector)) {
-    if (seen.has(element) || !isVisible(element)) continue;
+  for (const element of pageQueryAll(selector)) {
+    if (seen.has(element) || groupedCheckboxes.has(element) || !isVisible(element)) continue;
+    if (element.getAttribute("role") === "checkbox" && element.querySelector('input[type="checkbox"]')) continue;
     if (element.closest("nav,[role='search']")) continue;
     if (["current-password", "new-password", "one-time-code", "username"].includes(element.autocomplete)) continue;
     const owningCombobox = element.closest('[role="combobox"]');
     if (owningCombobox && owningCombobox !== element) continue;
     seen.add(element);
     const tag = element.tagName.toLowerCase();
-    const kind = element.type === "checkbox" ? "checkbox" : tag === "select" ? "select" : element.getAttribute("role") === "combobox" ? "combobox" : tag === "textarea" ? "textarea" : element.isContentEditable ? "contenteditable" : "input";
-    const rect = element.getBoundingClientRect();
+    const kind = (element.type === "checkbox" || element.getAttribute("role") === "checkbox") ? "checkbox" : tag === "select" ? "select" : element.getAttribute("role") === "combobox" ? "combobox" : tag === "textarea" ? "textarea" : element.isContentEditable ? "contenteditable" : "input";
+    const rect = pageRect(element);
     targets.push({
       element,
       elements: [element],
@@ -409,6 +473,13 @@ function collectTargets() {
     });
   }
 
+  const occurrences = new Map();
+  for (const target of targets) {
+    const base = `${rootContext(target.element)}|${SiteMappings.signature(target.metadata)}`;
+    const index = occurrences.get(base) || 0;
+    occurrences.set(base, index + 1);
+    target.key = `${base}|${index}`;
+  }
   return targets.sort((a, b) => Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left);
 }
 
@@ -467,7 +538,7 @@ function elementDepth(element) {
 }
 
 function findRepeatableAddControl(section, aiSectionMappings = []) {
-  const candidates = Array.from(document.querySelectorAll("button,a,[role='button'],[tabindex],div,span,p"))
+  const candidates = Array.from(pageQueryAll("button,a,[role='button'],[tabindex],div,span,p"))
     .filter((element) => isVisible(element) && addControlMatchesSection(element, section, aiSectionMappings))
     .map((element) => element.closest("button,a,[role='button'],[tabindex]") || element);
   return [...new Set(candidates)]
@@ -499,8 +570,10 @@ async function clickRepeatableAddControl(section, aiSectionMappings = [], operat
 function hasExistingValue(target) {
   if (target.kind === "radio") return target.elements.some(radioIsChecked);
   const element = target.element;
-  if (target.kind === "checkbox") return element.checked;
+  if (target.kind === "checkbox-group") return target.elements.some(radioIsChecked);
+  if (target.kind === "checkbox") return radioIsChecked(element);
   if (target.kind === "contenteditable") return textOf(element) !== "";
+  if (isCustomMultiple(target)) return selectedMultipleValues(target).length > 0 || String(element.value ?? "").trim() !== "";
   if (target.kind === "combobox" || comboboxSurface(element) !== element) {
     return comboboxSelectedText(element) !== "" || String(element.value ?? "").trim() !== "";
   }
@@ -527,11 +600,12 @@ async function waitForControlEnabled(element, timeout = 2600, operation) {
 
 function setNativeValue(element, value, operation) {
   checkOperation(operation);
-  const prototype = element instanceof HTMLTextAreaElement
-    ? HTMLTextAreaElement.prototype
-    : element instanceof HTMLSelectElement
-      ? HTMLSelectElement.prototype
-      : HTMLInputElement.prototype;
+  const view = PageDom.viewOf(element);
+  const prototype = element.tagName === "TEXTAREA"
+    ? (view.HTMLTextAreaElement || HTMLTextAreaElement).prototype
+    : element.tagName === "SELECT"
+      ? (view.HTMLSelectElement || HTMLSelectElement).prototype
+      : (view.HTMLInputElement || HTMLInputElement).prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
   if (setter) setter.call(element, value);
   else element.value = value;
@@ -539,11 +613,11 @@ function setNativeValue(element, value, operation) {
 
 function dispatchValueEvents(element, operation) {
   checkOperation(operation);
-  element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  element.dispatchEvent(pageEvent(element, "input"));
   checkOperation(operation);
-  element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  element.dispatchEvent(pageEvent(element, "change"));
   checkOperation(operation);
-  element.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
+  element.dispatchEvent(pageEvent(element, "blur"));
 }
 
 function fileInputText(input) {
@@ -592,7 +666,7 @@ function attachmentInputScore(input, kind) {
 }
 
 function findAttachmentFileInput(kind = "resume", usedInputs = new Set()) {
-  const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+  const candidates = Array.from(pageQueryAll('input[type="file"]'))
     .filter((input) => !usedInputs.has(input))
     .map((input) => ({ input, score: attachmentInputScore(input, kind) }));
   const positive = candidates.filter(({ score }) => score > 0);
@@ -627,13 +701,14 @@ async function uploadAttachment(kindOrAttachment, attachmentOrUsedInputs, maybeU
   const file = fileFromDataUrl(attachment);
   if (!file) return { ok: false, message: "附件数据无效，请重新在资料页选择文件" };
   try {
-    const transfer = new DataTransfer();
+    const Transfer = PageDom.viewOf(input).DataTransfer || DataTransfer;
+    const transfer = new Transfer();
     transfer.items.add(file);
     await checkpoint(operation);
     input.files = transfer.files;
-    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(pageEvent(input, "input"));
     checkOperation(operation);
-    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    input.dispatchEvent(pageEvent(input, "change"));
     await operationSleep(180, operation);
     const accepted = input.files?.length > 0 && input.files[0].name === file.name;
     if (!accepted) return { ok: false, message: `网页没有确认接受“${file.name}”` };
@@ -660,9 +735,9 @@ async function clickLikeUser(element, operation) {
   await checkpoint(operation);
   try { element.focus?.({ preventScroll: true }); } catch {}
   checkOperation(operation);
-  element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, composed: true, cancelable: true, view: window }));
+  element.dispatchEvent(pageEvent(element, "mousedown", "MouseEvent", { cancelable: true }));
   checkOperation(operation);
-  element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, composed: true, cancelable: true, view: window }));
+  element.dispatchEvent(pageEvent(element, "mouseup", "MouseEvent", { cancelable: true }));
   checkOperation(operation);
   element.click();
 }
@@ -722,7 +797,7 @@ function popupRoots(doc) {
 }
 
 function createOptionScope(element) {
-  const doc = element.ownerDocument || document;
+  const doc = PageDom.rootOf(element);
   return { element, doc, before: new Set(popupRoots(doc)), excludedColumns: new Set() };
 }
 
@@ -734,7 +809,7 @@ function optionScopeRoots(scope) {
   ))];
   if (ids.length) {
     return [...new Set(ids.map((id) => {
-      const linked = scope.doc.getElementById(id);
+      const linked = PageDom.byId(scope.element, id);
       return linked?.parentElement?.closest(CUSTOM_POPUP_SELECTOR) || linked;
     }).filter((panel) => panel && isVisible(panel)))];
   }
@@ -780,7 +855,7 @@ async function fillRadio(target, value, operation) {
   await operationSleep(100, operation);
   if (!radioIsChecked(chosen)) await clickLikeUser(chosen, operation);
   checkOperation(operation);
-  chosen.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  chosen.dispatchEvent(pageEvent(chosen, "change"));
   return waitForValueReflection(target, value, 1200, operation);
 }
 
@@ -802,11 +877,21 @@ function targetReflectsValue(target, value) {
   if (target.kind === "radio") {
     return target.elements.some((radio) => radioIsChecked(radio) && radioMatchesValue(radio, value));
   }
-  if (target.kind === "checkbox") return element.checked === ["是", "true", "yes", "1", "接受", "同意"].includes(String(value).trim().toLowerCase());
-  if (target.kind === "select") return optionMatches(element.selectedOptions?.[0], value);
+  if (target.kind === "checkbox-group") {
+    const checked = target.elements.filter(radioIsChecked);
+    return Boolean(target.expectedValues) && ControlAdapters.sameSet(checked, target.expectedValues, radioMatchesValue);
+  }
+  if (target.kind === "checkbox") return radioIsChecked(element) === ["是", "true", "yes", "1", "接受", "同意"].includes(String(value).trim().toLowerCase());
+  if (target.kind === "select") {
+    const selected = Array.from(element.selectedOptions || []);
+    if (element.multiple) return Boolean(target.expectedValues) && ControlAdapters.sameSet(selected, target.expectedValues, optionMatches);
+    return optionMatches(selected[0], value);
+  }
+  if (target.expectedMultipleValues) return ControlAdapters.sameSet(selectedMultipleValues(target), target.expectedMultipleValues, valueMatches);
   const actual = target.kind === "contenteditable" ? element.textContent : element.value;
   if (target.expectedFieldType === "date" || ["date", "month"].includes(element.type)) {
-    const monthOnly = element.type === "month";
+    const monthOnly = element.type === "month" || target.dateGranularity === "month";
+    if (target.dateGranularity === "year") return /^\d{4}年?$/.test(String(actual).trim()) && String(actual).slice(0, 4) === String(value).slice(0, 4);
     const expected = comparableDate(value, monthOnly);
     return Boolean(expected) && comparableDate(actual, monthOnly) === expected;
   }
@@ -848,18 +933,18 @@ async function fillCustomCombobox(target, value, operation) {
     await beforeWrite(target, operation);
     setNativeValue(element, value, operation);
     checkOperation(operation);
-    element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    element.dispatchEvent(pageEvent(element, "input"));
     chosen = await waitForCustomOption(value, scope, 1400, operation);
     if (!chosen && element.isConnected && element.value === String(value)) {
       await checkpoint(operation);
       setNativeValue(element, previousValue, operation);
       checkOperation(operation);
-      element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      element.dispatchEvent(pageEvent(element, "input"));
     }
   }
   if (!chosen) {
     await checkpoint(operation);
-    surface.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    surface.dispatchEvent(pageEvent(surface, "keydown", "KeyboardEvent", { key: "Escape" }));
     return false;
   }
   await beforeWrite(target, operation);
@@ -905,22 +990,41 @@ function customDatePickerSurface(element) {
   ].join(","));
 }
 
-function visibleCalendar() {
-  return Array.from(document.querySelectorAll([
-    ".ant-calendar", ".ant-picker-panel", ".el-picker-panel",
-    "[class*='date-picker-panel']", "[class*='DatePickerPanel']"
-  ].join(","))).filter(isVisible).at(-1) || null;
+const CALENDAR_SELECTOR = ".ant-calendar,.ant-picker-panel-container,.ant-picker-panel,.el-picker-panel,[class*='date-picker-panel'],[class*='DatePickerPanel']";
+function calendarRoots(root) {
+  const nodes = Array.from(root.querySelectorAll(CALENDAR_SELECTOR)).filter(isVisible);
+  return nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
+}
+function createCalendarScope(element) {
+  const root = PageDom.rootOf(element);
+  return { element, root, before: new Set(calendarRoots(root)) };
+}
+function visibleCalendar(scope) {
+  if (!scope) {
+    const nodes = Array.from(pageQueryAll(CALENDAR_SELECTOR)).filter(isVisible);
+    return nodes.length === 1 ? nodes[0] : null;
+  }
+  const panels = calendarRoots(scope.root);
+  const surface = customDatePickerSurface(scope.element);
+  const ids = [scope.element, surface].filter(Boolean).flatMap(element =>
+    [element.getAttribute("aria-controls"), element.getAttribute("aria-owns")].filter(Boolean).join(" ").split(/\s+/));
+  const linked = ids.map(id => PageDom.byId(scope.element, id)).filter(Boolean);
+  const owned = panels.filter(panel => linked.some(node => node === panel || node.contains(panel) || panel.contains(node)) || surface?.contains(panel));
+  if (owned.length === 1) return owned[0];
+  if (owned.length > 1) return null;
+  const fresh = panels.filter(panel => !scope.before.has(panel));
+  return fresh.length === 1 ? fresh[0] : null;
 }
 
-async function waitForVisibleCalendar(timeout = 1600, operation) {
+async function waitForVisibleCalendar(timeout = 1600, operation, scope) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     await checkpoint(operation);
-    const calendar = visibleCalendar();
+    const calendar = visibleCalendar(scope);
     if (calendar) return calendar;
     await operationSleep(70, operation);
   }
-  return visibleCalendar();
+  return visibleCalendar(scope);
 }
 
 function calendarHeaderNumber(calendar, selectors) {
@@ -933,16 +1037,17 @@ function calendarButton(calendar, selectors) {
   return calendar.querySelector(selectors);
 }
 
-async function navigateCalendar(calendar, wanted, operation) {
+async function navigateCalendar(calendar, wanted, operation, scope) {
   for (let attempts = 0; attempts < 160; attempts += 1) {
     await checkpoint(operation);
-    calendar = visibleCalendar() || calendar;
+    calendar = visibleCalendar(scope) || (calendar.isConnected ? calendar : null);
+    if (!calendar) return null;
     const year = calendarHeaderNumber(calendar, ".ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type");
     if (!Number.isFinite(year)) return null;
     if (year !== wanted.year) {
       const selector = year < wanted.year
-        ? ".ant-calendar-next-year-btn,.ant-picker-header-super-next-btn"
-        : ".ant-calendar-prev-year-btn,.ant-picker-header-super-prev-btn";
+        ? ".ant-calendar-next-year-btn,.ant-picker-header-super-next-btn,.el-date-picker__next-btn.d-arrow-right"
+        : ".ant-calendar-prev-year-btn,.ant-picker-header-super-prev-btn,.el-date-picker__prev-btn.d-arrow-left";
       const button = calendarButton(calendar, selector);
       if (!button) return null;
       await clickLikeUser(button, operation);
@@ -954,8 +1059,8 @@ async function navigateCalendar(calendar, wanted, operation) {
     if (!Number.isFinite(month)) return null;
     if (month === wanted.month) return calendar;
     const selector = month < wanted.month
-      ? ".ant-calendar-next-month-btn,.ant-picker-header-next-btn"
-      : ".ant-calendar-prev-month-btn,.ant-picker-header-prev-btn";
+      ? ".ant-calendar-next-month-btn,.ant-picker-header-next-btn,.el-date-picker__next-btn.arrow-right"
+      : ".ant-calendar-prev-month-btn,.ant-picker-header-prev-btn,.el-date-picker__prev-btn.arrow-left";
     const button = calendarButton(calendar, selector);
     if (!button) return null;
     await clickLikeUser(button, operation);
@@ -975,27 +1080,72 @@ function findCalendarDay(calendar, wanted) {
     });
 }
 
+function dateGranularity(target) {
+  const element = target.element;
+  const hint = [element.getAttribute("data-picker"), element.getAttribute("data-format"), element.getAttribute("placeholder")].filter(Boolean).join(" ");
+  if (element.type === "month" || /(?:^|\s)month(?:$|\s)|yyyy-MM(?!-)|选择月份|年月/i.test(hint)) return "month";
+  if (/(?:^|\s)year(?:$|\s)|^yyyy$|选择年份/i.test(hint)) return "year";
+  return "day";
+}
+function findCalendarPeriod(calendar, wanted, granularity) {
+  const selector = granularity === "year" ? ".ant-picker-year-panel td,.ant-calendar-year-panel-cell,.el-year-table td" : ".ant-picker-month-panel td,.ant-calendar-month-panel-cell,.el-month-table td";
+  const cells = Array.from(calendar.querySelectorAll(selector)).filter(cell => isVisible(cell) && !/disabled/.test(String(cell.className)));
+  const matches = cells.filter(cell => {
+    const title = cell.getAttribute("title") || cell.getAttribute("data-value") || textOf(cell);
+    if (granularity === "year") return Number(String(title).replace(/年$/, "")) === wanted.year;
+    const namedMonth = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"].indexOf(String(title).trim()) + 1;
+    if (namedMonth) return namedMonth === wanted.month;
+    const parsed = String(title).match(/^(?:(\d{4})[-年/])?(\d{1,2})(?:月)?$/);
+    return parsed && (!parsed[1] || Number(parsed[1]) === wanted.year) && Number(parsed[2]) === wanted.month;
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
 async function fillCustomDatePicker(target, value, operation) {
   const wanted = parseDateValue(value);
   const surface = customDatePickerSurface(target.element);
   if (!wanted || !surface) return false;
+  const granularity = dateGranularity(target);
+  const verificationTarget = { ...target, dateGranularity: granularity };
+  const scope = createCalendarScope(target.element);
   await clickLikeUser(target.element, operation);
-  let calendar = await waitForVisibleCalendar(900, operation);
+  let calendar = await waitForVisibleCalendar(900, operation, scope);
   if (!calendar) {
     await clickLikeUser(surface, operation);
-    calendar = await waitForVisibleCalendar(1600, operation);
+    calendar = await waitForVisibleCalendar(1600, operation, scope);
   }
   if (!calendar) return false;
-  calendar = await navigateCalendar(calendar, wanted, operation);
-  if (!calendar) return false;
-  const cell = findCalendarDay(calendar, wanted);
+  let cell;
+  if (granularity === "day") {
+    calendar = await navigateCalendar(calendar, wanted, operation, scope);
+    if (!calendar) return false;
+    cell = findCalendarDay(calendar, wanted);
+  } else {
+    for (let attempt = 0; attempt < 160; attempt++) {
+      await checkpoint(operation);
+      calendar = visibleCalendar(scope);
+      if (!calendar) return false;
+      cell = findCalendarPeriod(calendar, wanted, granularity);
+      const displayedYear = calendarHeaderNumber(calendar, ".ant-picker-year-btn,.ant-calendar-year-select,.el-date-picker__header-label,.ant-picker-decade-btn,.ant-calendar-year-panel-decade-select");
+      if (cell && (granularity === "year" || displayedYear === wanted.year)) break;
+      if (!Number.isFinite(displayedYear)) return false;
+      const selector = displayedYear < wanted.year
+        ? ".ant-picker-header-super-next-btn,.ant-calendar-next-year-btn,.ant-calendar-year-panel-next-decade-btn,.el-date-picker__next-btn"
+        : ".ant-picker-header-super-prev-btn,.ant-calendar-prev-year-btn,.ant-calendar-year-panel-prev-decade-btn,.el-date-picker__prev-btn";
+      const button = calendarButton(calendar, selector);
+      if (!button) return false;
+      await clickLikeUser(button, operation);
+      await operationSleep(80, operation);
+      cell = null;
+    }
+  }
   if (!cell) return false;
   await beforeWrite(target, operation);
   await clickLikeUser(cell, operation);
-  if (await waitForValueReflection(target, value, 700, operation)) return true;
-  const inner = cell.querySelector(".ant-calendar-date,.ant-picker-cell-inner,a,button");
-  if (inner?.isConnected && isVisible(inner)) await clickLikeUser(inner, operation);
-  return waitForValueReflection(target, value, 1800, operation);
+  await operationSleep(100, operation);
+  const panel = visibleCalendar(scope);
+  const confirm = panel?.querySelector(".ant-picker-ok button,.ant-calendar-ok-btn,.el-picker-panel__link-btn");
+  if (confirm && /^(确定|确认|OK)$/i.test(textOf(confirm)) && isVisible(confirm) && !confirm.disabled) await clickLikeUser(confirm, operation);
+  return waitForValueReflection(verificationTarget, value, 1800, operation);
 }
 
 const REGION_FIELD_IDS = new Set([
@@ -1003,59 +1153,87 @@ const REGION_FIELD_IDS = new Set([
   "currentCity", "schoolCity", "schoolDistrict", "expectedCity"
 ]);
 
+function isCustomMultiple(target) {
+  const surface = comboboxSurface(target.element);
+  return target.element.getAttribute("aria-multiselectable") === "true" || surface.getAttribute("aria-multiselectable") === "true"
+    || surface.matches(".ant-select-multiple,.el-select--multiple,[data-multiple='true']");
+}
+
+function selectedMultipleValues(target) {
+  const surface = comboboxSurface(target.element);
+  return Array.from(surface.querySelectorAll(".ant-select-selection-item,.el-tag__content,.semi-tag-content,[data-selected-value]")).map(node => node.getAttribute("title") || node.getAttribute("data-selected-value") || textOf(node)).filter(Boolean);
+}
+
+async function fillCustomMultiple(target, entry, operation) {
+  const wanted = ControlAdapters.values(entry.value);
+  if (!wanted.length) return false;
+  const scope = createOptionScope(target.element);
+  await clickLikeUser(comboboxSurface(target.element), operation);
+  const existing = selectedMultipleValues(target);
+  // 先确认完整候选，避免只选一半。现有多余项通过对应选项取消，不点猜测的删除按钮。
+  const changes = [...existing.filter(value => !wanted.some(item => valueMatches(item, value))), ...wanted.filter(value => !existing.some(item => valueMatches(item, value)))];
+  const choices = [];
+  for (const value of changes) {
+    const option = await waitForCustomOption(value, scope, 2200, operation);
+    if (!option) return false;
+    choices.push(value);
+  }
+  await beforeWrite(target, operation);
+  for (const value of choices) {
+    const option = await waitForCustomOption(value, scope, 2200, operation);
+    if (!option || !option.isConnected || !isVisible(option)) return false;
+    await clickLikeUser(option, operation);
+    await operationSleep(100, operation);
+  }
+  return waitForValueReflection({ ...target, expectedMultipleValues: wanted }, entry.value, 1400, operation);
+}
+
+function looksLikeCustomSelect(target, entry) {
+  const element = target.element;
+  return target.kind === "combobox" || element.getAttribute("aria-haspopup") === "listbox" || comboboxSurface(element) !== element
+    || (/请选择/.test(element.getAttribute("placeholder") || "") && ((entry.fieldType || "").includes("select") || REGION_FIELD_IDS.has(entry.fieldId)));
+}
+
+const controlAdapters = ControlAdapters.create({
+  checked: radioIsChecked, optionLabel: textOf, optionMatches: (option, value) => optionMatches(option, value) || radioMatchesValue(option, value),
+  surface: element => element.closest("label,[role='checkbox']") || element,
+  beforeWrite, click: clickLikeUser, verify: waitForValueReflection, setValue: setNativeValue, events: dispatchValueEvents,
+  read: targetCurrentValue, radio: fillRadio, dateSurface: customDatePickerSurface, date: fillCustomDatePicker,
+  multiple: isCustomMultiple, readMultiple: selectedMultipleValues, fillMultiple: fillCustomMultiple,
+  customSelect: looksLikeCustomSelect,
+  select: (target, entry, operation) => REGION_FIELD_IDS.has(entry.fieldId) && (entry.regionParts?.length > 1 || splitRegionValue(entry.value).length > 1)
+    ? fillCustomRegionCombobox(target, entry, operation) : fillCustomCombobox(target, entry.value, operation),
+  checkbox: async (target, entry, operation) => {
+    const normalized = String(entry.value).trim().toLowerCase();
+    if (!["是", "true", "yes", "1", "接受", "同意", "否", "false", "no", "0", "不接受", "不同意"].includes(normalized)) return false;
+    const checked = ["是", "true", "yes", "1", "接受", "同意"].includes(normalized);
+    await beforeWrite(target, operation);
+    if (radioIsChecked(target.element) !== checked) await clickLikeUser(target.element, operation);
+    dispatchValueEvents(target.element, operation);
+    return waitForValueReflection(target, entry.value, 1200, operation);
+  },
+  text: async (target, entry, operation) => {
+    const element = target.element;
+    if (element.readOnly) return false;
+    await beforeWrite(target, operation);
+    checkOperation(operation);
+    if (target.kind === "contenteditable") element.textContent = entry.value;
+    else setNativeValue(element, element.type === "month" && entry.fieldType === "date" ? comparableDate(entry.value, true) : entry.value, operation);
+    dispatchValueEvents(element, operation);
+    return waitForValueReflection(target, entry.value, 700, operation);
+  }
+});
+
 async function fillTarget(target, entry, operation) {
   target = { ...target, expectedFieldType: entry.fieldType };
-  const element = target.element;
-  const value = entry.value;
-  const fieldType = entry.fieldType || "text";
-  if (!await waitForControlEnabled(element, 2600, operation)) return false;
+  if (!await waitForControlEnabled(target.element, 2600, operation)) return false;
   await checkpoint(operation);
   if (operation?.protectExisting && hasExistingValue(target)) {
-    const error = new Error("保留网页已有内容");
-    error.name = "ExistingValueError";
-    throw error;
+    const error = new Error("保留网页已有内容"); error.name = "ExistingValueError"; throw error;
   }
-  if (target.kind === "radio") return fillRadio(target, value, operation);
-  if (target.kind === "checkbox") {
-    const checked = ["是", "true", "yes", "1", "接受", "同意"].includes(String(value).trim().toLowerCase());
-    await beforeWrite(target, operation);
-    if (element.checked !== checked) await clickLikeUser(element, operation);
-    dispatchValueEvents(element, operation);
-    return waitForValueReflection(target, value, 1200, operation);
-  }
-  if (target.kind === "select") {
-    const wantedValues = entry.regionParts?.length > 1
-      ? [entry.regionValue, entry.regionParts.at(-1), value].filter(Boolean)
-      : [value];
-    const candidates = Array.from(element.options).filter((option) => !option.disabled && wantedValues.some((wanted) => optionMatches(option, wanted)));
-    if (candidates.length !== 1) return false;
-    const chosen = candidates[0];
-    await beforeWrite(target, operation);
-    setNativeValue(element, chosen.value, operation);
-    dispatchValueEvents(element, operation);
-    return waitForValueReflection(target, chosen.value, 1200, operation);
-  }
-  if (fieldType === "date" && customDatePickerSurface(element)) {
-    return fillCustomDatePicker(target, value, operation);
-  }
-  const looksLikeCustomSelect = target.kind === "combobox"
-    || element.getAttribute("aria-haspopup") === "listbox"
-    || /请选择/.test(element.getAttribute("placeholder") || "")
-    || comboboxSurface(element) !== element;
-  if (looksLikeCustomSelect && (target.kind === "combobox" || fieldType.includes("select") || REGION_FIELD_IDS.has(entry.fieldId))) {
-    if (REGION_FIELD_IDS.has(entry.fieldId) && (entry.regionParts?.length > 1 || splitRegionValue(value).length > 1)) {
-      return fillCustomRegionCombobox(target, entry, operation);
-    }
-    // 已识别为选择控件时，选项失败不能退回“写搜索词”并冒充成功。
-    return fillCustomCombobox(target, value, operation);
-  }
-  if (element.readOnly) return false;
-  await beforeWrite(target, operation);
-  checkOperation(operation);
-  if (target.kind === "contenteditable") element.textContent = value;
-  else setNativeValue(element, element.type === "month" && fieldType === "date" ? comparableDate(value, true) : value, operation);
-  dispatchValueEvents(element, operation);
-  return waitForValueReflection(target, value, 500, operation);
+  const adapter = controlAdapters.find(candidate => candidate.matches(target, entry));
+  if (!adapter) return false;
+  return adapter.fill(target, entry, operation);
 }
 
 function ensureOverlay() {
@@ -1109,6 +1287,127 @@ function unusedProfileEntries() {
   return findUnusedProfileEntries(buildProfileEntries(runtime.profile, RESUME_SCHEMA), runtime.usedEntryKeys);
 }
 
+function diagnosticFields() {
+  const results = new Map(runtime.fieldResults);
+  const matched = new Set(runtime.latestAnalysis?.matches.map(match => match.target.key) || []);
+  for (const target of runtime.latestAnalysis?.targets || []) {
+    if (matched.has(target.key) || hasExistingValue(target)) continue;
+    if (!results.has(target.key)) results.set(target.key, {
+      id: target.key, label: target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder || "未命名字段",
+      status: "unmatched", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
+    });
+  }
+  return [...results.values()].filter(result => result.status === "failed" || result.status === "unmatched");
+}
+
+function recordTaskResult(task, status, reason = "") {
+  if (status === "filled" && task.target.repeatSourceSectionId) {
+    runtime.confirmedBindings.set(task.target.element, {
+      sectionId: task.target.repeatSourceSectionId, itemIndex: task.target.repeatItemIndex,
+      signature: targetSignature(task.target.metadata), value: targetCurrentValue(task.target)
+    });
+  }
+  if (!task.target.key) return;
+  runtime.fieldResults.set(task.target.key, { id: task.target.key, label: `${task.entry.sectionTitle} · ${task.entry.label}`, status, reason, failureText: status === "failed" ? `${task.entry.label}：${reason}` : "", entryKey: task.sourceKey || task.entry.key });
+}
+
+async function refreshTaskQueue(operation) {
+  if (!runtime.profile || operation.singleTarget) return;
+  await waitForPageToSettle(800, 160, 160, operation);
+  await checkpoint(operation);
+  if (++runtime.scanCount > 250) {
+    runtime.currentLabel = "页面持续变化，已达到本次重扫上限；请检查后重新开始";
+    throw new Error(runtime.currentLabel);
+  }
+  const analysis = analyze(runtime.profile, runtime.options);
+  const remaining = TaskPlanner.reconcile(analysis.tasks, runtime.processedTasks, runtime.completedEntries);
+  runtime.tasks = [...runtime.tasks.slice(0, runtime.index), ...remaining];
+  runtime.detected = analysis.targets.length;
+  runtime.matched = analysis.matches.length;
+  runtime.aiMatched = analysis.matches.filter(match => match.source === "ai").length;
+}
+
+function requireIdle() {
+  if (["running", "paused", "preparing", "prepared", "reviewing"].includes(runtime.status)) throw new Error("请先停止当前填写，再处理待处理字段");
+  if (!runtime.profile) throw new Error("请先开始一次识别");
+}
+
+function currentDiagnosticTarget(id) {
+  const previous = runtime.latestAnalysis?.targets.find(item => item.key === id);
+  const analysis = analyze(runtime.profile, runtime.options);
+  const target = analysis.targets.find(item => item.key === id);
+  if (!target || (previous && previous.element !== target.element)) throw new Error("页面结构已变化，请重新开始识别");
+  return { analysis, target };
+}
+
+function focusField(id) {
+  const target = collectTargets().find(item => item.key === id);
+  if (!target) throw new Error("该字段已移除，请重新识别");
+  target.element.scrollIntoView({ block: "center", behavior: "smooth" });
+  const cleanup = highlightTarget(target);
+  window.setTimeout(cleanup, 1800);
+}
+
+async function rememberField(id, entryKey) {
+  requireIdle();
+  const { analysis, target } = currentDiagnosticTarget(id);
+  const entry = analysis.entries.find(item => item.key === entryKey && !item.skipAutoFill);
+  if (!entry) throw new Error("请选择有效的资料字段");
+  // 只记住字段语义；具体第几条经历仍由每次扫描的记录绑定决定。
+  const rules = SiteMappings.put(runtime.mappingRules, SiteMappings.makeRule(location.href, analysis.targets, target, entry));
+  await SiteMappings.save(rules);
+  runtime.mappingRules = rules;
+  runtime.fieldResults.set(id, { id, failureText: runtime.fieldResults.get(id)?.failureText || "", label: target.metadata.label || entry.label, entryKey, status: "unmatched", reason: "映射已保存，请点击重试此项" });
+  analyze(runtime.profile, runtime.options);
+  return publicStatus();
+}
+
+async function clearSiteMappings() {
+  requireIdle();
+  const rules = runtime.mappingRules.filter(rule => rule.site !== SiteMappings.site(location.href));
+  await SiteMappings.save(rules);
+  runtime.mappingRules = rules;
+  analyze(runtime.profile, runtime.options);
+  return publicStatus();
+}
+
+async function retryField(id) {
+  requireIdle();
+  const { analysis, target } = currentDiagnosticTarget(id);
+  const task = analysis.matches.find(match => match.target === target);
+  if (!task) throw new Error(target.matchIssue || "请先纠正字段映射；经历归属不明确时请使用手动填写");
+  runtime.operation?.controller.abort();
+  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true };
+  runtime.operation = operation;
+  runtime.stopRequested = false;
+  runtime.pauseRequested = false;
+  runtime.status = "running";
+  runtime.currentLabel = "重试：" + task.entry.label;
+  updateOverlay();
+  const priorFailure = runtime.fieldResults.get(id)?.failureText;
+  try {
+    if (!await fillTarget(task.target, task.entry, { ...operation, protectExisting: !runtime.overwrite, written: false })) throw new Error("页面未确认写入结果");
+    if (operation !== runtime.operation) return publicStatus();
+    if (priorFailure) { const index = runtime.failedFields.indexOf(priorFailure); if (index >= 0) runtime.failedFields.splice(index, 1); }
+    recordTaskResult(task, "filled");
+    runtime.usedEntryKeys.add(task.entry.key);
+    runtime.completedEntries.add(task.entry.key);
+    runtime.filled++;
+    runtime.status = "completed";
+    runtime.currentLabel = "该字段已填写";
+  } catch (error) {
+    if (operation !== runtime.operation) return publicStatus();
+    if (error.name === "AbortError") { runtime.status = "stopped"; runtime.currentLabel = "已停止重试"; }
+    else {
+      if (priorFailure) { const index = runtime.failedFields.indexOf(priorFailure); if (index >= 0) runtime.failedFields.splice(index, 1); }
+      runtime.failedFields.push(`${task.entry.label}：${error.message}`);
+      recordTaskResult(task, "failed", error.message); runtime.status = "completed"; runtime.currentLabel = error.message; }
+  }
+  analyze(runtime.profile, runtime.options);
+  updateOverlay();
+  return publicStatus();
+}
+
 function publicStatus() {
   const progressTotal = runtime.status === "reviewing" ? runtime.review?.items.length || 0 : runtime.tasks.length;
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
@@ -1129,6 +1428,9 @@ function publicStatus() {
     unusedEntries: unusedProfileEntries(),
     currentLabel: runtime.currentLabel,
     failedCount: runtime.failedFields.length,
+    blockedFrames: runtime.blockedFrames,
+    fields: diagnosticFields(),
+    fieldChoices: (runtime.latestAnalysis?.entries || []).filter(entry => !entry.skipAutoFill).map(entry => ({ key: entry.key, label: `${entry.sectionTitle} · 第 ${Number(entry.key.split(".")[1]) + 1} 条 · ${entry.label}` })),
     failedFields: runtime.failedFields.slice(-6),
     attachments: runtime.attachments,
     attachment: runtime.attachments.resume || { status: "idle", name: "" },
@@ -1139,13 +1441,14 @@ function publicStatus() {
 function analyze(profile, options = {}) {
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
   const targets = applyAiSectionMappings(collectTargets(), options.aiSectionMappings);
-  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true };
+  const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
+  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
   const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
   const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings, 0.78, matchOptions);
   const tasks = matches.filter((match) =>
     !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target))
   );
-  return {
+  const analysis = {
     entries,
     targets,
     matches,
@@ -1166,6 +1469,9 @@ function analyze(profile, options = {}) {
       currentLabel: diagnosticMessage(entries.length, targets.length, matches.length, tasks.length)
     }
   };
+  runtime.latestAnalysis = analysis;
+  runtime.blockedFrames = pageScan?.blockedFrames.length || 0;
+  return analysis;
 }
 
 function sectionMatchesTarget(section, target) {
@@ -1267,6 +1573,8 @@ async function prepare(profile, options = {}) {
   runtime.currentLabel = "正在准备页面字段…";
   updateOverlay();
   const pending = (async () => {
+    runtime.mappingRules = await SiteMappings.load();
+    await checkpoint(operation);
     const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
     const uploadSummary = options.preflight || !options.autoUpload
       ? { resumeUploaded: false }
@@ -1459,7 +1767,7 @@ function pageTargetsChanged(before, after) {
 
 const REVIEW_CONTROL_SELECTOR = [
   'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="password"])',
-  "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="radio"]'
+  "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="checkbox"]', '[role="radio"]'
 ].join(",");
 
 function reviewAreaControls(area) {
@@ -1542,8 +1850,8 @@ function buildReviewItems(analysis) {
   }
   const items = Array.from(groups.values())
     .sort((a, b) => {
-      const aRect = a.area.getBoundingClientRect();
-      const bRect = b.area.getBoundingClientRect();
+      const aRect = pageRect(a.area);
+      const bRect = pageRect(b.area);
       return (aRect.top + window.scrollY) - (bRect.top + window.scrollY)
         || (aRect.left + window.scrollX) - (bRect.left + window.scrollX);
     })
@@ -1691,13 +1999,21 @@ function resolveCurrentTaskTarget(task) {
 
 async function runSequentially(operation = runtime.operation || { automatic: true }) {
   try {
-    while (runtime.index < runtime.tasks.length) {
+    let idleScans = 0;
+    while (runtime.index < runtime.tasks.length || (runtime.profile && !operation.singleTarget && idleScans < 3)) {
       await checkpoint(operation);
+      if (runtime.index >= runtime.tasks.length) {
+        idleScans += 1;
+        await refreshTaskQueue(operation);
+        if (runtime.index >= runtime.tasks.length) continue;
+      }
+      idleScans = 0;
       const task = runtime.tasks[runtime.index];
       task.target = resolveCurrentTaskTarget(task);
       runtime.currentLabel = `${task.entry.sectionTitle} · ${task.entry.label}`;
       updateOverlay();
       let removeHighlight = () => {};
+      runtime.processedTasks.add(TaskPlanner.key(task));
       try {
         if (!task.target.element.isConnected || !isVisible(task.target.element)) {
           throw new Error("控件已消失或不可见");
@@ -1715,17 +2031,26 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
         checkOperation(operation);
         runtime.filled += 1;
         runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
+        runtime.completedEntries.add(task.entry.key);
+        recordTaskResult(task, "filled");
       } catch (error) {
         if (error.name === "AbortError") throw error;
         runtime.skipped += 1;
-        if (error.name === "ExistingValueError") runtime.skippedExisting += 1;
-        else runtime.failedFields.push(`${task.entry.label}：${error.message || "页面未确认写入结果"}`);
+        if (error.name === "ExistingValueError") {
+          runtime.skippedExisting += 1;
+          recordTaskResult(task, "skipped", "保留已有内容");
+        } else {
+          const reason = error.message || "页面未确认写入结果";
+          runtime.failedFields.push(`${task.entry.label}：${reason}`);
+          recordTaskResult(task, "failed", reason);
+        }
       } finally {
         removeHighlight();
       }
       runtime.index += 1;
       updateOverlay();
       await operationSleep(runtime.delay, operation);
+      await refreshTaskQueue(operation);
     }
     checkOperation(operation);
     runtime.status = "completed";
@@ -1810,7 +2135,10 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
       quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
     }
     operation?.controller.signal.addEventListener("abort", finish, { once: true });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    for (const { root } of PageDom.snapshot(document).roots) {
+      observer.observe(root.body || root, { childList: true, subtree: true, attributes: true, characterData: true });
+    }
+    quietTimer = window.setTimeout(finish, Math.max(quietWindow, minimumWait));
     timeoutTimer = window.setTimeout(finish, timeout);
   });
 }
@@ -1832,12 +2160,12 @@ async function beginSequentialRun(profile, effectiveOptions, operation = runtime
   runtime.delay = Math.max(300, Math.min(2500, Number(effectiveOptions.delay) || 400));
   runtime.overwrite = effectiveOptions.overwrite;
   runtime.review = null;
-  runtime.status = runtime.tasks.length ? "running" : "completed";
+  runtime.status = "running";
   runtime.currentLabel = runtime.tasks.length
     ? "已匹配字段，准备从顶部开始"
     : diagnosticMessage(runtime.profileEntries, runtime.detected, runtime.matched, runtime.tasks.length);
   updateOverlay();
-  if (runtime.tasks.length) void runSequentially(operation);
+  void runSequentially(operation);
   return publicStatus();
 }
 
@@ -1853,6 +2181,8 @@ async function start(profile, options = {}) {
   runtime.currentLabel = "正在准备页面字段…";
   updateOverlay();
   try {
+    runtime.mappingRules = await SiteMappings.load();
+    await checkpoint(operation);
     const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
     runtime.attachments = Object.fromEntries(Object.keys(attachments).map((kind) => [kind, runtime.attachments[kind]]));
     const uploadSummary = options.autoUpload ? await uploadStoredAttachments(attachments, operation) : { resumeUploaded: false };
@@ -1902,10 +2232,10 @@ async function continueReview(semanticOptions = {}) {
 }
 
 function targetFromElement(element) {
-  if (!(element instanceof Element) || !element.isConnected) return null;
+  if (!element?.matches || !element.isConnected) return null;
   const control = element.closest([
     'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="password"])',
-    "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="radio"]'
+    "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="checkbox"]', '[role="radio"]'
   ].join(","));
   if (!control || control.closest("#offer-sequential-autofill-overlay")) return null;
 
@@ -1913,7 +2243,7 @@ function targetFromElement(element) {
     const container = getFieldContainer(control);
     const group = control.closest('[role="radiogroup"]') || container;
     const elements = control.matches('input[type="radio"]') && control.name
-      ? Array.from(document.querySelectorAll(`input[type="radio"][name="${CSS.escape(control.name)}"]`))
+      ? Array.from((group || PageDom.rootOf(control)).querySelectorAll(`input[type="radio"][name="${CSS.escape(control.name)}"]`))
       : Array.from(group?.querySelectorAll('input[type="radio"],[role="radio"]') || [control]);
     return { element: radioSurface(control), elements, container, kind: "radio" };
   }
@@ -1977,6 +2307,10 @@ function stop() {
 
 globalThis.OfferAutofillRuntime = Object.freeze({
   analyze,
+  focusField,
+  rememberField,
+  clearSiteMappings,
+  retryField,
   inspect,
   buildAiContext,
   fillEntryIntoElement,

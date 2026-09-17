@@ -370,20 +370,10 @@ function isDistinctiveEvidenceValue(value) {
 }
 
 function evidenceValuesMatch(current, wanted) {
-  const currentText = normalizeText(current);
-  const wantedText = normalizeText(wanted);
-  if (!currentText || !wantedText) return false;
-  if (currentText === wantedText || currentText.includes(wantedText) || wantedText.includes(currentText)) return true;
-
-  const currentDigits = currentText.replace(/\D/g, "");
-  const wantedDigits = wantedText.replace(/\D/g, "");
-  if (currentDigits.length >= 4 && wantedDigits.length >= 4) {
-    if (currentDigits.includes(wantedDigits) || wantedDigits.includes(currentDigits)) return true;
-    const currentYears = currentText.match(/\d{4}/g) || [];
-    const wantedYears = wantedText.match(/\d{4}/g) || [];
-    if (currentYears.some((year) => wantedYears.includes(year))) return true;
-  }
-  return false;
+  const dateParts = value => String(value || "").trim().match(/^(\d{4})[-/年.](\d{1,2})(?:[-/月.](\d{1,2})日?)?月?$/);
+  const a = dateParts(current); const b = dateParts(wanted);
+  if (a || b) return Boolean(a && b && Number(a[1]) === Number(b[1]) && Number(a[2]) === Number(b[2]) && (!a[3] || !b[3] || Number(a[3]) === Number(b[3])));
+  return valueMatches(current, wanted);
 }
 
 function currentEvidenceScore(target, itemEntries) {
@@ -540,17 +530,23 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
   const assignedRecordsByPageSection = new Map();
   const candidates = groups.flatMap((group) => records.map((record) => {
     const evidence = recordEvidenceScore(group.targets, record);
+    // 仅复用本次已经写入、节点与值均未变化的记录归属；网页重建或用户修改即失效。
+    const confirmed = group.targets.some(target => {
+      const binding = target.element && options.confirmedBindings?.get(target.element);
+      return binding && binding.sectionId === record.sectionId && binding.itemIndex === record.itemIndex
+        && binding.signature === targetSignature(target.metadata) && binding.value !== ""
+        && binding.value === target.metadata.currentValue;
+    });
     return {
       group,
       record,
       ...evidence,
+      confirmed,
+      score: evidence.score + (confirmed ? 10000 : 0),
       sameSection: record.sectionId === group.sectionId
     };
   }))
-    .filter((candidate) => candidate.sameSection && candidate.score > 0 && (options.strictRepeatBinding
-      ? candidate.strongHits > 0 || candidate.dateHits >= 2
-      : true
-    ))
+    .filter((candidate) => candidate.sameSection && candidate.score > 0 && (candidate.confirmed || candidate.strongHits > 0 || candidate.dateHits >= 2))
     .sort((a, b) => b.score - a.score
       || Number(b.sameSection) - Number(a.sameSection)
       || b.strongHits - a.strongHits
@@ -558,7 +554,17 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
       || a.record.itemIndex - b.record.itemIndex);
 
   const assignedGroups = new Set();
+  const ambiguousGroups = new Set();
+  for (const group of groups) {
+    const ranked = candidates.filter(candidate => candidate.group === group);
+    if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
+      ambiguousGroups.add(group);
+      markRepeatTargetSkipped(group);
+      group.targets.forEach(target => { target.matchIssue = "多条经历证据相同，无法确认记录"; });
+    }
+  }
   for (const candidate of candidates) {
+    if (ambiguousGroups.has(candidate.group)) continue;
     if (assignedGroups.has(candidate.group)) continue;
     const assignedRecords = assignedRecordsByPageSection.get(candidate.group.sectionId) || new Set();
     if (assignedRecords.has(candidate.record.key)) continue;
@@ -569,13 +575,13 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
   }
 
   for (const group of groups) {
-    if (assignedGroups.has(group)) continue;
+    if (assignedGroups.has(group) || ambiguousGroups.has(group)) continue;
     const assignedRecords = assignedRecordsByPageSection.get(group.sectionId) || new Set();
     const fallback = records.find((record) =>
       record.sectionId === group.sectionId && !assignedRecords.has(record.key)
     );
-    if (!fallback || (options.strictRepeatBinding && repeatGroupHasUsefulValue(group))) {
-      if (options.strictRepeatBinding) markRepeatTargetSkipped(group);
+    if (!fallback || repeatGroupHasUsefulValue(group)) {
+      markRepeatTargetSkipped(group);
       continue;
     }
     setRepeatTargetBinding(group, fallback);
@@ -691,27 +697,43 @@ function finalizeRegionPlans(matches) {
   });
 }
 
+function compatibleTarget(entry, metadata) {
+  if (["date", "month"].includes(metadata?.inputType) && entry.fieldType !== "date") return false;
+  if (metadata?.inputType === "number" && !["number", "text", "tel"].includes(entry.fieldType)) return false;
+  return true;
+}
+
 function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}) {
+  targets.forEach(target => { delete target.matchIssue; target.matchCandidates = []; });
   prepareRepeatTargetBindings(entries, targets, options);
   const usageCounts = new Map();
   const matches = [];
   for (const target of targets) {
-    let best;
+    const local = options.localRules?.find(rule => rule.signature === globalThis.OfferSiteMappings?.signature(target.metadata));
+    const candidates = [];
     for (const sourceEntry of entries) {
-      if (!sourceEntryMatchesTargetBinding(sourceEntry, target)) continue;
+      if (!sourceEntryMatchesTargetBinding(sourceEntry, target) || !compatibleTarget(sourceEntry, target.metadata)) continue;
+      if (sourceEntry.fieldId === "workExperience" && metadataMeaning(target.metadata).includes("应届") && entries.some(item => item.fieldId === "isFreshGraduate")) continue;
       const usageIndex = usageCounts.get(sourceEntry.key) ?? 0;
       const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
       if (!entry) continue;
-      const score = scoreEntryForTarget(entry, target);
-      if (score < minimumScore) continue;
-      if (!best || score > best.score || (score === best.score && entry.order < best.entry.order)) {
-        best = { entry, sourceEntry, score, target };
-      }
+      const remembered = local && globalThis.OfferSiteMappings.matchesRef(sourceEntry, local.field);
+      const score = remembered ? 1000 : scoreEntryForTarget(entry, target);
+      if (score >= minimumScore) candidates.push({ entry, sourceEntry, score, target, remembered });
+    }
+    candidates.sort((a, b) => b.score - a.score || a.entry.order - b.entry.order);
+    target.matchCandidates = candidates.slice(0, 4).map(candidate => ({ key: candidate.sourceEntry.key, label: `${candidate.entry.sectionTitle} · ${candidate.entry.label}`, score: candidate.score }));
+    const best = candidates[0];
+    const fieldIdentity = candidate => `${candidate.sourceEntry.sectionId}.${candidate.sourceEntry.fieldId}.${candidate.sourceEntry.fieldType === "date" ? candidate.sourceEntry.key.split(".").at(-1) : ""}`;
+    const competitor = candidates.find(candidate => best && fieldIdentity(candidate) !== fieldIdentity(best));
+    if (best && competitor && best.score - competitor.score < (options.minimumMargin ?? 8)) {
+      target.matchIssue = "多个字段含义接近，请指定对应资料";
+      continue;
     }
     if (best) {
       usageCounts.set(best.sourceEntry.key, (usageCounts.get(best.sourceEntry.key) ?? 0) + 1);
-      matches.push({ entry: best.entry, sourceKey: best.sourceEntry.key, source: "rule", score: best.score, target: best.target });
-    }
+      matches.push({ entry: best.entry, sourceKey: best.sourceEntry.key, source: best.remembered ? "local" : "rule", score: best.score, target: best.target });
+    } else if (!target.matchIssue) target.matchIssue = target.repeatSkip ? "经历记录无法可靠绑定" : "没有足够明确的字段匹配";
   }
   return finalizeRegionPlans(matches);
 }
@@ -734,7 +756,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
     const target = targets[Number(mapping.targetIndex)];
     const sourceEntry = entries.find((entry) => entry.key === mapping.entryKey);
     if (!target || !sourceEntry || usedTargets.has(target)) continue;
-    if (!sourceEntryMatchesTargetBinding(sourceEntry, target)) continue;
+    if (!sourceEntryMatchesTargetBinding(sourceEntry, target) || !compatibleTarget(sourceEntry, target.metadata)) continue;
     if (mapping.targetSignature && mapping.targetSignature !== targetSignature(target.metadata)) continue;
     const usageIndex = usageCounts.get(sourceEntry.key) ?? 0;
     const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
@@ -767,6 +789,7 @@ globalThis.OfferFieldMatcher = Object.freeze({
   valueMatches,
   scoreMatch,
   splitRegionValue,
-  targetSignature
+  targetSignature,
+  sourceEntryMatchesTargetBinding
 });
 })();
