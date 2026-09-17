@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.6.0": Object.freeze({
+    title: "投递记录备注提示",
+    date: "2026-09-17",
+    summary: "写过备注的职位卡片会在左上角显示提示，浏览投递看板时可以快速识别需要回看的记录。",
+    items: Object.freeze([
+      "投递记录看板中，有备注的职位卡片会在左上角显示“有备注”标记。",
+      "空备注不会显示标记，已有投递记录、备注内容和编辑流程保持不变。"
+    ])
+  }),
   "1.5.2": Object.freeze({
     title: "修复地区级联与日期填写",
     date: "2026-09-17",

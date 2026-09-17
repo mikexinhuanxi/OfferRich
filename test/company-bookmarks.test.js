@@ -379,6 +379,12 @@ test("悬浮窗和设置页都提供投递记录收藏", async () => {
   assert.match(styles, /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/);
   assert.match(styles, /\.date-picker-panels/);
   assert.match(app, /renderBoardColumn/);
+  assert.match(app, /const hasNote = Boolean\(String\(bookmark\.note \|\| ""\)\.trim\(\)\)/);
+  assert.match(app, /class="stage-card\$\{hasNote \? " has-note" : ""\}"/);
+  assert.match(app, /stage-card-note-marker/);
+  assert.match(app, /title="此职位卡片有备注"/);
+  assert.match(styles, /\.stage-card\.has-note/);
+  assert.match(styles, /\.stage-card-note-marker/);
   assert.match(app, /data-card-action/);
   assert.match(app, /computeInsights/);
   assert.match(app, /renderInsights/);

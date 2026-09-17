@@ -1459,8 +1459,10 @@ function renderCard(bookmark) {
   const company = bookmark.company || "未命名公司";
   const title = bookmark.position || company;
   const date = new Date(bookmark.createdAt).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+  const hasNote = Boolean(String(bookmark.note || "").trim());
   return `
-    <article class="stage-card" draggable="true" data-drag-card data-id="${escapeHtml(bookmark.id)}">
+    <article class="stage-card${hasNote ? " has-note" : ""}" draggable="true" data-drag-card data-id="${escapeHtml(bookmark.id)}">
+      ${hasNote ? '<span class="stage-card-note-marker" title="此职位卡片有备注" aria-label="此职位卡片有备注"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 16.5H11l-4.5 3v-3H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 9h9M7.5 12h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>有备注</span></span>' : ""}
       <div class="stage-card-head">
         <span class="stage-avatar">${escapeHtml(company.charAt(0))}</span>
         <div class="stage-card-titles">
