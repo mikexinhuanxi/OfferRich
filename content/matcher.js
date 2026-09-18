@@ -525,6 +525,60 @@ function repeatGroupHasUsefulValue(group) {
   return group.targets.some((target) => hasUsefulCurrentValue(target.metadata?.currentValue));
 }
 
+// 本次任务内的记录快照。值仅留在本地内存，不进入结构摘要或 AI 上下文。
+function recordFingerprint(group) {
+  const first = group.targets[0];
+  const container = first.recordContainer || first.repeatGroupKey;
+  const identity = typeof container === 'object' && container
+    ? ['data-record-id', 'data-key', 'id'].map(key => container.getAttribute?.(key) || '').join('|') : '';
+  return { sectionId: group.sectionId, sectionKey: group.sectionKey,
+    scope: first.sectionStableKey || '', root: first.rootIdentity || first.metadata?.rootContext || 'page',
+    identity: identity.replace(/\|/g, '') ? identity : '',
+    container: typeof container === 'object' ? container : null,
+    fields: group.targets.map(target => ({
+      key: normalizeText([target.metadata?.label, target.metadata?.visualLabel, target.metadata?.ariaLabel,
+        target.metadata?.placeholder, target.metadata?.inputType].filter(Boolean).join('|')),
+      value: String(target.metadata?.currentValue ?? '').trim(), element: target.element
+    })) };
+}
+
+function recordContinuity(groups, history = []) {
+  const fingerprints = groups.map(recordFingerprint);
+  const compatibleScope = (a, b) => a.sectionId === b.sectionId && a.root === b.root
+    && (a.scope || b.scope ? a.scope === b.scope : a.sectionKey === b.sectionKey
+      || (new Set(fingerprints.filter(f => f.sectionId === a.sectionId && f.root === a.root).map(f => f.sectionKey)).size === 1
+        && new Set(history.filter(f => f.sectionId === a.sectionId && f.root === a.root).map(f => f.sectionKey)).size === 1));
+  const choices = fingerprints.map(current => history.filter(previous => {
+    if (!compatibleScope(current, previous)) return false;
+    // 控件索引和位置不能作为重绘后的身份。非空旧值必须全部保留，用户改动会使连续性失效。
+    if (current.identity && previous.identity && current.identity !== previous.identity) return false;
+    const values = previous.fields.filter(field => hasUsefulCurrentValue(field.value));
+    if (values.some(field => !current.fields.some(now => now.key === field.key && evidenceValuesMatch(now.value, field.value)))) return false;
+    return (current.identity && current.identity === previous.identity)
+      || (current.container && current.container === previous.container)
+      || current.fields.some(field => field.element && previous.fields.some(old => old.element === field.element))
+      || (values.length > 0 && values.every(field => current.fields.filter(now => now.key === field.key && evidenceValuesMatch(now.value, field.value)).length === 1));
+  }));
+  return groups.map((group, index) => {
+    const candidates = choices[index];
+    const unique = candidates.length === 1 && choices.filter(items => items.includes(candidates[0])).length === 1;
+    const missingPrior = history.some(previous => compatibleScope(fingerprints[index], previous)
+      && !choices.some(items => items.length === 1 && items[0] === previous));
+    return { previous: unique ? candidates[0] : null, blockEmpty: history.length > 0 && !unique && missingPrior };
+  });
+}
+
+function captureRecordHistory(targets) {
+  const grouped = new Map();
+  for (const target of targets) {
+    if (!target.structure?.sourceRecord) continue;
+    const key = target.structure.recordKey;
+    if (!grouped.has(key)) grouped.set(key, { sectionId: target.structure.sectionId, sectionKey: target.structure.sectionKey, targets: [] });
+    grouped.get(key).targets.push(target);
+  }
+  return [...grouped.values()].map(group => ({ ...recordFingerprint(group), sourceRecord: group.targets[0].structure.sourceRecord }));
+}
+
 function prepareRepeatTargetBindings(entries, targets, options = {}) {
   for (const target of targets) {
     delete target.structure;
@@ -543,11 +597,13 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
     return;
   }
 
+  const tracked = recordContinuity(groups, options.recordHistory);
+  const continuity = new Map(groups.map((group, index) => [group, tracked[index]]));
   const assignedRecordsByPageSection = new Map();
   const candidates = groups.flatMap((group) => records.map((record) => {
     const evidence = recordEvidenceScore(group.targets, record);
     // 仅复用本次已经写入、节点与值均未变化的记录归属；网页重建或用户修改即失效。
-    const confirmed = group.targets.some(target => {
+    const confirmed = continuity.get(group)?.previous?.sourceRecord === record.key || group.targets.some(target => {
       const binding = target.element && options.confirmedBindings?.get(target.element);
       return binding && binding.sectionId === record.sectionId && binding.itemIndex === record.itemIndex
         && binding.signature === targetSignature(target.metadata) && binding.value !== ""
@@ -610,7 +666,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
     const fallback = records.find((record) =>
       record.sectionId === group.sectionId && !assignedRecords.has(record.key) && !reservedRecords.has(record.key)
     );
-    if (group.origin === "unresolved" || !fallback || repeatGroupHasUsefulValue(group)) {
+    if (group.origin === "unresolved" || !fallback || repeatGroupHasUsefulValue(group) || continuity.get(group)?.blockEmpty) {
       markRepeatTargetSkipped(group);
       continue;
     }
@@ -815,6 +871,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
 globalThis.OfferFieldMatcher = Object.freeze({
   buildProfileEntries,
   formStructure,
+  captureRecordHistory,
   matchEntriesForTitle,
   matchEntryForTitle,
   matchEntriesToTargets,

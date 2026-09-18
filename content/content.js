@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.7.0";
+const CONTENT_RUNTIME_VERSION = "1.8.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -60,6 +60,7 @@ const runtime = {
   usedEntryKeys: new Set(),
   completedEntries: new Set(),
   confirmedBindings: new WeakMap(),
+  recordHistory: [],
   processedTasks: new Set(),
   fieldResults: new Map(),
   mappingRules: [],
@@ -78,6 +79,7 @@ function beginOperation() {
   runtime.failedFields = [];
   runtime.completedEntries = new Set();
   runtime.confirmedBindings = new WeakMap();
+  runtime.recordHistory = [];
   runtime.processedTasks = new Set();
   runtime.fieldResults = new Map();
   runtime.scanCount = 0;
@@ -122,6 +124,9 @@ async function operationSleep(ms, operation) {
 
 async function beforeWrite(target, operation) {
   await checkpoint(operation);
+  if (operation?.task && resolveCurrentTaskTarget(operation.task).element !== target.element) {
+    throw new Error("控件在写入前再次重建，已跳过旧节点");
+  }
   if (!target.element?.isConnected || !isVisible(target.element) || isControlDisabled(target.element)) {
     throw ControlAdapters.failure('CONTROL_UNAVAILABLE');
   }
@@ -362,10 +367,10 @@ function metadataFor(element, controlType, container = getFieldContainer(element
   };
 }
 
-function repeatGroupKeyForElement(element) {
+function repeatGroupKeyForElement(element, physicalOnly = false) {
   // 显式索引属于网页记录身份，不直接当成本地资料序号。
   const indexedName = String(element?.getAttribute?.('name') || '').match(/^(.+?)(?:\[(\d+)\]|\.(\d+)\.)(?:\.?[a-zA-Z_]|\[)/);
-  if (indexedName) return `${rootContext(element)}:name:${indexedName[1]}:${indexedName[2] ?? indexedName[3]}`;
+  if (indexedName && !physicalOnly) return `${rootContext(element)}:name:${indexedName[1]}:${indexedName[2] ?? indexedName[3]}`;
   const fieldOnlyPattern = /(?:^|[-_])(form[-_]?item|field)(?:[-_]|$)/i;
   const recordPattern = /(?:^|[-_])(item|entry|record|card)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:item|entry|record|row|card)/i;
   const sectionPattern = /(?:^|[-_])(section|panel|block|container|list)(?:[-_]|$)|(?:experience|education|project|internship|work|resume)[-_]?(?:section|panel|block|list)/i;
@@ -373,7 +378,7 @@ function repeatGroupKeyForElement(element) {
     ? element
     : element?.querySelector?.("[data-index], [data-item-index]");
   const itemIndex = indexedControl?.getAttribute?.("data-index") ?? indexedControl?.getAttribute?.("data-item-index");
-  if (itemIndex !== null && itemIndex !== undefined && itemIndex !== "") {
+  if (!physicalOnly && itemIndex !== null && itemIndex !== undefined && itemIndex !== "") {
     const sectionId = indexedControl?.getAttribute?.("data-section") || "unknown";
     return `${rootContext(element)}:data-repeat:${sectionId}:${itemIndex}`;
   }
@@ -485,11 +490,14 @@ function collectTargets() {
   }
 
   for (const target of targets) {
+    target.rootIdentity = `root:${nodeId(PageDom.rootOf(target.element))}`;
+    target.recordContainer = repeatGroupKeyForElement(target.element, true);
     // 同一文档中标题相同的两个独立区域仍是两个 Section 实例。
     for (let node = target.element.parentElement; node && node !== document.body; node = node.parentElement) {
       const heading = node.querySelector?.(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > legend,:scope > .section-title');
       if (heading && knownSectionTitle(textOf(heading))) {
         target.sectionInstanceKey = `section:${nodeId(node)}`;
+        target.sectionStableKey = node.getAttribute?.("data-section-id") || node.id || "";
         break;
       }
     }
@@ -552,21 +560,27 @@ function addControlMatchesSection(element, section, aiSectionMappings = []) {
   return addControlTextMatchesSection(text, section, getSectionContext(element), aiSectionMappings);
 }
 
-function elementDepth(element) {
-  let depth = 0;
-  for (let node = element; node; node = node.parentElement) depth += 1;
-  return depth;
-}
-
 function findRepeatableAddControl(section, aiSectionMappings = []) {
+  const targets = (runtime.latestAnalysis?.targets || []).filter(target => sectionMatchesTarget(section, target));
+  const scopes = new Set(targets.map(target => `${target.metadata.rootContext}|${target.sectionInstanceKey || ""}`));
+  if (scopes.size > 1) return null;
+  const inScope = element => {
+    if (!targets.length) return true;
+    if (rootContext(element) !== (targets[0].metadata.rootContext || "page")) return false;
+    const key = targets[0].sectionInstanceKey;
+    if (!key) return true;
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      if (`section:${nodeId(node)}` === key) return true;
+    }
+    return false;
+  };
   const candidates = Array.from(pageQueryAll("button,a,[role='button'],[tabindex],div,span,p"))
-    .filter((element) => isVisible(element) && addControlMatchesSection(element, section, aiSectionMappings))
+    .filter((element) => isVisible(element) && inScope(element) && addControlMatchesSection(element, section, aiSectionMappings))
     .map((element) => element.closest("button,a,[role='button'],[tabindex]") || element);
-  return [...new Set(candidates)]
-    .sort((a, b) => {
-      const lengthDifference = textOf(a).length - textOf(b).length;
-      return lengthDifference || elementDepth(b) - elementDepth(a);
-    })[0] ?? null;
+  const unique = [...new Set(candidates)].filter(element => !isControlDisabled(element))
+    .filter(element => !candidates.some(other => other !== element && element.contains(other)));
+  // 同名分区/iframe 中有多个新增入口时，不按文字长度猜一个。
+  return unique.length === 1 ? unique[0] : null;
 }
 
 async function clickRepeatableAddControl(section, aiSectionMappings = [], operation) {
@@ -1509,6 +1523,9 @@ function diagnosticFields() {
 
 function recordTaskResult(task, status, reason = "", error = null) {
   if (status === "filled" && task.target.repeatSourceSectionId) {
+    for (const record of runtime.recordHistory) {
+      for (const field of record.fields) if (field.element === task.target.element) field.value = targetCurrentValue(task.target);
+    }
     runtime.confirmedBindings.set(task.target.element, {
       sectionId: task.target.repeatSourceSectionId, itemIndex: task.target.repeatItemIndex,
       signature: targetSignature(task.target.metadata), value: targetCurrentValue(task.target)
@@ -1650,9 +1667,18 @@ function analyze(profile, options = {}) {
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
   const targets = applyAiSectionMappings(collectTargets(), options.aiSectionMappings);
   const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
-  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
+  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
   const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
   const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings, 0.78, matchOptions);
+  if (profile === runtime.profile) {
+    const history = globalThis.OfferFieldMatcher.captureRecordHistory(targets);
+    // 未解决扫描不能抹去旧身份，否则下一次会把旧空记录当作新记录。
+    if (!targets.some(target => target.structure?.binding === "unresolved")) {
+      const absent = runtime.recordHistory.filter(record => !targets.some(target =>
+        target.structure?.sectionId === record.sectionId && target.rootIdentity === record.root));
+      runtime.recordHistory = [...history, ...absent];
+    }
+  }
   const tasks = matches.filter((match) =>
     !match.entry.skipAutoFill && (options.overwrite || !hasExistingValue(match.target))
   );
@@ -1726,20 +1752,23 @@ function pendingRepeatableEntries(analysis, section) {
   return pendingItems.filter((entry) => availableTargets.some((target) => scoreMatch(entry, target.metadata) >= 70));
 }
 
-async function waitForRepeatableRefresh(profile, options, previousAnalysis, operation) {
-  const previousFingerprint = previousAnalysis.targets
-    .map((target) => `${Math.round(target.top)}|${Math.round(target.left)}|${targetSignature(target.metadata)}`)
-    .join("\n");
+function repeatRecordCount(analysis, sectionId) {
+  return new Set(analysis.targets.filter(target => target.structure?.sectionId === sectionId
+    && target.structure.origin !== "unresolved").map(target => target.structure.recordKey)).size;
+}
+
+async function waitForRepeatableRefresh(profile, options, previousAnalysis, operation, sectionId) {
+  const before = repeatRecordCount(previousAnalysis, sectionId);
   const deadline = Date.now() + 3600;
-  let analysis = analyze(profile, options);
-  while (
-    Date.now() < deadline
-    && analysis.targets
-      .map((target) => `${Math.round(target.top)}|${Math.round(target.left)}|${targetSignature(target.metadata)}`)
-      .join("\n") === previousFingerprint
-  ) {
+  let analysis = previousAnalysis;
+  let stableSince = 0;
+  let count = before;
+  while (Date.now() < deadline) {
     await operationSleep(110, operation);
     analysis = analyze(profile, options);
+    const nextCount = repeatRecordCount(analysis, sectionId);
+    if (nextCount !== count) { count = nextCount; stableSince = Date.now(); }
+    if (count > before && Date.now() - stableSince >= 330) return analysis;
   }
   return analysis;
 }
@@ -1766,7 +1795,7 @@ async function ensureRepeatableTargets(profile, options = {}, operation) {
       continue;
     }
 
-    analysis = await waitForRepeatableRefresh(profile, options, analysis, operation);
+    analysis = await waitForRepeatableRefresh(profile, options, analysis, operation, sectionId);
     const afterMatched = matchedSourceKeysForSection(analysis, sectionId).size;
     if (afterMatched <= beforeMatched) {
       exhaustedSections.add(sectionId);
@@ -2147,6 +2176,49 @@ function reviewFields(item) {
   }));
 }
 
+function reviewDeleteControl(item = currentReviewItem()) {
+  const targets = item?.targets || [];
+  if (!targets.length) return null;
+  const container = repeatGroupKeyForElement(targets[0].element, true);
+  if (!container || typeof container !== "object" || !container.isConnected
+    || !targets.every(target => repeatGroupKeyForElement(target.element, true) === container)) return null;
+  const controls = Array.from(container.querySelectorAll("button,a,[role='button']"))
+    .filter(control => isVisible(control) && !isControlDisabled(control)
+      && /^(删除|移除|删除经历|删除教育经历|删除工作经历|删除项目经历|删除获奖经历|删除证书|remove|delete)$/i.test(
+        [textOf(control), control.getAttribute("aria-label"), control.getAttribute("title")].find(Boolean)?.trim() || ""));
+  return controls.length === 1 ? { control: controls[0], container } : null;
+}
+
+async function reviewDelete() {
+  if (runtime.status !== "reviewing" || runtime.reviewDeleting || runtime.stopRequested) return publicStatus();
+  const found = reviewDeleteControl();
+  if (!found) return publicStatus();
+  const operation = runtime.operation;
+  runtime.reviewDeleting = true;
+  try {
+    await checkpoint(operation);
+    // 只响应用户在复核区的显式点击；不自动清理多余经历或确认网站对话框。
+    if (reviewDeleteControl()?.control !== found.control) return publicStatus();
+    const before = analyze(runtime.profile, runtime.options);
+    const sectionId = before.targets.find(target => target.recordContainer === found.container)?.structure?.sectionId;
+    await clickLikeUser(found.control, operation);
+    await waitForPageToSettle(1200, 220, 220, operation);
+    await checkpoint(operation);
+    const analysis = analyze(runtime.profile, runtime.options);
+    runtime.reviewHighlightCleanup?.();
+    runtime.review = { items: buildReviewItems(analysis), index: 0 };
+    focusReviewItem();
+    const removed = sectionId && !found.container.isConnected
+      && repeatRecordCount(analysis, sectionId) < repeatRecordCount(before, sectionId);
+    runtime.currentLabel = removed ? "记录已移除，已重新扫描其余经历"
+      : "已点击删除并重新扫描，请检查网站确认提示及记录是否已移除";
+  } catch (error) {
+    if (error.name !== "AbortError") runtime.currentLabel = error.message;
+  } finally { runtime.reviewDeleting = false; }
+  updateOverlay();
+  return publicStatus();
+}
+
 function reviewStatus() {
   const review = runtime.review;
   const item = currentReviewItem();
@@ -2156,6 +2228,7 @@ function reviewStatus() {
     total: review?.items.length || 0,
     label: item?.label || "",
     fields: reviewFields(item),
+    canDelete: !runtime.reviewDeleting && Boolean(reviewDeleteControl(item)),
     canPrevious: Boolean(review && review.index > 0),
     canNext: Boolean(review && review.index < review.items.length - 1)
   };
@@ -2195,17 +2268,16 @@ function highlightTarget(target) {
 
 function resolveCurrentTaskTarget(task) {
   if (!runtime.profile) return task.target;
-  if (task.target?.element?.isConnected && isVisible(task.target.element)) return task.target;
   const analysis = analyze(runtime.profile, runtime.options);
-  const refreshed = analysis.matches.find((match) =>
+  const candidates = analysis.matches.filter(match =>
     (match.sourceKey || match.entry.key) === (task.sourceKey || task.entry.key)
     && match.entry.key === task.entry.key
-  ) || analysis.matches.find((match) =>
-    (match.sourceKey || match.entry.key) === (task.sourceKey || task.entry.key)
-    && match.entry.fieldId === task.entry.fieldId
     && match.entry.value === task.entry.value
+    && (!task.target.rootIdentity || match.target.rootIdentity === task.target.rootIdentity)
+    && (!task.target.sectionStableKey || match.target.sectionStableKey === task.target.sectionStableKey)
   );
-  return refreshed?.target || task.target;
+  if (candidates.length !== 1) throw new Error("重扫后无法唯一确认原记录和字段，已跳过");
+  return candidates[0].target;
 }
 
 async function runSequentially(operation = runtime.operation || { automatic: true }) {
@@ -2220,16 +2292,16 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
       }
       idleScans = 0;
       const task = runtime.tasks[runtime.index];
-      task.target = resolveCurrentTaskTarget(task);
       runtime.currentLabel = `${task.entry.sectionTitle} · ${task.entry.label}`;
       updateOverlay();
       let removeHighlight = () => {};
       runtime.processedTasks.add(TaskPlanner.key(task));
       try {
+        task.target = resolveCurrentTaskTarget(task);
         if (!task.target.element.isConnected || !isVisible(task.target.element)) {
           throw new Error("控件已消失或不可见");
         }
-        const writeOperation = { ...operation, protectExisting: !runtime.overwrite, written: false };
+        const writeOperation = { ...operation, task, protectExisting: !runtime.overwrite, written: false };
         if (writeOperation.protectExisting && hasExistingValue(task.target)) {
           const error = new Error("保留网页已有内容");
           error.name = "ExistingValueError";
@@ -2238,6 +2310,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
         task.target.element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
         removeHighlight = highlightTarget(task.target);
         await operationSleep(Math.min(320, Math.max(140, runtime.delay / 3)), operation);
+        task.target = resolveCurrentTaskTarget(task);
         if (!await fillTarget(task.target, task.entry, writeOperation)) throw new Error("页面未确认写入结果");
         checkOperation(operation);
         runtime.filled += 1;
@@ -2533,6 +2606,7 @@ globalThis.OfferAutofillRuntime = Object.freeze({
   stop,
   reviewPrevious,
   reviewNext,
+  reviewDelete,
   continueReview,
   captureTargetSnapshot,
   changedTargetSnapshots,

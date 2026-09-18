@@ -76,7 +76,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
@@ -759,4 +759,104 @@ test('已有记录结构未确认时不把未匹配资料当成缺少经历而�
   const analysis = { entries: [{ key: 'education.0.schoolName', sectionId: 'education', value: '甲大学' }], matches: [],
     targets: [{ metadata: { label: '学校', sectionContext: '教育经历' }, structure: { binding: 'unresolved' } }] };
   assert.equal(h.api.pendingRepeatableEntries(analysis, { id: 'education', title: '教育经历' }).length, 0);
+});
+
+test('节点仍连接但重扫已无对应字段时禁止复用旧目标', () => {
+  const h = harness(); const input = new h.Input();
+  h.api.runtime.profile = { basicInfo: { name: '张三' } };
+  assert.throws(() => h.api.resolveCurrentTaskTarget({ target: h.target(input), entry: { key: 'basicInfo.0.name', value: '张三' } }), /无法唯一确认/);
+  assert.equal(input.value, '');
+});
+test('同名新增入口不按 DOM 顺序猜选，禁用入口不点击', () => {
+  const h = harness(); const a = new h.Element({ role: 'button' }); a.textContent = '新增教育经历';
+  const b = new h.Element({ role: 'button' }); b.textContent = '新增教育经历';
+  let nodes = [a]; h.context.document.querySelectorAll = () => nodes;
+  const section = { id: 'education', title: '教育经历' };
+  assert.equal(h.api.findRepeatableAddControl(section), a);
+  nodes = [a, b]; assert.equal(h.api.findRepeatableAddControl(section), null);
+  b.attrs['aria-disabled'] = 'true'; assert.equal(h.api.findRepeatableAddControl(section), a);
+  a.attrs['aria-disabled'] = 'true'; assert.equal(h.api.findRepeatableAddControl(section), null);
+});
+function deletionFixture(h) {
+  const record = new h.Element({ class: 'education-record' });
+  const school = new h.Input({ name: 'education[0].schoolName' }); const major = new h.Input({ name: 'education[0].major' });
+  const button = new h.Element({ role: 'button', 'aria-label': '删除' });
+  record.append(school); record.append(major); record.append(button);
+  return { record, button, item: { targets: [h.target(school), h.target(major)] } };
+}
+test('删除入口严格限定当前整段记录，多个候选和禁用按钮均拒绝', () => {
+  const h = harness(); const { record, button, item } = deletionFixture(h);
+  assert.equal(h.api.reviewDeleteControl(item).control, button);
+  button.attrs['aria-disabled'] = 'true'; assert.equal(h.api.reviewDeleteControl(item), null);
+  delete button.attrs['aria-disabled'];
+  const duplicate = new h.Element({ role: 'button' }); duplicate.textContent = '删除'; record.append(duplicate);
+  assert.equal(h.api.reviewDeleteControl(item), null);
+});
+test('复核区域跨两段记录时不能把删除绑定第一段', () => {
+  const h = harness(); const a = deletionFixture(h); const b = deletionFixture(h);
+  assert.equal(h.api.reviewDeleteControl({ targets: [...a.item.targets, ...b.item.targets] }), null);
+});
+test('未在复核状态或已经停止时删除操作不点击网页', async () => {
+  const h = harness(); const { button, item } = deletionFixture(h);
+  h.api.runtime.review = { items: [item], index: 0 };
+  await h.api.reviewDelete(); assert.equal(button.clicks, 0);
+  h.api.runtime.status = 'reviewing'; h.api.runtime.stopRequested = true;
+  await h.api.reviewDelete(); assert.equal(button.clicks, 0);
+});
+test('用户点击复核删除才触发当前记录按钮，重扫后仍等待复核', async () => {
+  const h = harness(); const { record, button, item } = deletionFixture(h);
+  h.api.runtime.review = { items: [item], index: 0 }; h.api.runtime.status = 'reviewing';
+  h.api.runtime.profile = {};
+  button.onClick = () => { record.isConnected = false; };
+  await h.api.reviewDelete();
+  assert.equal(button.clicks, 1); assert.equal(h.api.runtime.status, 'reviewing');
+  assert.match(h.api.runtime.currentLabel, /已点击删除并重新扫描/);
+});
+
+test('滚动等待期间整页替换控件，顺序任务只写重扫后的新节点', async () => {
+  const h = harness(); const old = new h.Input({ 'aria-label': '姓名' }); const fresh = new h.Input({ 'aria-label': '姓名' });
+  h.context.document.body.append(old); h.context.document.body.append(fresh);
+  let live = old;
+  h.context.document.querySelectorAll = selector => selector.startsWith('input:not(') ? [live] : [];
+  const profile = { basicInfo: { name: '张三' } };
+  h.api.runtime.profile = profile;
+  const analysis = h.api.analyze(profile);
+  assert.equal(analysis.tasks.length, 1);
+  Object.assign(h.api.runtime, { tasks: analysis.tasks, status: 'running', delay: 0 });
+  h.setTick(() => { live = fresh; old.isConnected = false; });
+  await h.api.runSequentially({ automatic: true, singleTarget: true });
+  assert.equal(old.value, ''); assert.equal(fresh.value, '张三'); assert.equal(h.api.runtime.filled, 1);
+});
+test('新增等待不把普通字段位移当成记录已经增加，停止会中断等待', async () => {
+  const h = harness();
+  h.setTick(() => h.api.stop());
+  await assert.rejects(h.api.waitForRepeatableRefresh({}, {}, { targets: [] }, { automatic: true }, 'education'), { name: 'AbortError' });
+});
+
+test('网页一条教育经历按实际新增结果补到三条，逐次重扫而不重复点击', async () => {
+  const h = harness(); const section = new h.Element(); const heading = new h.Element(); heading.textContent = '教育经历';
+  h.context.document.body.append(section);
+  section.querySelector = selector => selector.includes(':scope > h1') ? heading : null;
+  const add = new h.Element({ role: 'button' }); add.textContent = '新增教育经历'; section.append(add);
+  const inputs = [];
+  function appendRecord() {
+    const record = new h.Element({ class: 'education-record', 'data-record-id': String(inputs.length) }); section.append(record);
+    for (const label of ['学校', '专业']) { const input = new h.Input({ 'aria-label': label }); record.append(input); inputs.push(input); }
+  }
+  appendRecord(); add.onClick = appendRecord;
+  h.context.document.querySelectorAll = selector => selector.startsWith('input:not(') ? inputs : selector.startsWith('button,a,') ? [add] : [];
+  const profile = { education: [0, 1, 2].map(index => ({ schoolName: `大学${index}`, major: `专业${index}` })) };
+  h.api.runtime.profile = profile;
+  const analysis = await h.api.ensureRepeatableTargets(profile, {}, { automatic: true });
+  assert.equal(add.clicks, 2); assert.equal(inputs.length, 6);
+  assert.equal(new Set(analysis.matches.map(match => match.target.structure.sourceRecord)).size, 3);
+});
+
+test('React 暂时卸载整个分区时保留上一轮记录快照', () => {
+  const h = harness(); h.api.runtime.profile = {};
+  const snapshot = { sectionId: 'education', root: 'root:1', sourceRecord: 'education.1', fields: [] };
+  h.api.runtime.recordHistory = [snapshot];
+  h.api.analyze(h.api.runtime.profile);
+  assert.equal(h.api.runtime.recordHistory.length, 1);
+  assert.equal(h.api.runtime.recordHistory[0], snapshot);
 });

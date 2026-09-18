@@ -55,4 +55,4 @@
 
 ## 重复经历结构模型（1.7.0）
 
-content.js 扫描网页记录键与分区实例；matcher.js 的 repeatTargetGroups 在文档根/分区内建立记录，prepareRepeatTargetBindings 整组绑定，字段匹配再受 sourceEntryMatchesTargetBinding 约束。formStructure 输出无资料值的 Section → Record → Field 摘要供 analyze.structure 使用。规则和 AI 合并共享边界，不新增存储或注入模块。结构身份是本次扫描身份，节点重建后重算，不宣称跨重绘持久定位。
+content.js 扫描网页记录键与分区实例；matcher.js 的 repeatTargetGroups 在文档根/分区内建立记录，prepareRepeatTargetBindings 整组绑定，字段匹配再受 sourceEntryMatchesTargetBinding 约束。formStructure 输出无资料值的 Section → Record → Field 摘要供 analyze.structure 使用。规则和 AI 合并共享边界，不新增存储或注入模块。结构 key 是本次扫描身份；1.8.0 由 captureRecordHistory/recordContinuity 在本次操作内维护跨重绘证据，不依赖数组位置或 name 索引。运行时每次扫描后更新已解决快照，写入成功补充字段值，未解决扫描不覆盖旧快照。根对象身份隔离 iframe/Shadow 根的顺序变化；快照只留本地内存。

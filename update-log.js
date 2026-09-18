@@ -3,6 +3,17 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.8.0": Object.freeze({
+    title: "重复经历重绘追踪与增删保护",
+    date: "2026-09-18",
+    summary: "连续填写时重新确认记录归属，支持重绘后的经历追踪，并补齐新增和复核删除的保护。",
+    items: Object.freeze([
+      "记录重绘、重排或删除后，结合记录标识和已有字段证据恢复归属；无法区分时跳过，避免串填。",
+      "每项填写与实际写入前重新检查当前控件，避免使用被替换或复用的旧节点。",
+      "新增经历只使用当前分区唯一可用入口，等待实际记录数增加并稳定后再继续补建。",
+      "上传复核区可点击删除当前经历，仅识别当前记录内唯一可用删除按钮；网站确认提示仍由用户处理。"
+    ])
+  }),
   "1.7.0": Object.freeze({
     title: "重复经历结构化绑定",
     date: "2026-09-17",

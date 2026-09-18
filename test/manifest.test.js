@@ -7,7 +7,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.7.0");
+  assert.equal(manifest.version, "1.8.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -205,7 +205,7 @@ test("内容脚本会自动新增重复经历并重新扫描页面控件", async
   assert.match(matcher, /candidate.strongHits > 0/);
   assert.match(content, /await beginSequentialRun\(profile, effectiveOptions, operation\)/);
   assert.match(content, /resolveCurrentTaskTarget/);
-  assert.match(content, /task\.target\?\.element\?\.isConnected && isVisible\(task\.target\.element\)/);
+  assert.match(content, /candidates\.length !== 1/);
   assert.match(content, /task\.target = resolveCurrentTaskTarget\(task\)/);
   assert.match(content, /添加|新增/);
 });
@@ -282,10 +282,12 @@ test("简历上传后进入逐处识别复核，只定位变动区域并支持�
   assert.match(content, /focusReviewItem/);
   assert.match(content, /OFFER_AUTOFILL_REVIEW_NEXT/);
   assert.match(content, /OFFER_AUTOFILL_REVIEW_CONTINUE/);
-  assert.doesNotMatch(content, /reviewDelete|reviewClear|clearTarget/);
+  assert.doesNotMatch(content, /reviewClear|clearTarget/);
+  assert.match(content, /async function reviewDelete/);
   assert.match(floatingUi, /data-review-card/);
   assert.match(floatingUi, /简历上传完成后会先暂停填写/);
-  assert.doesNotMatch(floatingUi, /data-review-delete|data-review-clear/);
+  assert.match(floatingUi, /data-review-delete/);
+  assert.doesNotMatch(floatingUi, /data-review-clear/);
   assert.match(popup, /#review-next/);
   assert.match(popup, /简历上传完成后会先暂停填写/);
   assert.doesNotMatch(popup, /review-delete|review-clear/);

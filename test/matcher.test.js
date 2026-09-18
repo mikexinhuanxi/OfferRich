@@ -721,3 +721,81 @@ test("AI 只补充规则未覆盖且达到置信度阈值的字段", () => {
   assert.equal(merged[0].entry.value, "无");
   assert.equal(merged[0].target.top, 100);
 });
+
+function trackedEducation(rows) {
+  return rows.flatMap((row, index) => ['学校', '学历', '专业'].map((label, field) => ({
+    ...target(index * 100 + field, { label, sectionContext: '教育经历', rootContext: row.root || 'page', currentValue: row.values?.[field] || '' }),
+    sectionInstanceKey: row.section || 'section:1', sectionStableKey: row.scope || '',
+    repeatGroupKey: row.node || { getAttribute: key => key === 'data-record-id' ? row.id || '' : '' },
+  })).map((field, _, all) => ({ ...field, repeatGroupKey: all[0].repeatGroupKey })));
+}
+function continuityFixture() {
+  const profile = blankProfile();
+  profile.education = [{ schoolName: '甲大学', educationLevel: '本科', major: '数学' }, { schoolName: '乙大学', educationLevel: '硕士', major: '物理' }];
+  return buildProfileEntries(profile, RESUME_SCHEMA);
+}
+test('稳定记录 ID 跨整段重建与倒序保持绑定，网页位置不决定资料序号', () => {
+  const entries = continuityFixture();
+  const first = trackedEducation([{ id: 'a' }, { id: 'b' }]);
+  matchEntriesToTargets(entries, first);
+  const history = globalThis.OfferFieldMatcher.captureRecordHistory(first);
+  const next = trackedEducation([{ id: 'b', section: 'section:9' }, { id: 'a', section: 'section:9' }]);
+  matchEntriesToTargets(entries, next, 70, { recordHistory: history });
+  assert.equal(next[0].structure.sourceRecord, 'education.1');
+  assert.equal(next[3].structure.sourceRecord, 'education.0');
+});
+test('重绘后仅剩本次已确认的学历值也可延续唯一记录', () => {
+  const entries = continuityFixture();
+  const first = trackedEducation([{ id: 'a' }, { id: 'b' }]);
+  matchEntriesToTargets(entries, first);
+  first[1].metadata.currentValue = '本科'; first[4].metadata.currentValue = '硕士';
+  const history = globalThis.OfferFieldMatcher.captureRecordHistory(first);
+  const next = trackedEducation([{ values: ['', '硕士'] }, { values: ['', '本科'] }]);
+  matchEntriesToTargets(entries, next, 70, { recordHistory: history });
+  assert.equal(next[0].structure.sourceRecord, 'education.1');
+  assert.equal(next[3].structure.sourceRecord, 'education.0');
+});
+test('完全重建的无标识空记录不沿用位置绑定', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{}, {}]);
+  matchEntriesToTargets(entries, first);
+  const next = trackedEducation([{}, {}]);
+  const matches = matchEntriesToTargets(entries, next, 70, { recordHistory: globalThis.OfferFieldMatcher.captureRecordHistory(first) });
+  assert.equal(matches.length, 0);
+});
+test('相同记录 ID 的多个候选不能恢复空记录身份', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{ id: 'a' }, { id: 'b' }]);
+  matchEntriesToTargets(entries, first);
+  const next = trackedEducation([{ id: 'a' }, { id: 'a' }]);
+  assert.equal(matchEntriesToTargets(entries, next, 70, { recordHistory: globalThis.OfferFieldMatcher.captureRecordHistory(first) }).length, 0);
+});
+test('用户修改已有记录时旧 fingerprint 不能压过当前证据', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{ id: 'a', values: ['甲大学'] }]);
+  matchEntriesToTargets(entries, first);
+  const next = trackedEducation([{ id: 'a', values: ['乙大学'] }]);
+  matchEntriesToTargets(entries, next, 70, { recordHistory: globalThis.OfferFieldMatcher.captureRecordHistory(first) });
+  assert.equal(next[0].structure.sourceRecord, 'education.1');
+});
+test('保留旧记录后新增空记录只分配未使用资料', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{ id: 'a' }]);
+  matchEntriesToTargets(entries, first);
+  const next = trackedEducation([{ id: 'a' }, { id: 'b' }]);
+  matchEntriesToTargets(entries, next, 70, { recordHistory: globalThis.OfferFieldMatcher.captureRecordHistory(first) });
+  assert.equal(next[3].structure.sourceRecord, 'education.1');
+});
+test('删除首条后剩余稳定记录不会被重新绑定第一条资料', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{ id: 'a' }, { id: 'b' }]);
+  matchEntriesToTargets(entries, first);
+  const next = trackedEducation([{ id: 'b' }]);
+  matchEntriesToTargets(entries, next, 70, { recordHistory: globalThis.OfferFieldMatcher.captureRecordHistory(first) });
+  assert.equal(next[0].structure.sourceRecord, 'education.1');
+});
+test('记录追踪隔离同标题独立分区和文档根', () => {
+  const entries = continuityFixture(); const first = trackedEducation([{ id: 'a', scope: 'first' }]);
+  matchEntriesToTargets(entries, first);
+  const history = globalThis.OfferFieldMatcher.captureRecordHistory(first);
+  for (const row of [{ id: 'a', scope: 'second' }, { id: 'a', scope: 'first', root: 'frame:1' }]) {
+    const next = trackedEducation([row]);
+    matchEntriesToTargets(entries, next, 70, { recordHistory: history });
+    assert.equal(next[0].structure.binding, 'empty-order');
+  }
+});
