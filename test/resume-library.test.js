@@ -388,6 +388,9 @@ test("编辑简历页提供简历管理卡片、新建入口和命名弹窗", as
   assert.match(app, /data-resume-action="delete"/);
   assert.match(app, /ensureLibrary\(storedLibrary, storedProfile\)/);
   assert.match(app, /addResume\(resumeLibrary/);
+  assert.match(app, /isFieldVisibleInItem\(section, field, item\)/);
+  assert.match(app, /sortRepeatableItems\(section, rawItems\)/);
+  assert.match(app, /sortProfileRepeatableSections\(state\)/);
   assert.match(app, /renameResume\(resumeLibrary/);
   assert.match(app, /duplicateResume\(resumeLibrary/);
   assert.match(app, /removeStoredResume\(resumeLibrary/);

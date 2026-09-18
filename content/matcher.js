@@ -1,6 +1,8 @@
 (() => {
 if (globalThis.OfferFieldMatcher) return;
 
+const { isFieldVisibleInItem, sortRepeatableItems } = globalThis.OfferResumeSchema;
+
 const FIELD_ALIASES = Object.freeze({
   "basicInfo.name": ["真实姓名", "中文姓名", "full name", "fullname", "name"],
   "basicInfo.fullNamePinyin": ["姓名拼音", "姓名全拼", "拼音姓名", "英文名", "英文姓名", "full name pinyin", "name pinyin", "pinyin name", "english name"],
@@ -142,7 +144,9 @@ function buildProfileEntries(profile, schema, options = {}) {
   for (const section of schema) {
     if (section.editorOnly && !includeEditorOnly) continue;
     const raw = profile?.[section.id];
-    const items = section.repeatable ? (Array.isArray(raw) ? raw : []) : [raw ?? {}];
+    const items = section.repeatable
+      ? sortRepeatableItems(section, Array.isArray(raw) ? raw : [])
+      : [raw ?? {}];
     items.forEach((item, itemIndex) => {
       if (section.customRows) {
         const value = item?.content;
@@ -163,6 +167,7 @@ function buildProfileEntries(profile, schema, options = {}) {
         return;
       }
       for (const field of section.fields) {
+        if (!isFieldVisibleInItem(section, field, item)) continue;
         if (field.type === "date-range") {
           const untilNow = item?.[field.id]?.endDatePresent === true;
           for (const subfield of ["startDate", "endDate"]) {
@@ -355,7 +360,7 @@ function hasUsefulCurrentValue(value) {
 }
 
 const GENERIC_EVIDENCE_VALUES = new Set([
-  "是", "否", "无", "没有", "0", "本科", "硕士", "博士", "专科",
+  "是", "否", "无", "没有", "0", "初中", "高中", "本科", "硕士", "博士", "专科",
   "统招全日制", "统招非全日制", "cet4", "cet6", "英语四级", "英语六级"
 ].map(normalizeText));
 

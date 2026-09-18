@@ -2,7 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "../resume-schema.js";
 
-const { CUSTOM_RESUME_SECTION, FIELD_COUNT, OPTION_SETS, RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const {
+  CUSTOM_RESUME_SECTION,
+  FIELD_COUNT,
+  isFieldVisibleInItem,
+  OPTION_SETS,
+  RESUME_EDITOR_SCHEMA,
+  RESUME_SCHEMA,
+  sortRepeatableItems
+} = globalThis.OfferResumeSchema;
 
 const EXPECTED_SECTIONS = [
   "基本信息", "求职期望", "教育经历", "实习经历", "项目经历", "在校职务", "校园活动",
@@ -60,6 +68,32 @@ test("教育经历包含统招全日制教育形式", () => {
     OPTION_SETS[educationForm.optionSet].map((option) => option.value),
     ["统招全日制", "统招非全日制", "自考", "函授", "成人教育"]
   );
+});
+
+test("教育经历支持初中和高中，并按起始日期排序", () => {
+  const education = RESUME_SCHEMA.find((section) => section.id === "education");
+  assert.deepEqual(
+    OPTION_SETS.educationLevel.map((option) => option.value),
+    ["初中", "高中", "专科", "本科", "硕士", "博士"]
+  );
+
+  const highSchool = { educationLevel: "高中" };
+  const juniorHigh = { educationLevel: "初中" };
+  const visibleForHighSchool = education.fields
+    .filter((field) => isFieldVisibleInItem(education, field, highSchool))
+    .map((field) => field.id);
+  assert.deepEqual(visibleForHighSchool, ["schoolName", "schoolCity", "educationLevel", "educationForm", "dateRange"]);
+  assert.deepEqual(
+    education.fields.filter((field) => isFieldVisibleInItem(education, field, juniorHigh)).map((field) => field.id),
+    visibleForHighSchool
+  );
+
+  const ordered = sortRepeatableItems(education, [
+    { schoolName: "高中", dateRange: { startDate: "2012-09-01" } },
+    { schoolName: "无日期" },
+    { schoolName: "初中", dateRange: { startDate: "2009-09-01" } }
+  ]);
+  assert.deepEqual(ordered.map((item) => item.schoolName), ["初中", "高中", "无日期"]);
 });
 
 test("获奖经历包含颁发单位", () => {

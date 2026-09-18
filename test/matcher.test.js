@@ -97,6 +97,45 @@ test("教育形式、项目角色和获奖页面别名可以匹配", () => {
   assert.ok(scoreMatch(find("award", "description"), { label: "详细描述", controlType: "input" }) >= 100);
 });
 
+test("初中和高中经历只生成基础字段，并按起始日期顺序生成网页资料", () => {
+  const profile = blankProfile();
+  profile.education = [
+    {
+      schoolName: "高中学校",
+      schoolCity: "北京市",
+      educationLevel: "高中",
+      educationForm: "统招全日制",
+      dateRange: { startDate: "2012-09-01", endDate: "2015-06-30" },
+      major: "不应生成",
+      description: "不应生成"
+    },
+    {
+      schoolName: "初中学校",
+      schoolCity: "北京市",
+      educationLevel: "初中",
+      educationForm: "统招全日制",
+      dateRange: { startDate: "2009-09-01", endDate: "2012-06-30" },
+      collegeName: "不应生成"
+    }
+  ];
+
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA).filter((entry) => entry.sectionId === "education");
+  assert.deepEqual(entries.map((entry) => [entry.key, entry.fieldId, entry.value]), [
+    ["education.0.schoolName", "schoolName", "初中学校"],
+    ["education.0.schoolCity", "schoolCity", "北京市"],
+    ["education.0.educationLevel", "educationLevel", "初中"],
+    ["education.0.educationForm", "educationForm", "统招全日制"],
+    ["education.0.dateRange.startDate", "dateRange", "2009-09-01"],
+    ["education.0.dateRange.endDate", "dateRange", "2012-06-30"],
+    ["education.1.schoolName", "schoolName", "高中学校"],
+    ["education.1.schoolCity", "schoolCity", "北京市"],
+    ["education.1.educationLevel", "educationLevel", "高中"],
+    ["education.1.educationForm", "educationForm", "统招全日制"],
+    ["education.1.dateRange.startDate", "dateRange", "2012-09-01"],
+    ["education.1.dateRange.endDate", "dateRange", "2015-06-30"]
+  ]);
+});
+
 test("获奖经历大标题支持经历、经验、情况、记录和荣誉等奖励语义", () => {
   for (const title of ["获奖经历", "获奖经验", "获奖情况", "获奖信息记录", "奖励经历", "奖项经验", "荣誉奖励情况"]) {
     assert.equal(sectionTitleMatches("award", title), true, title);

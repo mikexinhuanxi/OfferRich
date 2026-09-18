@@ -23,7 +23,7 @@ const OPTION_SETS = Object.freeze({
   yesNo: choices(["是", "否"]),
   recruitmentSource: choices(["官方网站", "招聘网站", "校园招聘", "员工推荐", "社交媒体", "其他"]),
   workExperience: choices(["应届生", "1年以下", "1-3年", "3-5年", "5-10年", "10年以上"]),
-  educationLevel: choices(["专科", "本科", "硕士", "博士"]),
+  educationLevel: choices(["初中", "高中", "专科", "本科", "硕士", "博士"]),
   educationForm: choices(["统招全日制", "统招非全日制", "自考", "函授", "成人教育"]),
   ranking: choices(["前5%", "前10%", "前20%", "前30%", "前50%", "其他"]),
   industry: choices([
@@ -132,18 +132,18 @@ const RESUME_SCHEMA = Object.freeze([
     addLabel: "添加教育经历",
     fields: [
       text("schoolName", "学校名称", "请输入学校名称"),
-      text("collegeName", "学院名称", "请输入学院名称"),
+      text("collegeName", "学院名称", "请输入学院名称", { hideForEducationLevels: ["初中", "高中"] }),
       text("schoolCity", "学校所在城市", "请输入学校所在城市"),
       select("educationLevel", "学历", "educationLevel", "请选择学历"),
       select("educationForm", "教育形式", "educationForm", "请选择教育形式", { defaultValue: "统招全日制", fillDefaultWhenMissing: true }),
-      { id: "majorCategory", label: "专业分类", type: "dependent-select", dependsOn: "educationLevel", placeholder: "请先选择学历" },
-      text("major", "专业", "请输入专业"),
+      { id: "majorCategory", label: "专业分类", type: "dependent-select", dependsOn: "educationLevel", placeholder: "请先选择学历", hideForEducationLevels: ["初中", "高中"] },
+      text("major", "专业", "请输入专业", { hideForEducationLevels: ["初中", "高中"] }),
       dateRange(),
-      text("gpa", "GPA", "请输入GPA"),
-      select("ranking", "排名", "ranking", "请选择排名"),
-      text("mainCourses", "专业主要课程", "请输入专业主要课程", { fullWidth: true }),
-      { id: "failedCourseCount", label: "挂科门数", type: "number", placeholder: "请输入挂科门数", min: 0, defaultValue: "0", fillDefaultWhenMissing: true },
-      textarea("description", "专业描述", "请输入专业描述", { fullWidth: true })
+      text("gpa", "GPA", "请输入GPA", { hideForEducationLevels: ["初中", "高中"] }),
+      select("ranking", "排名", "ranking", "请选择排名", { hideForEducationLevels: ["初中", "高中"] }),
+      text("mainCourses", "专业主要课程", "请输入专业主要课程", { fullWidth: true, hideForEducationLevels: ["初中", "高中"] }),
+      { id: "failedCourseCount", label: "挂科门数", type: "number", placeholder: "请输入挂科门数", min: 0, defaultValue: "0", fillDefaultWhenMissing: true, hideForEducationLevels: ["初中", "高中"] },
+      textarea("description", "专业描述", "请输入专业描述", { fullWidth: true, hideForEducationLevels: ["初中", "高中"] })
     ]
   },
   {
@@ -323,12 +323,47 @@ const CUSTOM_RESUME_SECTION = Object.freeze({
 const RESUME_EDITOR_SCHEMA = Object.freeze([...RESUME_SCHEMA, CUSTOM_RESUME_SECTION]);
 const FIELD_COUNT = RESUME_SCHEMA.reduce((total, section) => total + section.fields.length, 0);
 
+function isFieldVisibleInItem(section, field, item) {
+  const hiddenLevels = field?.hideForEducationLevels;
+  if (section?.id !== "education" || !Array.isArray(hiddenLevels) || !hiddenLevels.length) return true;
+  return !hiddenLevels.includes(String(item?.educationLevel ?? ""));
+}
+
+function educationStartDateSortKey(item) {
+  const value = String(item?.dateRange?.startDate ?? "").trim();
+  const match = value.match(/^(\d{4})(?:[-/年](\d{1,2}))?(?:[-/月](\d{1,2})日?)?$/);
+  if (!match) return Number.POSITIVE_INFINITY;
+  return Number(match[1]) * 10000 + Number(match[2] || 1) * 100 + Number(match[3] || 1);
+}
+
+function sortRepeatableItems(section, items) {
+  const source = Array.isArray(items) ? items : [];
+  if (section?.id !== "education") return [...source];
+  return source
+    .map((item, index) => ({ item, index, sortKey: educationStartDateSortKey(item) }))
+    .sort((a, b) => a.sortKey - b.sortKey || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+function sortProfileRepeatableSections(profile, schema = RESUME_SCHEMA) {
+  const source = profile && typeof profile === "object" ? profile : {};
+  const ordered = { ...source };
+  for (const section of schema) {
+    if (!section.repeatable || !Array.isArray(source[section.id])) continue;
+    ordered[section.id] = sortRepeatableItems(section, source[section.id]);
+  }
+  return ordered;
+}
+
 globalThis.OfferResumeSchema = Object.freeze({
   CUSTOM_RESUME_SECTION,
   FIELD_COUNT,
+  isFieldVisibleInItem,
   MAJOR_CATEGORY_OPTIONS,
   OPTION_SETS,
   RESUME_EDITOR_SCHEMA,
-  RESUME_SCHEMA
+  RESUME_SCHEMA,
+  sortProfileRepeatableSections,
+  sortRepeatableItems
 });
 })();

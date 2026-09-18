@@ -3,6 +3,16 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.9.0": Object.freeze({
+    title: "补充初中和高中教育经历",
+    date: "2026-09-18",
+    summary: "教育经历支持初中、高中学历，并按开始日期从早到晚整理记录。",
+    items: Object.freeze([
+      "学历选项新增“初中”和“高中”，可以与专科、本科、硕士、博士一起保存。",
+      "初中和高中记录只显示学校名称、学校所在城市、教育形式、起止日期；学历字段保留用于标识记录类型。",
+      "教育经历按起始日期升序排列，未填写起始日期的记录稳定放在最后；网页自动填写也使用同样顺序。"
+    ])
+  }),
   "1.8.1": Object.freeze({
     title: "修复分开的省市地区识别",
     date: "2026-09-18",

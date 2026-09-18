@@ -1,4 +1,13 @@
-const { CUSTOM_RESUME_SECTION, MAJOR_CATEGORY_OPTIONS, OPTION_SETS, RESUME_EDITOR_SCHEMA, RESUME_SCHEMA } = globalThis.OfferResumeSchema;
+const {
+  CUSTOM_RESUME_SECTION,
+  isFieldVisibleInItem,
+  MAJOR_CATEGORY_OPTIONS,
+  OPTION_SETS,
+  RESUME_EDITOR_SCHEMA,
+  RESUME_SCHEMA,
+  sortProfileRepeatableSections,
+  sortRepeatableItems
+} = globalThis.OfferResumeSchema;
 const { UPDATE_LOG_STORAGE_KEY } = globalThis.OfferUpdateLog;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { endpointToPermissionPattern, isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
@@ -276,8 +285,8 @@ function renderFieldLabel(section, field, itemIndex) {
   return `<div class="field-label-row">${label}<span class="textarea-count" data-character-count-display>0 字</span></div>`;
 }
 
-function renderItem(section, item, itemIndex) {
-  const fields = section.fields.map((field) => `
+function renderItem(section, item, itemIndex, displayIndex = itemIndex) {
+  const fields = section.fields.filter((field) => isFieldVisibleInItem(section, field, item)).map((field) => `
     <div class="field ${field.fullWidth ? "field-full" : ""}">
       ${renderFieldLabel(section, field, itemIndex)}
       ${renderControl(section, field, item, itemIndex)}
@@ -289,7 +298,7 @@ function renderItem(section, item, itemIndex) {
 
   return `
     <article class="experience-item">
-      ${section.repeatable ? `<div class="item-heading"><span>${String(itemIndex + 1).padStart(2, "0")}</span>${removeButton}</div>` : ""}
+      ${section.repeatable ? `<div class="item-heading"><span>${String(displayIndex + 1).padStart(2, "0")}</span>${removeButton}</div>` : ""}
       <div class="field-grid">${fields}</div>
     </article>`;
 }
@@ -331,8 +340,14 @@ function renderCustomSection(section) {
 
 function renderSection(section) {
   if (section.customRows) return renderCustomSection(section);
-  const items = section.repeatable ? state[section.id] : [state[section.id]];
-  const itemMarkup = items.map((item, index) => renderItem(section, item, index)).join("");
+  const rawItems = section.repeatable ? state[section.id] : [state[section.id]];
+  const items = section.repeatable ? sortRepeatableItems(section, rawItems) : rawItems;
+  const itemMarkup = items.map((item, displayIndex) => renderItem(
+    section,
+    item,
+    section.repeatable ? rawItems.indexOf(item) : displayIndex,
+    displayIndex
+  )).join("");
   const addText = items.length ? section.continueLabel ?? section.addLabel : section.addLabel;
   const addButton = section.repeatable
     ? `<button class="add-button" type="button" data-action="add" data-section="${section.id}"><span>＋</span>${escapeHtml(addText)}</button>`
@@ -445,7 +460,10 @@ function mergeStoredState(stored) {
   for (const section of RESUME_SCHEMA) {
     if (section.repeatable) {
       if (Array.isArray(stored[section.id])) {
-        initial[section.id] = stored[section.id].map((item) => mergeStoredItem(section, item));
+        initial[section.id] = sortRepeatableItems(
+          section,
+          stored[section.id].map((item) => mergeStoredItem(section, item))
+        );
       }
     } else if (stored[section.id] && typeof stored[section.id] === "object") {
       initial[section.id] = mergeStoredItem(section, stored[section.id]);
@@ -722,7 +740,11 @@ function persistProfile({ silent = false } = {}) {
   if (!activeResumeId) return Promise.resolve();
   if (!silent) saveStatus.textContent = "正在保存…";
   return (async () => {
-    resumeLibrary = updateResumeProfile(resumeLibrary, activeResumeId, state);
+    resumeLibrary = updateResumeProfile(
+      resumeLibrary,
+      activeResumeId,
+      sortProfileRepeatableSections(state)
+    );
     await saveResumeLibrary(resumeLibrary);
     // 快照键只跟随“默认简历”：设置页临时查看其他简历不会改变网页填写使用的资料。
     await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
@@ -1251,6 +1273,12 @@ form.addEventListener("input", (event) => {
 
   if (section === "education" && field === "educationLevel") {
     item.majorCategory = "";
+    for (const educationField of target.fields) {
+      if (educationField.id === "educationLevel" || isFieldVisibleInItem(target, educationField, item)) continue;
+      item[educationField.id] = educationField.type === "date-range"
+        ? { startDate: "", endDate: "", endDatePresent: false }
+        : educationField.defaultValue ?? "";
+    }
     render();
   }
   scheduleSave();
