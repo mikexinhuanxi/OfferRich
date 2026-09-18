@@ -3,6 +3,16 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.8.1": Object.freeze({
+    title: "修复分开的省市地区识别",
+    date: "2026-09-18",
+    summary: "同一地区标签下的省、市、区县控件按组识别，减少无标签城市框无法匹配的问题。",
+    items: Object.freeze([
+      "籍贯、现居住地、生源地等独立地区组共享组标签，按组内层级填写，重扫后保持层级。",
+      "简历缺少后续地区资料时提示缺少对应层级，不猜测城市或区县。",
+      "同义地区组重复或组内语义冲突时保守跳过；原有单框级联行为保持兼容。"
+    ])
+  }),
   "1.8.0": Object.freeze({
     title: "重复经历重绘追踪与增删保护",
     date: "2026-09-18",

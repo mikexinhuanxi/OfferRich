@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.8.0";
+const CONTENT_RUNTIME_VERSION = "1.8.1";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -1515,7 +1515,7 @@ function diagnosticFields() {
     if (matched.has(target.key) || hasExistingValue(target)) continue;
     if (!results.has(target.key)) results.set(target.key, {
       id: target.key, label: target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder || "未命名字段",
-      status: "unmatched", code: "FIELD_AMBIGUOUS", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
+      status: "unmatched", code: target.matchIssueCode || "FIELD_AMBIGUOUS", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
     });
   }
   return [...results.values()].filter(result => result.status === "failed" || result.status === "unmatched");

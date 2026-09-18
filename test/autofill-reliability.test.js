@@ -860,3 +860,59 @@ test('React 暂时卸载整个分区时保留上一轮记录快照', () => {
   assert.equal(h.api.runtime.recordHistory.length, 1);
   assert.equal(h.api.runtime.recordHistory[0], snapshot);
 });
+
+function splitRegionGroup(h, label, count = 2) {
+  const group = new h.Element(); const title = new h.Element({ class: 'field-label' }); title.textContent = label; group.append(title);
+  const targets = Array.from({ length: count }, (_, index) => {
+    const element = new h.Input({ role: 'combobox' }); group.append(element);
+    return { ...h.target(element, 'combobox'), top: 0, left: index * 120, metadata: { controlType: 'combobox', placeholder: index ? '请选择城市' : '请选择省份' } };
+  });
+  return { group, targets };
+}
+function regionEntries(h, values) {
+  return h.matcher.buildProfileEntries({ basicInfo: values }, h.context.OfferResumeSchema.RESUME_SCHEMA);
+}
+test('同标签省市组继承语义并隔离籍贯、现居住地与生源地', () => {
+  const h = harness(); const targets = ['籍贯', '现居住地', '生源地'].flatMap(label => splitRegionGroup(h, label).targets);
+  const matches = h.matcher.matchEntriesToTargets(regionEntries(h, { nativePlace: '河北省石家庄市', currentCity: '江苏省南京市', collegeEntrancePlace: '安徽省合肥市' }), targets);
+  assert.deepEqual(Array.from(matches, m => m.entry.value), ['河北省', '石家庄市', '江苏省', '南京市', '安徽省', '合肥市']);
+  assert.ok(matches.every(m => m.entry.regionParts.length === 1));
+});
+test('只有省级资料时省单独填写，城市报告缺失而非歧义', () => {
+  const h = harness(); const { targets } = splitRegionGroup(h, '籍贯');
+  const matches = h.matcher.matchEntriesToTargets(regionEntries(h, { nativePlace: '河北省' }), targets);
+  assert.equal(matches.length, 1); assert.equal(matches[0].entry.regionParts.length, 1);
+  assert.equal(targets[1].matchIssueCode, 'REGION_DATA_MISSING');
+});
+test('三级地区不受任务遍历顺序影响，重建后仍按局部层级分配', () => {
+  const h = harness(); const entries = regionEntries(h, { nativePlace: '河北省石家庄市长安区' });
+  for (let scan = 0; scan < 2; scan++) {
+    const { targets } = splitRegionGroup(h, '籍贯', 3);
+    const matches = h.matcher.matchEntriesToTargets(entries, [...targets].reverse());
+    assert.deepEqual(Array.from(matches, m => m.entry.value), ['长安区', '石家庄市', '河北省']);
+    assert.deepEqual(Array.from(matches, m => m.entry.key.split('.').at(-1)), ['2', '1', '0']);
+  }
+});
+test('两个同义地区组不按顺序猜测，AI 也不能绕过歧义', () => {
+  const h = harness(); const targets = [...splitRegionGroup(h, '籍贯').targets, ...splitRegionGroup(h, '籍贯').targets];
+  const entries = regionEntries(h, { nativePlace: '河北省石家庄市' });
+  const matches = h.matcher.matchEntriesToTargets(entries, targets);
+  assert.equal(matches.length, 0);
+  assert.equal(h.matcher.mergeAiMappings(entries, targets, matches, [{ targetIndex: 0, entryKey: entries[0].key, confidence: 1 }]).length, 0);
+});
+test('没有明确地区组标签不根据相邻位置给空城市控件借标签', () => {
+  const h = harness(); const { targets } = splitRegionGroup(h, '个人信息');
+  assert.equal(h.matcher.matchEntriesToTargets(regionEntries(h, { nativePlace: '河北省石家庄市' }), targets).length, 0);
+});
+test('真实扫描在城市节点替换后重新定位到同组市级任务', () => {
+  const h = harness(); const { group, targets } = splitRegionGroup(h, '籍贯');
+  let controls = targets.map(t => t.element);
+  controls.forEach((element, i) => { element.getBoundingClientRect = () => ({ top: 0, left: i * 120, width: 100, height: 30 }); });
+  h.context.document.querySelectorAll = selector => selector.startsWith('input:not(') ? controls : [];
+  const profile = { basicInfo: { nativePlace: '河北省石家庄市' } }; h.api.runtime.profile = profile;
+  const task = h.api.analyze(profile).matches.find(m => m.entry.value === '石家庄市');
+  assert.ok(task);
+  const replacement = new h.Input({ role: 'combobox' }); replacement.getBoundingClientRect = controls[1].getBoundingClientRect;
+  controls[1].isConnected = false; group.children = group.children.filter(n => n !== controls[1]); group.append(replacement); controls = [controls[0], replacement];
+  assert.equal(h.api.resolveCurrentTaskTarget(task).element, replacement);
+});

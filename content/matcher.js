@@ -740,6 +740,50 @@ function isRegionTarget(metadata) {
     .some((marker) => meaning.includes(normalizeText(marker)));
 }
 
+// Only a local container with one explicit region meaning may lend its label
+// to unnamed siblings. Never infer a group from page-wide visual proximity.
+function prepareRegionTargetBindings(targets) {
+  const fieldFor = text => {
+    const label = normalizeText(String(text || "").replace(/[＊*：:]/g, ""));
+    return [...REGION_FIELD_IDS].filter(id => (FIELD_ALIASES[`basicInfo.${id}`] || [])
+      .some(alias => normalizeText(alias) === label));
+  };
+  const groups = new Map();
+  for (const target of targets) {
+    delete target.metadata.regionBinding;
+    if (!["select", "combobox"].includes(target.kind || target.metadata.controlType)) continue;
+    for (let node = target.element?.parentElement, depth = 0; node && depth < 5; node = node.parentElement, depth++) {
+      if (["BODY", "FORM", "MAIN", "HTML"].includes(node.tagName)) break;
+      const members = targets.filter(item => node.contains?.(item.element));
+      if (members.length > 3) break;
+      if (members.length < 2 || members.some(item => !["select", "combobox"].includes(item.kind || item.metadata.controlType))) continue;
+      const labels = Array.from(node.querySelectorAll?.("label,legend,[class*='label'],[class*='Label']") || [])
+        .filter(label => !members.some(item => item.element.contains?.(label)))
+        .map(label => label.textContent);
+      labels.push(node.getAttribute?.("aria-label"));
+      const ids = new Set(labels.flatMap(fieldFor));
+      if (ids.size !== 1) continue;
+      // A second named, non-region field is not a cascade child.
+      if (labels.some(label => label && !fieldFor(label).length
+        && !/^(?:请选择)?(?:省|省份|市|城市|区|县|区县|地区)[＊*：:\s]*$/.test(String(label).trim()))) continue;
+      const fieldId = [...ids][0];
+      // Explicit sibling labels for another field invalidate the entire group.
+      if (members.some(item => [item.metadata.label, item.metadata.ariaLabel].some(label =>
+        fieldFor(label).some(id => id !== fieldId)))) continue;
+      const ordered = [...members].sort((a, b) => Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left);
+      groups.set(node, { fieldId, members: ordered });
+      break;
+    }
+  }
+  for (const [node, group] of groups) {
+    const duplicates = [...groups].filter(([other, candidate]) => other !== node && candidate.fieldId === group.fieldId
+      && candidate.members[0].rootIdentity === group.members[0].rootIdentity);
+    group.members.forEach((target, index) => {
+      target.metadata.regionBinding = { fieldId: group.fieldId, index, count: group.members.length, ambiguous: duplicates.length > 0 };
+    });
+  }
+}
+
 function graduateValue(value) {
   const normalized = normalizeText(value);
   if (!normalized) return "";
@@ -748,6 +792,13 @@ function graduateValue(value) {
 
 function adaptEntryForTarget(entry, metadata, usageIndex = 0) {
   const meaning = metadataMeaning(metadata);
+  const binding = metadata.regionBinding;
+  if (binding) {
+    if (binding.ambiguous || entry.fieldId !== binding.fieldId) return null;
+    const value = splitRegionValue(entry.value)[binding.index];
+    if (!value) return null;
+    return { ...entry, key: `${entry.key}.region.${binding.index}`, value, regionParts: [value], regionValue: value };
+  }
   if (entry.fieldId === "workExperience" && meaning.includes(normalizeText("应届毕业生"))) {
     if (usageIndex > 0) return null;
     return { ...entry, key: `${entry.key}.graduate`, value: graduateValue(entry.value) };
@@ -792,8 +843,9 @@ function compatibleTarget(entry, metadata) {
 }
 
 function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}) {
-  targets.forEach(target => { delete target.matchIssue; target.matchCandidates = []; });
+  targets.forEach(target => { delete target.matchIssue; delete target.matchIssueCode; target.matchCandidates = []; });
   prepareRepeatTargetBindings(entries, targets, options);
+  prepareRegionTargetBindings(targets);
   const usageCounts = new Map();
   const matches = [];
   for (const target of targets) {
@@ -806,7 +858,7 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
       const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
       if (!entry) continue;
       const remembered = local && globalThis.OfferSiteMappings.matchesRef(sourceEntry, local.field);
-      const score = remembered ? 1000 : scoreEntryForTarget(entry, target);
+      const score = target.metadata.regionBinding ? 150 : remembered ? 1000 : scoreEntryForTarget(entry, target);
       if (score >= minimumScore) candidates.push({ entry, sourceEntry, score, target, remembered });
     }
     candidates.sort((a, b) => b.score - a.score || a.entry.order - b.entry.order);
@@ -822,6 +874,9 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
       if (target.structure) Object.assign(target.structure, { fieldId: best.entry.fieldId, sourceField: best.sourceEntry.key });
       usageCounts.set(best.sourceEntry.key, (usageCounts.get(best.sourceEntry.key) ?? 0) + 1);
       matches.push({ entry: best.entry, sourceKey: best.sourceEntry.key, source: best.remembered ? "local" : "rule", score: best.score, target: best.target });
+    } else if (target.metadata.regionBinding && !target.metadata.regionBinding.ambiguous) {
+      target.matchIssueCode = "REGION_DATA_MISSING";
+      target.matchIssue = `简历缺少该地区的第 ${target.metadata.regionBinding.index + 1} 级数据，请补充地区资料`;
     } else if (!target.matchIssue) target.matchIssue = target.repeatSkip ? "经历记录无法可靠绑定" : "没有足够明确的字段匹配";
   }
   return finalizeRegionPlans(matches);
