@@ -3,6 +3,11 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.1": Object.freeze({
+    title: "自动填写性能优化", date: "2026-09-21",
+    summary: "减少稳定页面上的重复识别，保留逐项填写与结果验证。",
+    items: Object.freeze(["稳定页面复用字段识别结果，页面结构或字段值变化时重新确认，减少每项重复整页扫描。", "保留160毫秒稳定回显验证、已有值保护和暂停停止能力。"])
+  }),
   "1.10.0": Object.freeze({
     title: "映射记忆与启动恢复",
     date: "2026-09-21",
@@ -217,6 +222,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.1') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.0').items]
+  };
   if (normalizedVersion === '1.10.0') return {
     version: normalizedVersion, ...known,
     title: '1.1.0 以来的累计更新',

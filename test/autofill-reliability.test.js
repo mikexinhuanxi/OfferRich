@@ -77,7 +77,7 @@ function harness() {
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
   const expose = 'globalThis.testApi = {ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
-  vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\n})();`), context);
+  vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
 }
@@ -341,6 +341,37 @@ function applicationPage(h, fields) {
   h.api.runtime.delay = 300;
   h.api.runtime.status = 'running';
 }
+
+test('稳定页面复用识别结果，待派发结构变化和直接改值均使缓存失效', async () => {
+  const h = harness();
+  let observer;
+  h.context.MutationObserver = class {
+    constructor() { this.records = []; observer = this; }
+    observe() {}
+    disconnect() {}
+    takeRecords() { return this.records.splice(0); }
+  };
+  const name = new h.Input({ 'aria-label': '姓名' });
+  applicationPage(h, [name]);
+  const first = h.api.analyze(h.api.runtime.profile);
+  const task = first.tasks[0];
+  h.api.resolveCurrentTaskTarget(task);
+  h.api.resolveCurrentTaskTarget(task);
+  assert.equal(h.api.runtime.latestAnalysis, first);
+  h.setTick(() => assert.fail('稳定页面不应追加队列等待'));
+  await h.api.refreshTaskQueue({ automatic: true });
+  assert.equal(h.api.runtime.latestAnalysis, first);
+  name.value = '用户输入';
+  h.api.resolveCurrentTaskTarget(task);
+  assert.notEqual(h.api.runtime.latestAnalysis, first);
+  const second = h.api.runtime.latestAnalysis;
+  observer.records.push({ type: 'attributes', attributeName: 'class', target: name });
+  h.api.resolveCurrentTaskTarget(task);
+  assert.notEqual(h.api.runtime.latestAnalysis, second);
+  name.attrs['aria-label'] = '未知字段';
+  observer.records.push({ type: 'attributes', attributeName: 'aria-label', target: name });
+  assert.throws(() => h.api.resolveCurrentTaskTarget(task), /无法唯一确认/);
+});
 
 test('完整顺序循环重新扫描动态显现字段，不重复填写已完成字段', async () => {
   const h = harness();

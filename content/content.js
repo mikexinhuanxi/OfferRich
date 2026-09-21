@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.0";
+const CONTENT_RUNTIME_VERSION = "1.10.1";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -19,6 +19,41 @@ const TaskPlanner = globalThis.OfferTaskPlanner;
 const SiteMappings = globalThis.OfferSiteMappings;
 const ControlAdapters = globalThis.OfferControlAdapters;
 let pageScan;
+let analysisWatch = null;
+function stopAnalysisWatch() {
+  analysisWatch?.observer.disconnect();
+  for (const { root } of analysisWatch?.roots || []) root.removeEventListener?.("load", analysisWatch.onLoad, true);
+  analysisWatch = null;
+}
+function watchAnalysis(analysis) {
+  stopAnalysisWatch();
+  if (typeof MutationObserver !== "function") return;
+  const watch = { analysis, dirty: false, values: analysis.targets.map(target => targetCurrentValue(target)) };
+  const meaningful = records => records.some(record => {
+    if (PageDom.isExtensionNode(record.target.nodeType === 3 ? record.target.parentElement : record.target)) return false;
+    if (record.type === "attributes" && record.attributeName === "style") {
+      const clean = value => String(value || "").replace(/(?:^|;)\s*outline(?:-[\w-]+)?\s*:[^;]*/gi, "").replace(/[;\s]+/g, "");
+      if (clean(record.oldValue) === clean(record.target.getAttribute("style"))) return false;
+    }
+    return true;
+  });
+  watch.observer = new MutationObserver(records => { if (meaningful(records)) watch.dirty = true; });
+  watch.roots = pageScan.roots;
+  watch.onLoad = () => { watch.dirty = true; };
+  watch.flush = () => { if (meaningful(watch.observer.takeRecords())) watch.dirty = true; };
+  for (const { root } of pageScan.roots) {
+    watch.observer.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
+    root.addEventListener?.("load", watch.onLoad, true);
+  }
+  analysisWatch = watch;
+}
+function analysisIsCurrent() {
+  const watch = analysisWatch;
+  if (!watch || watch.analysis !== runtime.latestAnalysis) return false;
+  watch.flush();
+  return !watch.dirty && watch.analysis.targets.every((target, index) =>
+    target.element.isConnected && isVisible(target.element) && targetCurrentValue(target) === watch.values[index]);
+}
 const nodeIds = new WeakMap();
 let nextNodeId = 0;
 function nodeId(node) { if (!nodeIds.has(node)) nodeIds.set(node, ++nextNodeId); return nodeIds.get(node); }
@@ -73,6 +108,7 @@ const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 let operationSequence = 0;
 function beginOperation() {
+  stopAnalysisWatch();
   runtime.operation?.controller.abort();
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
@@ -1539,8 +1575,10 @@ function recordTaskResult(task, status, reason = "", error = null) {
   runtime.fieldResults.set(task.target.key, { id: task.target.key, label: `${task.entry.sectionTitle} · ${task.entry.label}`, status, reason, code: error?.code || (status === "failed" ? "VERIFY_FAILED" : ""), driver: error?.driver || "", failureText: status === "failed" ? `${task.entry.label}：${reason}` : "", entryKey: task.sourceKey || task.entry.key });
 }
 
-async function refreshTaskQueue(operation) {
+async function refreshTaskQueue(operation, idle = false) {
   if (!runtime.profile || operation.singleTarget) return;
+  if (idle) await operationSleep(160, operation);
+  if (analysisIsCurrent()) return;
   await waitForPageToSettle(800, 160, 160, operation);
   await checkpoint(operation);
   if (++runtime.scanCount > 250) {
@@ -1710,6 +1748,7 @@ function analyze(profile, options = {}) {
   };
   runtime.latestAnalysis = analysis;
   runtime.blockedFrames = pageScan?.blockedFrames.length || 0;
+  watchAnalysis(analysis);
   return analysis;
 }
 
@@ -2272,7 +2311,7 @@ function highlightTarget(target) {
 
 function resolveCurrentTaskTarget(task) {
   if (!runtime.profile) return task.target;
-  const analysis = analyze(runtime.profile, runtime.options);
+  const analysis = analysisIsCurrent() ? runtime.latestAnalysis : analyze(runtime.profile, runtime.options);
   const candidates = analysis.matches.filter(match =>
     (match.sourceKey || match.entry.key) === (task.sourceKey || task.entry.key)
     && match.entry.key === task.entry.key
@@ -2291,7 +2330,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
       await checkpoint(operation);
       if (runtime.index >= runtime.tasks.length) {
         idleScans += 1;
-        await refreshTaskQueue(operation);
+        await refreshTaskQueue(operation, true);
         if (runtime.index >= runtime.tasks.length) continue;
       }
       idleScans = 0;
@@ -2342,9 +2381,11 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
     }
     checkOperation(operation);
     runtime.status = "completed";
+    stopAnalysisWatch();
     runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
   } catch (error) {
     if (operation.controller && operation.controller !== runtime.operation?.controller) return;
+    stopAnalysisWatch();
     runtime.status = "stopped";
     runtime.currentLabel = `已停止：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
     if (error.name !== "AbortError") runtime.failedFields.push(error.message || "填写中断");
@@ -2576,6 +2617,7 @@ function resume() {
 }
 
 function stop() {
+  stopAnalysisWatch();
   runtime.stopRequested = true;
   runtime.pauseRequested = false;
   runtime.operation?.controller.abort();
