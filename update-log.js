@@ -3,6 +3,11 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.3": Object.freeze({
+    title: "新增零间隔选项", date: "2026-09-21",
+    summary: "每项间隔新增0毫秒，默认仍为100毫秒。",
+    items: Object.freeze(["浮窗与弹窗新增0毫秒间隔，可取消项间等待；默认100毫秒，保留滚动等待与结果稳定验证。"])
+  }),
   "1.10.2": Object.freeze({
     title: "填写间隔调整", date: "2026-09-21",
     summary: "每项间隔支持100、200、300毫秒，默认100毫秒。",
@@ -227,6 +232,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.3') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.2').items]
+  };
   if (normalizedVersion === '1.10.2') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.1').items]

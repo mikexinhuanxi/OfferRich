@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.2";
+const CONTENT_RUNTIME_VERSION = "1.10.3";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -2486,7 +2486,8 @@ async function beginSequentialRun(profile, effectiveOptions, operation = runtime
   runtime.index = 0;
   runtime.filled = 0;
   runtime.skipped = runtime.skippedExisting;
-  runtime.delay = Math.max(100, Math.min(300, Number(effectiveOptions.delay) || 100));
+  const requestedDelay = Number(effectiveOptions.delay ?? 100);
+  runtime.delay = Number.isFinite(requestedDelay) ? Math.max(0, Math.min(300, requestedDelay)) : 100;
   runtime.overwrite = effectiveOptions.overwrite;
   runtime.review = null;
   runtime.status = "running";
