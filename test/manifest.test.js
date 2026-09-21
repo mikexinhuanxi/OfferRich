@@ -44,6 +44,8 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(background, /chrome\.runtime\.openOptionsPage/);
   assert.match(updateLog, /"1\.6\.1"/);
   assert.match(updateLog, /"1\.9\.0"/);
+  assert.match(updateLog, /title: "1\.1\.0 以来的累计更新"/);
+  assert.match(updateLog, /本次从 1\.1\.0 升级到 1\.9\.0/);
   assert.match(updateLog, /初中和高中/);
   assert.match(updateLog, /保持备注标记不改变卡片尺寸/);
   assert.match(updateLog, /"1\.6\.0"/);
