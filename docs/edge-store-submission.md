@@ -4,8 +4,9 @@
 
 ## 当前包
 
-- 预期上传文件：`dist/OfferRich-Edge-1.10.0.zip`（本次未生成；旧 1.9.0 包不包含本轮更新）
-- 打包时须包含根目录新增的 `message-protocol.js`；生成后再记录 SHA-256 和 ZIP 校验结果。
+- 上传候选文件：`dist/OfferRich-Edge-1.10.0.zip`（已生成，未上传；旧 1.9.0 包保留）
+- 包含新增的 `message-protocol.js`，共 26 个运行时文件；`unzip -t` 通过。
+- SHA-256：`1523395f5c1af771c66d3c8b36d5c3b5ae53a23edd33b65c7b7103cbdd9e9806`。
 - Manifest：Manifest V3
 - 默认语言：简体中文（清单使用硬编码中文名称和描述，当前只有一个语言版本）
 - 不包含：`.git`、测试、项目记忆、`README.md`、`package.json`、`server/ai-proxy.js` 和本机配置
