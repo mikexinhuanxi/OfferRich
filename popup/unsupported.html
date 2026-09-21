@@ -15,7 +15,8 @@
         </div>
       </header>
       <section class="status-card">
-        <p id="gate-tip" class="gate-tip">正在检查当前页面…</p>
+        <p id="gate-tip" class="gate-tip" role="status" aria-live="polite">正在检查当前页面…</p>
+        <button id="gate-retry" type="button">重新检查当前页面</button>
         <div id="gate-unsupported" hidden>
           <p class="gate-heading">此页面不支持自动填写</p>
           <p class="gate-tip">自动填写只支持普通招聘网页（http / https）。要管理简历资料或回看投递进展，可以打开：</p>
@@ -26,6 +27,7 @@
         </div>
       </section>
     </main>
+    <script src="../message-protocol.js"></script>
     <script src="./unsupported.js"></script>
   </body>
 </html>

@@ -11,6 +11,7 @@
 | `update-log.js` | 当前版本更新内容和待展示更新日志的存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
 | `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
 | `background.js` | 点击插件图标后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
+| `message-protocol.js` | 后台、浮窗、旧 popup 和恢复页共用的请求/响应协议；请求期限、身份校验、异常和重复请求保护 | 两处注入清单、popup HTML、启动与协议回归 |
 | `content/matcher.js` | 网页控件候选生成、别名/上下文匹配、重复资料展开 | schema、匹配测试 |
 | `content/content.js` | 控件检测、上传后页面变化复核、区域定位/高亮、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
 | `content/page-dom.js` | 同源 frame / 开放 Shadow DOM 扫描、所属根标签、跨文档坐标与事件 | content、floating-ui |
@@ -40,6 +41,11 @@
 15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，展示更新日志弹窗，用户确认后删除待展示记录。
 
 ## 不可破坏的契约
+
+- 运行时消息必须通过 `OfferMessages.request/listen`，不接受旧裸消息或网页 `postMessage`。先注入协议再注入引擎。超时只结束等待，不撤销已发送网页动作，因此不得自动重发开始、上传、删除等请求。
+- 网站映射 v2 的允许字段为 version/site/route/shape/signature/field/updatedAt；普通旧规则兼容，旧规则不扩展到 SPA 路由。结构变化、90 天过期、重复签名或冲突规则不生效；记录身份继续由 matcher 确认。route 是非密码学指纹，只用于适配范围区分，不是安全凭据。
+- 自动任务的原始 executionScope 只留内存；路径、查询参数或 SPA 路由变化时终止旧任务。跨域 iframe 和封闭 Shadow DOM 仍不支持，不扩大注入权限。
+- 映射保存队列只在当前页面内存串行执行本地 storage 写入，最多 20 项、最多三次尝试；配额/上下文失效立即失败。队列不是跨页面事务，不跨刷新恢复，也不承载网页操作。
 
 - 不要为手动预览维护第二套字段列表；预览必须来自 `RESUME_SCHEMA` 和 `buildProfileEntries()`。
 - `offerResumeProfile` 是“默认简历”的快照键，内容脚本和弹窗只读它；多简历清单存在 `offerResumeProfiles` 里，任何保存、设为默认或删除后都必须同步快照键，不要新增第二份生效资料。

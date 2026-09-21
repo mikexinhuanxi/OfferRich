@@ -1,10 +1,10 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.9.0";
+const CONTENT_RUNTIME_VERSION = "1.10.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
 }
-const requiredModules = ["OfferResumeSchema", "OfferAttachmentSchema", "OfferFieldMatcher", "OfferPageDom", "OfferTaskPlanner", "OfferSiteMappings", "OfferControlAdapters"];
+const requiredModules = ["OfferResumeSchema", "OfferAttachmentSchema", "OfferFieldMatcher", "OfferPageDom", "OfferTaskPlanner", "OfferSiteMappings", "OfferControlAdapters", "OfferMessages"];
 const missingModules = requiredModules.filter(name => !globalThis[name]);
 if (missingModules.length) {
   throw new Error("OfferRich 模块未完整加载（" + missingModules.join(", ") + "）。请在扩展管理页重新加载 OfferRich，再刷新网申页面。");
@@ -83,7 +83,7 @@ function beginOperation() {
   runtime.processedTasks = new Set();
   runtime.fieldResults = new Map();
   runtime.scanCount = 0;
-  runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true };
+  runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, pageScope: SiteMappings.executionScope(location.href) };
   return runtime.operation;
 }
 
@@ -98,6 +98,10 @@ function operationFailure(error, operation) {
 
 function checkOperation(operation) {
   if (!operation) return;
+  if (operation.pageScope && operation.pageScope !== SiteMappings.executionScope(location.href)) {
+    operation.controller?.abort();
+    throw Object.assign(new Error('页面已切换，填写已停止。请在当前页面重新开始。'), { code: 'PAGE_CHANGED' });
+  }
   if (operation.controller?.signal.aborted || (runtime.stopRequested && (!operation.controller || operation.controller === runtime.operation?.controller))) {
     const error = new Error("填写已停止");
     error.name = "AbortError";
@@ -1601,7 +1605,7 @@ async function retryField(id) {
   const task = analysis.matches.find(match => match.target === target);
   if (!task) throw new Error(target.matchIssue || "请先纠正字段映射；经历归属不明确时请使用手动填写");
   runtime.operation?.controller.abort();
-  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true };
+  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true, pageScope: SiteMappings.executionScope(location.href) };
   runtime.operation = operation;
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
@@ -2618,30 +2622,18 @@ globalThis.OfferAutofillRuntime = Object.freeze({
   uploadAttachment
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message?.type?.startsWith("OFFER_AUTOFILL_")) return false;
-  if (message.type === "OFFER_AUTOFILL_PREPARE") {
-    void prepare(message.profile, message.options).then(sendResponse);
-  }
-  if (message.type === "OFFER_AUTOFILL_INSPECT") sendResponse(inspect(message.profile, message.options));
-  if (message.type === "OFFER_AUTOFILL_START") {
-    void start(message.profile, message.options).then(sendResponse);
-  }
-  if (message.type === "OFFER_AUTOFILL_PAUSE") {
-    sendResponse(pause());
-  }
-  if (message.type === "OFFER_AUTOFILL_RESUME") {
-    sendResponse(resume());
-  }
-  if (message.type === "OFFER_AUTOFILL_STOP") {
-    sendResponse(stop());
-  }
-  if (message.type === "OFFER_AUTOFILL_REVIEW_PREVIOUS") sendResponse(reviewPrevious());
-  if (message.type === "OFFER_AUTOFILL_REVIEW_NEXT") sendResponse(reviewNext());
-  if (message.type === "OFFER_AUTOFILL_REVIEW_CONTINUE") void continueReview(message.options).then(sendResponse);
-  if (message.type === "OFFER_AUTOFILL_STATUS") sendResponse(publicStatus());
-  return true;
-});
+globalThis.OfferMessages.listen({
+  OFFER_AUTOFILL_PREPARE: message => prepare(message.profile, message.options),
+  OFFER_AUTOFILL_INSPECT: message => inspect(message.profile, message.options),
+  OFFER_AUTOFILL_START: message => start(message.profile, message.options),
+  OFFER_AUTOFILL_PAUSE: () => pause(),
+  OFFER_AUTOFILL_RESUME: () => resume(),
+  OFFER_AUTOFILL_STOP: () => stop(),
+  OFFER_AUTOFILL_REVIEW_PREVIOUS: () => reviewPrevious(),
+  OFFER_AUTOFILL_REVIEW_NEXT: () => reviewNext(),
+  OFFER_AUTOFILL_REVIEW_CONTINUE: message => continueReview(message.options),
+  OFFER_AUTOFILL_STATUS: () => publicStatus()
+}, ['popup']);
 globalThis.__OfferSequentialAutofillLoaded = true;
 globalThis.__OfferRichBundleVersion = CONTENT_RUNTIME_VERSION;
 globalThis.__OfferRichRuntimeVersion = CONTENT_RUNTIME_VERSION;

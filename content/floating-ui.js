@@ -1,6 +1,6 @@
 (() => {
-const FLOATING_UI_VERSION = "1.9.0";
-if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom) {
+const FLOATING_UI_VERSION = "1.10.0";
+if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
     notice = document.createElement("div");
@@ -74,12 +74,8 @@ function loadAttachments() {
 }
 
 function runtimeMessage(message) {
-  return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(message, (result) => {
-      const error = chrome.runtime.lastError;
-      error ? reject(new Error(error.message)) : resolve(result);
-    });
-  });
+  const { type, ...payload } = message;
+  return globalThis.OfferMessages.request('content', type, payload);
 }
 
 async function loadAiStatus() {
@@ -945,7 +941,7 @@ function bindEvents() {
   });
   root.querySelector("[data-close]").addEventListener("click", hide);
   root.querySelector("[data-edit]").addEventListener("click", () => {
-    chrome.runtime.sendMessage({ type: "OFFER_OPEN_OPTIONS" });
+    void runtimeMessage({ type: "OFFER_OPEN_OPTIONS" }).catch(error => setMessage(error.message, true));
   });
   root.querySelector("[data-start]").addEventListener("click", () => void startAutofill());
   root.querySelector("[data-pause]").addEventListener("click", () => {
@@ -1091,13 +1087,14 @@ function hide() {
   window.clearInterval(pollTimer);
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type !== "OFFER_FLOATING_UI_TOGGLE") return false;
-  if (host && host.style.display !== "none") hide();
-  else void show();
-  sendResponse({ visible: host?.style.display !== "none" });
-  return false;
-});
+globalThis.OfferMessages.listen({
+  async OFFER_FLOATING_UI_SHOW() { await show(); return { visible: true }; },
+  async OFFER_FLOATING_UI_TOGGLE() {
+    if (host && host.style.display !== 'none') hide();
+    else await show();
+    return { visible: host?.style.display !== 'none' };
+  }
+}, ['background']);
 globalThis.__OfferFloatingUiLoaded = true;
 globalThis.__OfferFloatingUiVersion = FLOATING_UI_VERSION;
 })();

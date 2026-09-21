@@ -1,8 +1,9 @@
-importScripts("ai-permissions.js", "update-log.js");
+importScripts("ai-permissions.js", "update-log.js", "message-protocol.js");
 
 const { isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
 const { UPDATE_LOG_STORAGE_KEY, getUpdateLog } = globalThis.OfferUpdateLog;
 const SCRIPT_FILES = [
+  "message-protocol.js",
   "attachment-schema.js",
   "resume-schema.js",
   "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js",
@@ -239,7 +240,11 @@ async function matchFieldsWithAi(rawContext) {
 }
 
 function isFillableUrl(url) {
-  return /^https?:/i.test(url || "");
+  try {
+    const parsed = new URL(url);
+    return /^https?:$/.test(parsed.protocol) && !['chromewebstore.google.com', 'microsoftedge.microsoft.com'].includes(parsed.hostname)
+      && !(parsed.hostname === 'chrome.google.com' && parsed.pathname.startsWith('/webstore'));
+  } catch { return false; }
 }
 
 async function pageRuntimeState(tabId) {
@@ -288,7 +293,7 @@ async function showStalePageNotice(tabId) {
   }, done));
 }
 
-async function injectAndToggleFloatingUi(tabId) {
+async function injectAndToggleFloatingUi(tabId, showOnly = false) {
   const state = await pageRuntimeState(tabId);
   if (runtimeIsStale(state)) {
     await showStalePageNotice(tabId);
@@ -298,17 +303,19 @@ async function injectAndToggleFloatingUi(tabId) {
     target: { tabId },
     files: SCRIPT_FILES
   }, done));
-  await chromeCall((done) => chrome.tabs.sendMessage(tabId, { type: "OFFER_FLOATING_UI_TOGGLE" }, done));
+  await globalThis.OfferMessages.request('background', showOnly ? 'OFFER_FLOATING_UI_SHOW' : 'OFFER_FLOATING_UI_TOGGLE', {}, { tabId });
 }
 
-async function openGatePopup() {
+async function openGatePopup(tabId) {
+  const url = `${GATE_POPUP}?tabId=${tabId}`;
   try {
+    await chromeCall(done => chrome.action.setPopup({ tabId, popup: url }, done));
     await chrome.action.openPopup();
     return;
   } catch {}
   try {
     await chromeCall((done) => chrome.windows.create({
-      url: GATE_POPUP,
+      url,
       type: "popup",
       width: 404,
       height: 340
@@ -321,61 +328,41 @@ async function openGatePopup() {
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
   if (!isFillableUrl(tab.url)) {
-    try {
-      await chromeCall((done) => chrome.action.setPopup({ tabId: tab.id, popup: GATE_POPUP }, done));
-    } catch {}
-    await openGatePopup();
+    await openGatePopup(tab.id);
     return;
   }
   try {
     await injectAndToggleFloatingUi(tab.id);
   } catch (error) {
     console.warn("OfferRich 浮窗打开失败：", error);
+    await openGatePopup(tab.id);
   }
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type === "OFFER_OPEN_OPTIONS") {
-    void chrome.runtime.openOptionsPage();
+globalThis.OfferMessages.listen({
+  async OFFER_OPEN_OPTIONS() { await chrome.runtime.openOptionsPage(); return {}; },
+  async OFFER_AI_MATCH(message) { return { ok: true, ...await matchFieldsWithAi(message.context) }; },
+  async OFFER_AI_STATUS() {
+    const stored = await storageGet([AI_CONFIG_KEY]);
+    const config = stored[AI_CONFIG_KEY] || {};
+    const provider = config.provider === "aliyun" ? "aliyun" : "openai";
+    return {
+      enabled: Boolean(config.enabled),
+      configured: Boolean(config.accessToken && config.endpoint),
+      provider,
+      model: config.model || (provider === "aliyun" ? "qwen-plus" : "gpt-5-mini")
+    };
+  },
+  async OFFER_PROBE_TAB(message) {
+    const tab = Number.isInteger(message.tabId) && message.tabId > 0
+      ? await chromeCall(done => chrome.tabs.get(message.tabId, done))
+      : (await chromeCall(done => chrome.tabs.query({ active: true, currentWindow: true }, done)))[0];
+    if (!tab?.id || !isFillableUrl(tab.url)) return { supported: false, state: 'unsupported' };
+    if (tab.status === 'loading') return { supported: false, state: 'loading' };
+    await injectAndToggleFloatingUi(tab.id, true);
+    try {
+      await chromeCall((done) => chrome.action.setPopup({ tabId: tab.id, popup: "" }, done));
+    } catch {}
+    return { supported: true, state: 'ready' };
   }
-  if (message?.type === "OFFER_AI_MATCH") {
-    void matchFieldsWithAi(message.context)
-      .then((result) => sendResponse({ ok: true, ...result }))
-      .catch((error) => sendResponse({ ok: false, error: error.message || "AI 语义匹配失败" }));
-    return true;
-  }
-  if (message?.type === "OFFER_AI_STATUS") {
-    void storageGet([AI_CONFIG_KEY]).then((stored) => {
-      const config = stored[AI_CONFIG_KEY] || {};
-      const provider = config.provider === "aliyun" ? "aliyun" : "openai";
-      sendResponse({
-        enabled: Boolean(config.enabled),
-        configured: Boolean(config.accessToken && config.endpoint),
-        provider,
-        model: config.model || (provider === "aliyun" ? "qwen-plus" : "gpt-5-mini")
-      });
-    });
-    return true;
-  }
-  if (message?.type === "OFFER_PROBE_TAB") {
-    void (async () => {
-      try {
-        const tabs = await chromeCall((done) => chrome.tabs.query({ active: true, currentWindow: true }, done));
-        const tab = tabs[0];
-        if (!tab?.id || !isFillableUrl(tab.url)) {
-          sendResponse({ supported: false });
-          return;
-        }
-        await injectAndToggleFloatingUi(tab.id);
-        try {
-          await chromeCall((done) => chrome.action.setPopup({ tabId: tab.id, popup: "" }, done));
-        } catch {}
-        sendResponse({ supported: true });
-      } catch (error) {
-        sendResponse({ supported: false, error: error?.message || "probe failed" });
-      }
-    })();
-    return true;
-  }
-  return false;
-});
+}, ['content', 'popup']);

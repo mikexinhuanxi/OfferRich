@@ -6,6 +6,7 @@ import "../content/matcher.js";
 import "../content/page-dom.js";
 import "../content/task-planner.js";
 import "../content/site-mappings.js";
+import "../message-protocol.js";
 import "../content/control-adapters.js";
 
 globalThis.chrome = {

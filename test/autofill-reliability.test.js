@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
-const scripts = await Promise.all(['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/page-dom.js', 'content/task-planner.js', 'content/site-mappings.js', 'content/control-adapters.js', 'content/content.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
+const scripts = await Promise.all(['message-protocol.js', 'resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/page-dom.js', 'content/task-planner.js', 'content/site-mappings.js', 'content/control-adapters.js', 'content/content.js'].map(path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')));
 
 // 执行真实脚本；仅替代浏览器边界和时钟，不替代匹配、填写或任务循环。
 function harness() {
@@ -81,6 +81,17 @@ function harness() {
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
 }
+
+test('单页应用切换到其他表单后，旧任务在写入前停止', async () => {
+  const h = harness();
+  const input = new h.Input();
+  const operation = { controller: new AbortController(), automatic: true,
+    pageScope: h.context.OfferSiteMappings.executionScope(h.context.location.href) };
+  h.context.location.href = 'https://example.test/apply#/other';
+  await assert.rejects(h.api.fillTarget(h.target(input), { value: '不应写入', fieldType: 'text' }, operation), /页面已切换/);
+  assert.equal(input.value, '');
+  assert.equal(operation.controller.signal.aborted, true);
+});
 
 for (const [wanted, actual] of [['123456', '123'], ['同意', '不同意'], ['北京大学', '北京大学医学部'], ['a.b@example.com', 'ab@example.com']]) {
   test(`值比较不能把 ${wanted} 与 ${actual} 当作相等`, () => {

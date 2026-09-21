@@ -3,6 +3,17 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.0": Object.freeze({
+    title: "映射记忆与启动恢复",
+    date: "2026-09-21",
+    summary: "完善页面映射的有效范围、通信错误反馈和启动失败后的重试入口。",
+    items: Object.freeze([
+      "映射记忆增加版本与有效期校验，区分单页应用的不同路由，冲突或重复控件不猜测。",
+      "本地映射保存支持有界排队和短暂故障重试，失败会明确提示；不上传数据或自动重放网页填写。",
+      "统一页面通信请求，检查来源、版本与响应身份，超时和执行错误不再无限等待。",
+      "启动失败后提供重新检查入口，区分加载中、受限页面和实际错误；重试只打开面板。"
+    ])
+  }),
   "1.9.0": Object.freeze({
     title: "1.1.0 以来的累计更新",
     date: "2026-09-18",
@@ -206,6 +217,12 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.0') return {
+    version: normalizedVersion, ...known,
+    title: '1.1.0 以来的累计更新',
+    summary: '本次从 1.1.0 升级到 1.10.0，包含映射记忆、启动恢复和此前版本的累计改进。',
+    items: [...known.items.map(item => '1.10.0 · ' + item), ...UPDATE_LOGS['1.9.0'].items]
+  };
   if (known) return { version: normalizedVersion, ...known, items: [...known.items] };
   return {
     version: normalizedVersion || "当前版本",

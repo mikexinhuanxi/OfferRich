@@ -1,13 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import '../update-log.js';
+
+test('当前版本更新弹窗保留历史累计内容并包含三项新改进', () => {
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.0');
+  assert.equal(log.version, '1.10.0');
+  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(log.items.some(item => item.includes('通信')));
+  assert.ok(log.items.some(item => item.includes('本地映射保存')));
+  assert.ok(log.items.some(item => item.includes('重试只打开面板')));
+});
 
 test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async () => {
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.9.0");
+  assert.equal(manifest.version, "1.10.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);

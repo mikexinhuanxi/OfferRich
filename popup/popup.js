@@ -73,12 +73,12 @@ async function injectScripts(tabId) {
   }
   return chromeCall((done) => chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
-    files: ["attachment-schema.js", "resume-schema.js", "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js", "content/content.js"]
+    files: ["message-protocol.js", "attachment-schema.js", "resume-schema.js", "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js", "content/content.js"]
   }, done));
 }
 
 function send(tabId, type, extra = {}, frameId = activeFrameId) {
-  return chromeCall((done) => chrome.tabs.sendMessage(tabId, { type, ...extra }, { frameId }, done));
+  return globalThis.OfferMessages.request('popup', type, extra, { tabId, frameId });
 }
 
 function setMessage(text, error = false) {

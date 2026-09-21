@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
-const files = ['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/page-dom.js', 'content/task-planner.js', 'content/site-mappings.js', 'content/control-adapters.js', 'content/content.js', 'content/floating-ui.js'];
+const files = ['resume-schema.js', 'attachment-schema.js', 'content/matcher.js', 'content/page-dom.js', 'content/task-planner.js', 'content/site-mappings.js', 'content/control-adapters.js', 'content/content.js', 'content/floating-ui.js', 'message-protocol.js'];
 const sources = Object.fromEntries(await Promise.all(files.map(async name => [name, await readFile(new URL('../' + name, import.meta.url), 'utf8')])));
 
 test('旧注入清单缺少新模块时明确报错，补齐后可重新初始化且只注册一次监听', () => {
@@ -14,6 +14,7 @@ test('旧注入清单缺少新模块时明确报错，补齐后可重新初始�
   assert.equal(context.__OfferSequentialAutofillLoaded, undefined);
   assert.equal(context.OfferAutofillRuntime, undefined);
   for (const name of files.slice(3, 7)) vm.runInContext(sources[name], context);
+  vm.runInContext(sources['message-protocol.js'], context);
   vm.runInContext(sources['content/content.js'], context);
   assert.equal(typeof context.OfferAutofillRuntime.prepare, 'function');
   assert.equal(context.__OfferSequentialAutofillLoaded, true);

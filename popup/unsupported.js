@@ -5,14 +5,9 @@ const gateActions = document.querySelector("#gate-actions");
 const openResume = document.querySelector("#open-resume");
 const openBookmarks = document.querySelector("#open-bookmarks");
 
-function chromeCall(call) {
-  return new Promise((resolve, reject) => {
-    call((result) => {
-      const error = chrome.runtime.lastError;
-      error ? reject(new Error(error.message)) : resolve(result);
-    });
-  });
-}
+const retry = document.querySelector('#gate-retry');
+const targetTabId = Number(new URL(location.href).searchParams.get('tabId'));
+let probing = false;
 
 function showUnsupported() {
   gateTip.hidden = true;
@@ -29,16 +24,29 @@ function openOptionsView(view) {
 openResume.addEventListener("click", () => openOptionsView(""));
 openBookmarks.addEventListener("click", () => openOptionsView("bookmarks"));
 
-void (async () => {
+async function probe() {
+  if (probing) return;
+  probing = true;
+  retry.disabled = true;
+  gateTip.hidden = false;
+  gateUnsupported.hidden = true;
+  gateTip.textContent = '正在检查当前页面…';
   try {
-    const result = await chromeCall((done) => chrome.runtime.sendMessage({ type: "OFFER_PROBE_TAB" }, done));
+    const result = await globalThis.OfferMessages.request('popup', 'OFFER_PROBE_TAB', { tabId: targetTabId });
     if (result?.supported) {
       window.close();
       return;
     }
-    showUnsupported();
-  } catch {
-    showUnsupported();
+    if (result.state === 'loading') gateTip.textContent = '网页仍在加载，请加载完成后点击重试。';
+    else showUnsupported();
+  } catch (error) {
+    gateTip.textContent = `暂未打开填写面板：${error.message} 如需刷新网页，请先保留未保存内容。`;
+  } finally {
+    probing = false;
+    retry.disabled = false;
+    gateActions.hidden = false;
   }
-})();
+}
+retry.addEventListener('click', () => { void probe(); });
+void probe();
 })();

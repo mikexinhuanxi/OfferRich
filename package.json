@@ -1,10 +1,10 @@
 {
   "name": "offer-sequential-autofill-extension",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check attachment-schema.js && node --check resume-schema.js && node --check resume-library.js && node --check company-bookmarks.js && node --check ai-permissions.js && node --check update-log.js && node --check about-effects.js && node --check app.js && node --check background.js && node --check popup/popup.js && node --check popup/unsupported.js && node --check content/page-dom.js && node --check content/task-planner.js && node --check content/site-mappings.js && node --check content/control-adapters.js && node --check content/matcher.js && node --check content/content.js && node --check content/floating-ui.js && node --check server/ai-proxy.js",
+    "check": "node --check message-protocol.js && node --check attachment-schema.js && node --check resume-schema.js && node --check resume-library.js && node --check company-bookmarks.js && node --check ai-permissions.js && node --check update-log.js && node --check about-effects.js && node --check app.js && node --check background.js && node --check popup/popup.js && node --check popup/unsupported.js && node --check content/page-dom.js && node --check content/task-planner.js && node --check content/site-mappings.js && node --check content/control-adapters.js && node --check content/matcher.js && node --check content/content.js && node --check content/floating-ui.js && node --check server/ai-proxy.js",
     "ai-proxy": "node server/ai-proxy.js",
     "test": "node --test"
   }
