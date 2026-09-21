@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.10.1";
+const FLOATING_UI_VERSION = "1.10.2";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -1001,7 +1001,7 @@ function create() {
     '<section class="status-card"><div class="status-line"><span class="status-dot" data-status-dot></span><strong data-status>等待开始</strong><span data-progress>0 / 0</span></div>',
     '<div class="progress"><span data-progress-bar></span></div><p class="current" data-current>将识别当前页面，并从最上方字段开始。</p><p class="result" data-result></p></section>',
     '<section class="review-card" data-review-card hidden><div class="review-heading"><strong>请先检查招聘网站的识别结果</strong><span data-review-progress>0 / 0</span></div><div class="review-warning"><strong>简历上传后暂不自动填写</strong><span>请先检查招聘网站当前识别结果。确认后会重新扫描整个页面，按本地资料覆盖填写；本地没有对应记录的自动打开经历会整段跳过。</span></div><h3 data-review-title>当前识别区域</h3><div class="review-fields" data-review-fields></div><div class="review-nav"><button type="button" data-review-prev>上一处</button><button type="button" data-review-next>下一处</button><button type="button" data-review-delete>删除当前经历</button></div><button class="primary review-continue" type="button" data-review-continue>我已检查，继续填写</button></section>',
-    '<section class="settings"><label><span>每项间隔</span><select data-delay><option value="300">0.3 秒</option><option value="400" selected>0.4 秒</option><option value="500">0.5 秒</option><option value="700">0.7 秒</option><option value="1000">1 秒</option><option value="1500">1.5 秒</option></select></label>',
+    '<section class="settings"><label><span>每项间隔</span><select data-delay><option value="100" selected>100 ms</option><option value="200">200 ms</option><option value="300">300 ms</option></select></label>',
     '<label class="check"><input data-overwrite type="checkbox"><span>覆盖网页中已有内容</span></label>',
     '<label class="check"><input data-auto-upload type="checkbox" checked><span>有附件时自动上传</span></label>',
     '<label class="check ai-choice"><input data-use-ai type="checkbox" disabled><span>使用 AI 理解网页标题和字段（不发送简历内容）</span></label>',
