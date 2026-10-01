@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.4": Object.freeze({
+    title: "连续填写提速", date: "2026-10-01",
+    summary: "减少成功填写后的重复识别和视口内字段的滚动等待。",
+    items: Object.freeze([
+      "纯值写入成功后复用字段识别结果；页面结构、其他字段或节点变化时仍重新确认。",
+      "完整位于视口和滚动容器内的字段直接填写，视口外字段继续滚动等待。",
+      "保留160毫秒稳定回显验证、已有内容保护、逐项顺序、暂停和停止。"
+    ])
+  }),
   "1.10.3": Object.freeze({
     title: "新增零间隔选项", date: "2026-09-21",
     summary: "每项间隔新增0毫秒，默认仍为100毫秒。",
@@ -232,6 +241,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.4') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.3').items]
+  };
   if (normalizedVersion === '1.10.3') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.2').items]

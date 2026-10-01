@@ -65,10 +65,40 @@ function visible(element) {
   }
   return true;
 }
+function inViewport(element) {
+  if (!element?.isConnected) return false;
+  try {
+    // 分别检查控件所在窗口、裁切祖先和外层 iframe；只在完整可见时省略滚动。
+    for (let current = element; current; current = viewOf(current).frameElement) {
+      const view = viewOf(current);
+      const bounds = current.getBoundingClientRect();
+      const width = view.document?.documentElement?.clientWidth || view.innerWidth;
+      const height = view.document?.documentElement?.clientHeight || view.innerHeight;
+      const right = bounds.left + bounds.width; const bottom = bounds.top + bounds.height;
+      if (!(width > 0 && height > 0 && bounds.width > 0 && bounds.height > 0)
+        || bounds.left < 0 || bounds.top < 0 || right > width || bottom > height) return false;
+      for (let parent = current.parentElement || rootOf(current).host; parent;
+        parent = parent.parentElement || rootOf(parent).host) {
+        const style = view.getComputedStyle(parent);
+        const clipX = /^(auto|scroll|hidden|clip)$/.test(style.overflowX || style.overflow);
+        const clipY = /^(auto|scroll|hidden|clip)$/.test(style.overflowY || style.overflow);
+        if (!clipX && !clipY) continue;
+        const clip = parent.getBoundingClientRect();
+        const scaleX = parent.offsetWidth ? clip.width / parent.offsetWidth : 1;
+        const scaleY = parent.offsetHeight ? clip.height / parent.offsetHeight : 1;
+        const left = clip.left + (parent.clientLeft || 0) * scaleX;
+        const top = clip.top + (parent.clientTop || 0) * scaleY;
+        if (clipX && (!(parent.clientWidth > 0) || bounds.left < left || right > left + parent.clientWidth * scaleX)) return false;
+        if (clipY && (!(parent.clientHeight > 0) || bounds.top < top || bottom > top + parent.clientHeight * scaleY)) return false;
+      }
+    }
+    return true;
+  } catch { return false; }
+}
 function event(element, type, kind = 'Event', init = {}) {
   const view = viewOf(element);
   const Constructor = view[kind] || globalThis[kind] || view.MouseEvent || globalThis.MouseEvent || view.Event || globalThis.Event;
   return new Constructor(type, { bubbles: true, composed: true, ...init, ...(kind === 'MouseEvent' ? { view } : {}) });
 }
-globalThis.OfferPageDom = Object.freeze({ snapshot, queryAll, rootOf, byId, viewOf, rect, visible, event, isExtensionNode });
+globalThis.OfferPageDom = Object.freeze({ snapshot, queryAll, rootOf, byId, viewOf, rect, visible, inViewport, event, isExtensionNode });
 })();

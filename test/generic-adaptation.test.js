@@ -75,6 +75,57 @@ test('隐藏 iframe 内的控件不参与填写', () => {
   assert.equal(dom.visible(element), false);
 });
 
+function viewportNode(bounds, view) {
+  return { isConnected: true, ownerDocument: { defaultView: view },
+    getBoundingClientRect: () => bounds };
+}
+function viewportView() {
+  return { innerWidth: 800, innerHeight: 600, getComputedStyle: node => node.style || {} };
+}
+test('滚动判断要求控件完整位于自身窗口，未知尺寸按需要滚动处理', () => {
+  const view = viewportView();
+  const bounds = { top: 10, left: 10, width: 100, height: 30 };
+  const field = viewportNode(bounds, view);
+  assert.equal(dom.inViewport(field), true);
+  bounds.top = 580; assert.equal(dom.inViewport(field), false);
+  bounds.top = 10; bounds.left = -1; assert.equal(dom.inViewport(field), false);
+  bounds.left = 10; view.innerHeight = 0; assert.equal(dom.inViewport(field), false);
+  view.innerHeight = 600; field.isConnected = false; assert.equal(dom.inViewport(field), false);
+});
+test('滚动判断考虑滚动容器的边框、缩放和裁切范围', () => {
+  const view = viewportView();
+  const bounds = { top: 100, left: 100, width: 50, height: 30 };
+  const field = viewportNode(bounds, view);
+  const container = viewportNode({ top: 80, left: 80, width: 204, height: 104 }, view);
+  Object.assign(container, { style: { overflowY: 'auto', overflowX: 'hidden' },
+    offsetWidth: 102, offsetHeight: 52, clientLeft: 1, clientTop: 1, clientWidth: 100, clientHeight: 50 });
+  field.parentElement = container;
+  assert.equal(dom.inViewport(field), true);
+  bounds.top = 160; assert.equal(dom.inViewport(field), false);
+  bounds.top = 100; bounds.left = 250; assert.equal(dom.inViewport(field), false);
+});
+test('开放Shadow内控件仍检查宿主外的滚动裁切', () => {
+  const view = viewportView();
+  const host = viewportNode({ top: 0, left: 0, width: 100, height: 50 }, view);
+  Object.assign(host, { style: { overflow: 'hidden' }, clientWidth: 100, clientHeight: 50 });
+  const field = viewportNode({ top: 60, left: 10, width: 50, height: 20 }, view);
+  field.getRootNode = () => ({ host });
+  assert.equal(dom.inViewport(field), false);
+});
+test('同源iframe要求内部控件和外部框架都在视口内，无法读取时保守滚动', () => {
+  const top = viewportView(); const child = viewportView();
+  const frameBounds = { top: 100, left: 100, width: 400, height: 300 };
+  const frame = viewportNode(frameBounds, top); child.frameElement = frame;
+  const bounds = { top: 20, left: 20, width: 100, height: 30 };
+  const field = viewportNode(bounds, child);
+  assert.equal(dom.inViewport(field), true);
+  frameBounds.top = 500; assert.equal(dom.inViewport(field), false);
+  frameBounds.top = 100; child.innerHeight = 40; assert.equal(dom.inViewport(field), false);
+  child.innerHeight = 600;
+  Object.defineProperty(child, 'frameElement', { get() { throw new Error('不可读取'); } });
+  assert.equal(dom.inViewport(field), false);
+});
+
 test('本地映射仅保存页面结构和字段引用，不包含简历值与 URL 查询参数', () => {
   const entry = entries({ name: 'PRIVATE_NAME' })[0];
   const field = target('姓名');

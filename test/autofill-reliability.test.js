@@ -76,10 +76,10 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
-  return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, setTick(fn) { tick = fn; } };
+  return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
 }
 
 test('单页应用切换到其他表单后，旧任务在写入前停止', async () => {
@@ -341,6 +341,146 @@ function applicationPage(h, fields) {
   h.api.runtime.delay = 300;
   h.api.runtime.status = 'running';
 }
+
+function observePage(h) {
+  const observers = new Set();
+  h.context.MutationObserver = class {
+    constructor(callback) { this.callback = callback; this.records = []; }
+    observe() { observers.add(this); }
+    disconnect() { observers.delete(this); }
+    takeRecords() { return this.records.splice(0); }
+  };
+  return record => { for (const observer of observers) observer.records.push(record); };
+}
+
+test('稳定双字段完整填写只扫描一次，保留160ms验证和尾部三轮等待', async () => {
+  const h = harness(); observePage(h);
+  Object.assign(h.context.window, { innerWidth: 800, innerHeight: 600 });
+  const name = new h.Input({ 'aria-label': '姓名' });
+  const phone = new h.Input({ 'aria-label': '手机号码' });
+  for (const input of [name, phone]) input.scrollIntoView = () => assert.fail('视口内字段不应滚动');
+  applicationPage(h, [name, phone]); h.api.runtime.delay = 100;
+  const first = h.api.analyze(h.api.runtime.profile);
+  h.api.runtime.tasks = first.tasks;
+  await h.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(name.value, '样例'); assert.equal(phone.value, '13800000000');
+  assert.equal(h.api.runtime.filled, 2);
+  assert.equal(h.api.runtime.latestAnalysis, first);
+  assert.equal(h.api.runtime.scanCount, 0);
+  // 两项各160ms验证+100ms间隔，尾部三轮各160ms；不再有140ms滚动或重扫等待。
+  assert.equal(h.elapsed(), 1000);
+  const timing = h.api.publicStatus().timing;
+  assert.equal(timing.analysisCount, 1);
+  assert.equal(timing.scrollMs, 0); assert.equal(timing.fillMs, 320);
+  assert.equal(timing.intervalMs, 200); assert.equal(timing.queueMs, 480);
+  assert.ok(Object.values(timing).every(value => typeof value === 'number' && value >= 0));
+  timing.analysisCount = 999;
+  assert.equal(h.api.publicStatus().timing.analysisCount, 1);
+});
+
+test('自己的成功写入不能接纳其他字段的直接值变化', async () => {
+  const h = harness(); observePage(h);
+  const name = new h.Input({ 'aria-label': '姓名' });
+  const phone = new h.Input({ 'aria-label': '手机号码' });
+  name.onEvent = event => { if (event.type === 'change') phone.value = '用户已有号码'; };
+  applicationPage(h, [name, phone]);
+  const first = h.api.analyze(h.api.runtime.profile); h.api.runtime.tasks = first.tasks;
+  await h.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(name.value, '样例'); assert.equal(phone.value, '用户已有号码');
+  assert.equal(h.api.runtime.filled, 1);
+  assert.notEqual(h.api.runtime.latestAnalysis, first);
+});
+
+test('成功写入后的结构变化仍重扫并补入新字段', async () => {
+  const h = harness(); const mutate = observePage(h);
+  const name = new h.Input({ 'aria-label': '姓名' });
+  const phone = new h.Input({ 'aria-label': '手机号码' }); phone.visible = false;
+  name.onEvent = event => {
+    if (event.type === 'change') {
+      phone.visible = true;
+      mutate({ type: 'attributes', attributeName: 'class', target: phone });
+    }
+  };
+  applicationPage(h, [name, phone]);
+  const first = h.api.analyze(h.api.runtime.profile); h.api.runtime.tasks = first.tasks;
+  await h.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(name.value, '样例'); assert.equal(phone.value, '13800000000');
+  assert.equal(h.api.runtime.filled, 2);
+  assert.notEqual(h.api.runtime.latestAnalysis, first);
+});
+
+test('成功写入不会掩盖待派发标题修改、节点替换或其他字段失效', () => {
+  for (const change of ['label', 'replace', 'hidden', 'disconnected']) {
+    const h = harness(); const mutate = observePage(h);
+    const name = new h.Input({ 'aria-label': '姓名' });
+    const phone = new h.Input({ 'aria-label': '手机号码' });
+    applicationPage(h, [name, phone]); h.api.analyze(h.api.runtime.profile);
+    const target = h.api.runtime.latestAnalysis.targets.find(item => item.element === name);
+    name.value = '样例';
+    if (change === 'label') {
+      name.attrs['aria-label'] = '未知字段';
+      mutate({ type: 'attributes', attributeName: 'aria-label', target: name });
+    }
+    if (change === 'replace') {
+      name.isConnected = false;
+      mutate({ type: 'childList', target: h.context.document.body });
+    }
+    if (change === 'hidden') phone.visible = false;
+    if (change === 'disconnected') phone.isConnected = false;
+    h.api.acknowledgeVerifiedWrite(target);
+    assert.equal(h.api.analysisIsCurrent(), false, change);
+  }
+});
+
+test('成功后更晚的改值仍使缓存失效，失败的回显不会被接纳', async () => {
+  const h = harness(); observePage(h);
+  const name = new h.Input({ 'aria-label': '姓名' });
+  applicationPage(h, [name]);
+  const first = h.api.analyze(h.api.runtime.profile); const pending = first.tasks[0];
+  assert.equal(await h.api.fillTarget(pending.target, pending.entry), true);
+  h.api.acknowledgeVerifiedWrite(pending.target);
+  assert.equal(h.api.analysisIsCurrent(), true);
+  name.value = '稍后清空或修改';
+  assert.equal(h.api.analysisIsCurrent(), false);
+
+  const failed = harness(); observePage(failed);
+  const invalid = new failed.Input({ 'aria-label': '姓名', 'aria-invalid': 'true' });
+  applicationPage(failed, [invalid]);
+  const analysis = failed.api.analyze(failed.api.runtime.profile); failed.api.runtime.tasks = analysis.tasks;
+  await failed.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(failed.api.runtime.filled, 0);
+  assert.notEqual(failed.api.runtime.latestAnalysis, analysis);
+});
+
+test('视口外字段仍滚动等待140ms，随后才写入', async () => {
+  const h = harness(); Object.assign(h.context.window, { innerWidth: 800, innerHeight: 600 });
+  const input = new h.Input(); let scrolls = 0; let writtenAt = 0;
+  input.getBoundingClientRect = () => ({ top: 700, left: 0, width: 100, height: 30 });
+  input.scrollIntoView = () => { scrolls++; };
+  input.onEvent = event => { if (event.type === 'input') writtenAt = h.elapsed(); };
+  Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running', delay: 0 });
+  await h.api.runSequentially();
+  assert.equal(scrolls, 1); assert.equal(writtenAt, 140);
+  assert.equal(h.elapsed(), 300); assert.equal(h.api.runtime.filled, 1);
+  assert.equal(h.api.publicStatus().timing.scrollMs, 140);
+});
+
+test('省略滚动的路径仍在写入前保护已有值和停止信号', async () => {
+  for (const change of ['existing', 'stop']) {
+    const h = harness(); Object.assign(h.context.window, { innerWidth: 800, innerHeight: 600 });
+    const input = new h.Input();
+    input.scrollIntoView = () => assert.fail('不应滚动');
+    Object.defineProperty(input.style, 'outline', { set() {
+      if (change === 'existing') input.value = '用户刚输入'; else h.api.stop();
+    } });
+    Object.assign(h.api.runtime, { tasks: [task(h, input)], status: 'running', delay: 0 });
+    await h.api.runSequentially();
+    assert.equal(input.value, change === 'existing' ? '用户刚输入' : '');
+    assert.equal(h.api.runtime.filled, 0);
+    if (change === 'stop') assert.equal(h.api.runtime.failedFields.length, 0);
+    else assert.equal(h.api.runtime.skippedExisting, 1);
+  }
+});
 
 test('稳定页面复用识别结果，待派发结构变化和直接改值均使缓存失效', async () => {
   const h = harness();

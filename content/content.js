@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.3";
+const CONTENT_RUNTIME_VERSION = "1.10.4";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -54,6 +54,18 @@ function analysisIsCurrent() {
   return !watch.dirty && watch.analysis.targets.every((target, index) =>
     target.element.isConnected && isVisible(target.element) && targetCurrentValue(target) === watch.values[index]);
 }
+function acknowledgeVerifiedWrite(target) {
+  const watch = analysisWatch;
+  if (!watch || watch.analysis !== runtime.latestAnalysis) return;
+  // 只接纳已经稳定验证的本次写入；结构变化和其他字段变化仍走保守重扫。
+  watch.flush();
+  if (watch.dirty) return;
+  const index = watch.analysis.targets.findIndex(item => item.element === target.element);
+  if (index < 0 || !watch.analysis.targets.every((item, i) =>
+    item.element.isConnected && isVisible(item.element)
+    && (i === index || targetCurrentValue(item) === watch.values[i]))) return;
+  watch.values[index] = targetCurrentValue(watch.analysis.targets[index]);
+}
 const nodeIds = new WeakMap();
 let nextNodeId = 0;
 function nodeId(node) { if (!nodeIds.has(node)) nodeIds.set(node, ++nextNodeId); return nodeIds.get(node); }
@@ -101,10 +113,20 @@ const runtime = {
   mappingRules: [],
   latestAnalysis: null,
   scanCount: 0,
-  blockedFrames: 0
+  blockedFrames: 0,
+  timing: emptyTiming()
 };
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+function emptyTiming() {
+  return { analysisCount: 0, analysisMs: 0, scrollMs: 0, fillMs: 0, intervalMs: 0, queueMs: 0 };
+}
+function timingNow() { return globalThis.performance?.now?.() ?? Date.now(); }
+async function measureStage(stage, action) {
+  const timing = runtime.timing; const started = timingNow();
+  try { return await action(); }
+  finally { timing[stage] += Math.max(0, timingNow() - started); }
+}
 
 let operationSequence = 0;
 function beginOperation() {
@@ -119,6 +141,7 @@ function beginOperation() {
   runtime.processedTasks = new Set();
   runtime.fieldResults = new Map();
   runtime.scanCount = 0;
+  runtime.timing = emptyTiming();
   runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, pageScope: SiteMappings.executionScope(location.href) };
   return runtime.operation;
 }
@@ -1696,6 +1719,7 @@ function publicStatus() {
     currentLabel: runtime.currentLabel,
     failedCount: runtime.failedFields.length,
     blockedFrames: runtime.blockedFrames,
+    timing: { ...runtime.timing },
     fields: diagnosticFields(),
     fieldChoices: (runtime.latestAnalysis?.entries || []).filter(entry => !entry.skipAutoFill).map(entry => ({ key: entry.key, label: `${entry.sectionTitle} · 第 ${Number(entry.key.split(".")[1]) + 1} 条 · ${entry.label}` })),
     failedFields: runtime.failedFields.slice(-6),
@@ -1706,6 +1730,7 @@ function publicStatus() {
 }
 
 function analyze(profile, options = {}) {
+  const timing = runtime.timing; const started = timingNow();
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
   const targets = applyAiSectionMappings(collectTargets(), options.aiSectionMappings);
   const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
@@ -1749,6 +1774,8 @@ function analyze(profile, options = {}) {
   runtime.latestAnalysis = analysis;
   runtime.blockedFrames = pageScan?.blockedFrames.length || 0;
   watchAnalysis(analysis);
+  timing.analysisCount += 1;
+  timing.analysisMs += Math.max(0, timingNow() - started);
   return analysis;
 }
 
@@ -2330,7 +2357,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
       await checkpoint(operation);
       if (runtime.index >= runtime.tasks.length) {
         idleScans += 1;
-        await refreshTaskQueue(operation, true);
+        await measureStage("queueMs", () => refreshTaskQueue(operation, true));
         if (runtime.index >= runtime.tasks.length) continue;
       }
       idleScans = 0;
@@ -2350,16 +2377,18 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
           error.name = "ExistingValueError";
           throw error;
         }
-        task.target.element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        const needsScroll = !PageDom.inViewport(task.target.element);
+        if (needsScroll) task.target.element.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
         removeHighlight = highlightTarget(task.target);
-        await operationSleep(Math.min(320, Math.max(140, runtime.delay / 3)), operation);
+        if (needsScroll) await measureStage("scrollMs", () => operationSleep(Math.min(320, Math.max(140, runtime.delay / 3)), operation));
         task.target = resolveCurrentTaskTarget(task);
-        if (!await fillTarget(task.target, task.entry, writeOperation)) throw new Error("页面未确认写入结果");
+        if (!await measureStage("fillMs", () => fillTarget(task.target, task.entry, writeOperation))) throw new Error("页面未确认写入结果");
         checkOperation(operation);
         runtime.filled += 1;
         runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
         runtime.completedEntries.add(task.entry.key);
         recordTaskResult(task, "filled");
+        acknowledgeVerifiedWrite(task.target);
       } catch (error) {
         if (error.name === "AbortError") throw error;
         runtime.skipped += 1;
@@ -2376,8 +2405,8 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
       }
       runtime.index += 1;
       updateOverlay();
-      await operationSleep(runtime.delay, operation);
-      await refreshTaskQueue(operation);
+      await measureStage("intervalMs", () => operationSleep(runtime.delay, operation));
+      await measureStage("queueMs", () => refreshTaskQueue(operation));
     }
     checkOperation(operation);
     runtime.status = "completed";
