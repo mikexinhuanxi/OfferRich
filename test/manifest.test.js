@@ -3,6 +3,16 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import '../update-log.js';
 
+test('1.10.5日志说明局部采集及全局冲突检查，并保留累计更新', () => {
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.5');
+  assert.equal(log.version, '1.10.5');
+  assert.ok(log.items.some(item => item.includes('合并全页候选')));
+  assert.ok(log.items.some(item => item.includes('标签依赖')));
+  assert.ok(log.items.some(item => item.includes('160毫秒')));
+  assert.ok(log.items.some(item => item.includes('纯值写入成功')));
+  assert.ok(log.items.some(item => item.includes('1.2.0')));
+});
+
 test('1.10.4更新日志包含连续填写提速、保留验证及历史累计内容', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.4');
   assert.equal(log.version, '1.10.4');
@@ -27,7 +37,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.10.4");
+  assert.equal(manifest.version, "1.10.5");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);

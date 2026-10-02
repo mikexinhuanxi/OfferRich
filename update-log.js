@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.5": Object.freeze({
+    title: "局部分区识别提速", date: "2026-10-02",
+    summary: "明确归属的字段变化只采集受影响分区，减少无关页面更新引起的识别。",
+    items: Object.freeze([
+      "明确分区内的字段变化、新增与记录重绘只更新受影响区域，仍合并全页候选检查冲突和经历归属。",
+      "分区外保留新控件发现与标签依赖监测，减少无关导航文字和属性变化触发的重扫。",
+      "标题、整体结构、跨区重复签名或iframe变化，以及分区无法确认时仍全页识别；保留已有值保护、160毫秒验证和暂停停止。"
+    ])
+  }),
   "1.10.4": Object.freeze({
     title: "连续填写提速", date: "2026-10-01",
     summary: "减少成功填写后的重复识别和视口内字段的滚动等待。",
@@ -241,6 +250,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.5') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.4').items]
+  };
   if (normalizedVersion === '1.10.4') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.3').items]

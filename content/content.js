@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.4";
+const CONTENT_RUNTIME_VERSION = "1.10.5";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -19,40 +19,156 @@ const TaskPlanner = globalThis.OfferTaskPlanner;
 const SiteMappings = globalThis.OfferSiteMappings;
 const ControlAdapters = globalThis.OfferControlAdapters;
 let pageScan;
+let visualLabelSnapshot = [];
 let analysisWatch = null;
+const ANALYSIS_HEADING_SELECTOR = 'h1,h2,h3,h4,legend,.section-title';
+const ANALYSIS_DISCOVERY_SELECTOR = 'input,textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"],[role="checkbox"],iframe,frame,style,link,form,[role="form"]';
+function containsNode(container, node) { return container === node || container.contains?.(node) === true; }
+function potentialAnalysisControl(node) {
+  return !PageDom.isExtensionNode(node) && !node.matches?.('style,link,iframe,frame,form,[role="form"]')
+    && !node.closest?.('nav,[role="search"]')
+    && !(node.tagName === 'INPUT' && ['hidden', 'file', 'submit', 'button', 'reset', 'password'].includes(node.type))
+    && !['current-password', 'new-password', 'one-time-code', 'username'].includes(node.autocomplete);
+}
+function targetFitsAnalysisScope(target, scope) {
+  const context = getFieldContainer(target.element) || target.element.parentElement?.parentElement;
+  const visualSource = visualLabelSources.get(target.element);
+  return scope && (!context || containsNode(scope, context))
+    && (!target.recordContainer || containsNode(scope, target.recordContainer))
+    && (!visualSource || containsNode(scope, visualSource))
+    && String(target.element.getAttribute?.('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+      .every(id => PageDom.byId(target.element, id));
+}
+function analysisRegions(analysis) {
+  const scopes = new Set(); const fallbackRoots = new Set();
+  for (const { root } of pageScan.roots) {
+    const candidates = [...new Set(Array.from(root.querySelectorAll(ANALYSIS_HEADING_SELECTOR))
+      .filter(heading => knownSectionTitle(textOf(heading)) && !PageDom.isExtensionNode(heading)
+        && !heading.closest?.('nav,footer,[role="navigation"]'))
+      .map(heading => heading.parentElement)
+      .filter(node => node && node !== root.body && node !== root.documentElement))];
+    const controls = Array.from(root.querySelectorAll(ANALYSIS_DISCOVERY_SELECTOR))
+      .filter(potentialAnalysisControl);
+    const rootTargets = analysis.targets.filter(target => PageDom.rootOf(target.element) === root);
+    if (!candidates.length && !controls.length && !rootTargets.length) continue;
+    // 无明确分区、重叠分区或未归属控件（包括隐藏控件）仍采用原全根监听。
+    if (!candidates.length || candidates.some((node, i) => candidates.some((other, j) => i !== j && containsNode(node, other)))
+      || [...controls, ...rootTargets.map(target => target.element)].some(node => candidates.filter(scope => containsNode(scope, node)).length !== 1)
+      || rootTargets.some(target => !targetFitsAnalysisScope(target, candidates.find(scope => containsNode(scope, target.element))))) {
+      fallbackRoots.add(root);
+    } else candidates.forEach(scope => scopes.add(scope));
+  }
+  return { scopes, fallbackRoots };
+}
+function mutationElement(record) { return record.target.nodeType === 3 ? record.target.parentElement : record.target; }
+function extensionOnlyMutation(record) {
+  if (PageDom.isExtensionNode(mutationElement(record))) return true;
+  const nodes = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+  return record.type === 'childList' && nodes.length > 0 && nodes.every(node => PageDom.isExtensionNode(node));
+}
+function outlineOnlyMutation(record) {
+  if (record.type !== 'attributes' || record.attributeName !== 'style') return false;
+  const clean = value => String(value || '').replace(/(?:^|;)\s*outline(?:-[\w-]+)?\s*:[^;]*/gi, '').replace(/[;\s]+/g, '');
+  return clean(record.oldValue) === clean(record.target.getAttribute('style'));
+}
+function analysisScopeForNode(watch, node) {
+  return [...watch.scopes].find(scope => containsNode(scope, node));
+}
+function markAnalysisChange(watch, scope) {
+  watch.dirty = true;
+  if (scope && watch.scopes.has(scope) && scope.isConnected) watch.dirtyScopes.add(scope);
+  else watch.fullDirty = true;
+}
+function classifyAnalysisMutations(watch, records) {
+  for (const record of records) {
+    if (extensionOnlyMutation(record) || outlineOnlyMutation(record)) continue;
+    const node = mutationElement(record);
+    const scope = analysisScopeForNode(watch, node);
+    const changed = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+    const hasBoundary = item => item.matches?.(ANALYSIS_HEADING_SELECTOR + ',iframe,frame,style,link,form,[role="form"]')
+      || item.shadowRoot || item.querySelector?.(ANALYSIS_HEADING_SELECTOR + ',iframe,frame,style,link,form,[role="form"]')
+      || Array.from(item.querySelectorAll?.('*') || []).some(child => child.shadowRoot);
+    if (watch.fallbackRoots.has(PageDom.rootOf(node)) || watch.ancestors.has(node)
+      || watch.dependencies.has(node) || [...watch.dependencies].some(dep => containsNode(dep, node))
+      || changed.some(item => [...watch.dependencies].some(dep => containsNode(item, dep)))
+      || watch.headings.has(node) || node.matches?.(ANALYSIS_HEADING_SELECTOR + ',style,link') || node.closest?.(ANALYSIS_HEADING_SELECTOR + ',style')
+      || record.type === 'attributes' && ['id', 'for'].includes(record.attributeName)
+      || changed.some(hasBoundary)) {
+      markAnalysisChange(watch); continue;
+    }
+    if (scope) { markAnalysisChange(watch, scope); continue; }
+    // 外层发现哨兵只监听增删；无关导航更新不重建表单，但新增控件仍会被发现。
+    if (record.type === 'childList' && (!node.closest?.('nav,footer,[role="navigation"]')
+      || changed.some(item => item.matches?.(ANALYSIS_DISCOVERY_SELECTOR) || item.querySelector?.(ANALYSIS_DISCOVERY_SELECTOR)))) {
+      markAnalysisChange(watch);
+    }
+  }
+}
 function stopAnalysisWatch() {
   analysisWatch?.observer.disconnect();
   for (const { root } of analysisWatch?.roots || []) root.removeEventListener?.("load", analysisWatch.onLoad, true);
   analysisWatch = null;
 }
-function watchAnalysis(analysis) {
+function watchAnalysis(analysis, previousWatch = null) {
   stopAnalysisWatch();
   if (typeof MutationObserver !== "function") return;
-  const watch = { analysis, dirty: false, values: analysis.targets.map(target => targetCurrentValue(target)) };
-  const meaningful = records => records.some(record => {
-    if (PageDom.isExtensionNode(record.target.nodeType === 3 ? record.target.parentElement : record.target)) return false;
-    if (record.type === "attributes" && record.attributeName === "style") {
-      const clean = value => String(value || "").replace(/(?:^|;)\s*outline(?:-[\w-]+)?\s*:[^;]*/gi, "").replace(/[;\s]+/g, "");
-      if (clean(record.oldValue) === clean(record.target.getAttribute("style"))) return false;
-    }
-    return true;
-  });
-  watch.observer = new MutationObserver(records => { if (meaningful(records)) watch.dirty = true; });
+  const regions = previousWatch ? { scopes: new Set(previousWatch.scopes), fallbackRoots: new Set(previousWatch.fallbackRoots) } : analysisRegions(analysis);
+  const watch = { analysis, dirty: false, fullDirty: false, dirtyScopes: new Set(), ...regions,
+    ancestors: new Set(), dependencies: new Set(), headings: new Set(previousWatch?.headings || []),
+    values: analysis.targets.map(target => targetCurrentValue(target)) };
+  watch.observer = new MutationObserver(records => classifyAnalysisMutations(watch, records));
   watch.roots = pageScan.roots;
-  watch.onLoad = () => { watch.dirty = true; };
-  watch.flush = () => { if (meaningful(watch.observer.takeRecords())) watch.dirty = true; };
+  watch.onLoad = () => markAnalysisChange(watch);
+  watch.flush = () => classifyAnalysisMutations(watch, watch.observer.takeRecords());
+  const observations = new Map();
+  const observe = (node, options) => observations.set(node, { ...observations.get(node), ...options });
+  const detailed = { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true };
+  for (const scope of watch.scopes) {
+    observe(scope, detailed);
+    for (let node = scope.parentElement || PageDom.rootOf(scope).host || PageDom.viewOf(scope).frameElement;
+      node; node = node.parentElement || PageDom.rootOf(node).host || PageDom.viewOf(node).frameElement) watch.ancestors.add(node);
+  }
+  for (const node of watch.ancestors) observe(node, { attributes: true, attributeOldValue: true });
+  // 外部标签/ARIA引用、标题及样式仍是表单的依赖，不能按“无关区域”忽略。
+  for (const candidate of visualLabelSnapshot) {
+    if (!analysisScopeForNode(watch, candidate.element)) watch.dependencies.add(candidate.element);
+  }
+  for (const target of analysis.targets) {
+    const ownScope = analysisScopeForNode(watch, target.element);
+    for (const element of new Set([target.element, ...(target.elements || [])])) {
+      for (const label of [...(element.labels || []), ...(fieldLabelSources.get(element) || [])]) {
+        if (!ownScope || !containsNode(ownScope, label)) watch.dependencies.add(label);
+      }
+      for (const id of String(element.getAttribute?.('aria-labelledby') || '').split(/\s+/).filter(Boolean)) {
+        const label = PageDom.byId(element, id);
+        if (label && (!ownScope || !containsNode(ownScope, label))) watch.dependencies.add(label);
+      }
+    }
+  }
   for (const { root } of pageScan.roots) {
-    watch.observer.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
+    for (const node of previousWatch ? previousWatch.dependencies : root.querySelectorAll(ANALYSIS_HEADING_SELECTOR + ',style,link,iframe,frame')) {
+      if (node.matches?.(ANALYSIS_HEADING_SELECTOR)) watch.headings.add(node);
+      if (node.isConnected !== false && !PageDom.isExtensionNode(node) && !analysisScopeForNode(watch, node)) watch.dependencies.add(node);
+    }
+    observe(root, watch.fallbackRoots.has(root) ? detailed : { subtree: true, childList: true,
+      attributes: true, attributeOldValue: true, attributeFilter: ['id', 'for'] });
     root.addEventListener?.("load", watch.onLoad, true);
   }
+  for (const node of watch.dependencies) observe(node, detailed);
+  for (const [node, options] of observations) watch.observer.observe(node, options);
   analysisWatch = watch;
 }
 function analysisIsCurrent() {
   const watch = analysisWatch;
   if (!watch || watch.analysis !== runtime.latestAnalysis) return false;
   watch.flush();
-  return !watch.dirty && watch.analysis.targets.every((target, index) =>
-    target.element.isConnected && isVisible(target.element) && targetCurrentValue(target) === watch.values[index]);
+  for (const scope of watch.scopes) if (!scope.isConnected) markAnalysisChange(watch);
+  watch.analysis.targets.forEach((target, index) => {
+    if (!target.element.isConnected || !isVisible(target.element) || targetCurrentValue(target) !== watch.values[index]) {
+      markAnalysisChange(watch, target.analysisScope);
+    }
+  });
+  return !watch.dirty;
 }
 function acknowledgeVerifiedWrite(target) {
   const watch = analysisWatch;
@@ -119,7 +235,8 @@ const runtime = {
 
 const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 function emptyTiming() {
-  return { analysisCount: 0, analysisMs: 0, scrollMs: 0, fillMs: 0, intervalMs: 0, queueMs: 0 };
+  return { analysisCount: 0, fullAnalysisCount: 0, localAnalysisCount: 0, collectedTargets: 0,
+    analysisMs: 0, scrollMs: 0, fillMs: 0, intervalMs: 0, queueMs: 0 };
 }
 function timingNow() { return globalThis.performance?.now?.() ?? Date.now(); }
 async function measureStage(stage, action) {
@@ -215,27 +332,32 @@ function getFieldContainer(element) {
   ].join(","));
 }
 
+const fieldLabelSources = new WeakMap();
 function getLabelText(element, container) {
-  const explicit = Array.from(element.labels ?? []).map(textOf).filter(Boolean);
+  const sources = new Set(element.labels || []);
+  fieldLabelSources.set(element, sources);
+  const remember = node => { if (node) sources.add(node); return node; };
+  const explicitNodes = Array.from(element.labels ?? []).filter(label => textOf(label));
+  const explicit = explicitNodes.map(textOf);
   if (explicit.length) return explicit.join(" ");
   if (element.id) {
     try {
-      const label = PageDom.rootOf(element).querySelector(`label[for="${CSS.escape(element.id)}"]`);
+      const label = remember(PageDom.rootOf(element).querySelector(`label[for="${CSS.escape(element.id)}"]`));
       if (label) return textOf(label);
     } catch {}
   }
-  const wrapping = element.closest("label");
+  const wrapping = remember(element.closest("label"));
   if (wrapping) return textOf(wrapping);
   const labelSelector = "label, legend, .el-form-item__label, .ant-form-item-label, .arco-form-item-label, [class*='form-label'], [class*='FormLabel']";
-  const label = container?.querySelector(labelSelector);
+  const label = remember(container?.querySelector(labelSelector));
   if (label && textOf(label)) return textOf(label);
   let node = element.parentElement;
   for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
-    const nearbyLabel = node.querySelector?.(labelSelector);
+    const nearbyLabel = remember(node.querySelector?.(labelSelector));
     const value = textOf(nearbyLabel);
     if (value && value.length <= 80) return value;
   }
-  const siblingText = textOf(element.parentElement?.previousElementSibling);
+  const siblingText = textOf(remember(element.parentElement?.previousElementSibling));
   return siblingText.length <= 80 ? siblingText : "";
 }
 
@@ -338,11 +460,12 @@ function cleanVisualLabel(value) {
     .trim();
 }
 
-function collectVisualLabelCandidates() {
+function collectVisualLabelCandidates(queryAll = pageQueryAll) {
   const candidates = [];
   const seen = new Set();
-  for (const element of pageQueryAll("label,legend,span,p,td,th,div")) {
+  for (const element of queryAll("label,legend,span,p,td,th,div")) {
     if (!isVisible(element) || element.closest("#offer-sequential-autofill-overlay")) continue;
+    if (element.closest('nav,footer,[role="navigation"]')) continue;
     if (element.querySelector("input,textarea,select,[contenteditable='true'],[role='combobox']")) continue;
     const text = cleanVisualLabel(textOf(element));
     if (!text || text.length > 32 || /^(请选择|请输入|上传|取消|保存|确定|下一步|上一步)$/.test(text)) continue;
@@ -355,7 +478,9 @@ function collectVisualLabelCandidates() {
   return candidates;
 }
 
+const visualLabelSources = new WeakMap();
 function findVisualLabel(element, candidates) {
+  visualLabelSources.delete(element);
   const target = pageRect(element);
   const targetCenterY = target.top + target.height / 2;
   const targetCenterX = target.left + target.width / 2;
@@ -380,8 +505,9 @@ function findVisualLabel(element, candidates) {
       score = Math.max(score, 850 - verticalGap * 5 - Math.abs(targetCenterX - centerX) * 0.25);
     }
 
-    if (score > (best?.score ?? -Infinity)) best = { text: candidate.text, score };
+    if (score > (best?.score ?? -Infinity)) best = { text: candidate.text, element: candidate.element, score };
   }
+  if (best?.score > 300) visualLabelSources.set(element, best.element);
   return best?.score > 300 ? best.text : "";
 }
 
@@ -466,14 +592,22 @@ function repeatGroupKeyForElement(element, physicalOnly = false) {
   return null;
 }
 
-function collectTargets() {
-  pageScan = PageDom.snapshot(document);
+function collectTargets(scopes = null) {
+  if (!scopes) pageScan = PageDom.snapshot(document);
+  const queryAll = scopes ? selector => PageDom.queryAll(selector, { roots: scopes.map(root => ({ root })) }) : pageQueryAll;
   const targets = [];
-  const visualCandidates = collectVisualLabelCandidates();
+  const localCandidates = collectVisualLabelCandidates(queryAll);
+  const visualCandidates = scopes ? [...visualLabelSnapshot.filter(candidate => candidate.element.isConnected
+    && !scopes.some(scope => containsNode(scope, candidate.element))).map(candidate => ({ ...candidate, rect: pageRect(candidate.element) })), ...localCandidates]
+    .sort((a, b) => {
+      const order = a.element.compareDocumentPosition?.(b.element) || 0;
+      return order & 4 ? -1 : order & 2 ? 1 : 0;
+    }) : localCandidates;
+  visualLabelSnapshot = visualCandidates;
   const radioGroups = new Map();
   const checkboxGroups = new Map();
   const groupedCheckboxes = new Set();
-  for (const checkbox of pageQueryAll('input[type="checkbox"],[role="checkbox"]')) {
+  for (const checkbox of queryAll('input[type="checkbox"],[role="checkbox"]')) {
     const surface = checkbox.closest("label,[role='checkbox']") || checkbox;
     if (!isVisible(surface) || (checkbox.getAttribute("role") === "checkbox" && checkbox.querySelector('input[type="checkbox"]'))) continue;
     const container = checkbox.closest("[role='group'],fieldset,.ant-checkbox-group,.el-checkbox-group") || getFieldContainer(checkbox);
@@ -492,7 +626,7 @@ function collectTargets() {
     targets.push({ ...group, kind: "checkbox-group", metadata, repeatGroupKey: repeatGroupKeyForElement(group.element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
   }
 
-  for (const radio of pageQueryAll('input[type="radio"]')) {
+  for (const radio of queryAll('input[type="radio"]')) {
     const surface = radioSurface(radio);
     if (!isVisible(radio) && !isVisible(surface)) continue;
     const container = getFieldContainer(radio);
@@ -501,7 +635,7 @@ function collectTargets() {
     radioGroups.get(key).elements.push(radio);
   }
 
-  for (const radio of pageQueryAll('[role="radio"]')) {
+  for (const radio of queryAll('[role="radio"]')) {
     if (!isVisible(radio) || radio.querySelector('input[type="radio"]')) continue;
     const container = getFieldContainer(radio);
     const group = radio.closest('[role="radiogroup"]') || container || radio.parentElement;
@@ -530,7 +664,7 @@ function collectTargets() {
   ].join(",");
 
   const seen = new Set();
-  for (const element of pageQueryAll(selector)) {
+  for (const element of queryAll(selector)) {
     if (seen.has(element) || groupedCheckboxes.has(element) || !isVisible(element)) continue;
     if (element.getAttribute("role") === "checkbox" && element.querySelector('input[type="checkbox"]')) continue;
     if (element.closest("nav,[role='search']")) continue;
@@ -561,6 +695,7 @@ function collectTargets() {
       if (heading && knownSectionTitle(textOf(heading))) {
         target.sectionInstanceKey = `section:${nodeId(node)}`;
         target.sectionStableKey = node.getAttribute?.("data-section-id") || node.id || "";
+        target.analysisScope = node;
         break;
       }
     }
@@ -572,7 +707,19 @@ function collectTargets() {
     occurrences.set(base, index + 1);
     target.key = `${base}|${index}`;
   }
-  return targets.sort((a, b) => Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left);
+  runtime.timing.collectedTargets += targets.length;
+  return targets.sort(compareTargetPosition);
+}
+
+function compareTargetPosition(a, b) {
+  const visual = Math.abs(a.top - b.top) > 4 ? a.top - b.top : a.left - b.left;
+  if (visual) return visual;
+  if (PageDom.rootOf(a.element) === PageDom.rootOf(b.element)) {
+    const order = a.element.compareDocumentPosition?.(b.element) || 0;
+    return order & 4 ? -1 : order & 2 ? 1 : 0;
+  }
+  return pageScan.roots.findIndex(item => item.root === PageDom.rootOf(a.element))
+    - pageScan.roots.findIndex(item => item.root === PageDom.rootOf(b.element));
 }
 
 const REPEATABLE_SECTION_ALIASES = repeatableSectionTitles || Object.freeze({});
@@ -1602,13 +1749,14 @@ async function refreshTaskQueue(operation, idle = false) {
   if (!runtime.profile || operation.singleTarget) return;
   if (idle) await operationSleep(160, operation);
   if (analysisIsCurrent()) return;
-  await waitForPageToSettle(800, 160, 160, operation);
+  const scopes = analysisWatch && !analysisWatch.fullDirty ? [...analysisWatch.dirtyScopes] : null;
+  await waitForPageToSettle(800, 160, 160, operation, scopes?.length ? scopes : null);
   await checkpoint(operation);
   if (++runtime.scanCount > 250) {
     runtime.currentLabel = "页面持续变化，已达到本次重扫上限；请检查后重新开始";
     throw new Error(runtime.currentLabel);
   }
-  const analysis = analyze(runtime.profile, runtime.options);
+  const analysis = refreshCurrentAnalysis();
   const remaining = TaskPlanner.reconcile(analysis.tasks, runtime.processedTasks, runtime.completedEntries);
   runtime.tasks = [...runtime.tasks.slice(0, runtime.index), ...remaining];
   runtime.detected = analysis.targets.length;
@@ -1729,10 +1877,10 @@ function publicStatus() {
   };
 }
 
-function analyze(profile, options = {}) {
+function analyze(profile, options = {}, partial = null) {
   const timing = runtime.timing; const started = timingNow();
   const entries = buildProfileEntries(profile, RESUME_SCHEMA);
-  const targets = applyAiSectionMappings(collectTargets(), options.aiSectionMappings);
+  const targets = applyAiSectionMappings(partial?.targets || collectTargets(), options.aiSectionMappings);
   const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
   const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
   const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
@@ -1773,10 +1921,37 @@ function analyze(profile, options = {}) {
   };
   runtime.latestAnalysis = analysis;
   runtime.blockedFrames = pageScan?.blockedFrames.length || 0;
-  watchAnalysis(analysis);
+  watchAnalysis(analysis, partial?.watch);
   timing.analysisCount += 1;
+  timing[partial ? 'localAnalysisCount' : 'fullAnalysisCount'] += 1;
   timing.analysisMs += Math.max(0, timingNow() - started);
   return analysis;
+}
+
+function refreshCurrentAnalysis() {
+  if (analysisIsCurrent()) return runtime.latestAnalysis;
+  const watch = analysisWatch;
+  if (!watch || watch.analysis !== runtime.latestAnalysis || watch.fullDirty || !watch.dirtyScopes.size) {
+    return analyze(runtime.profile, runtime.options);
+  }
+  const scopes = [...watch.dirtyScopes];
+  const affected = target => scopes.some(scope => target.analysisScope === scope || containsNode(scope, target.element));
+  const unchanged = watch.analysis.targets.filter(target => !affected(target));
+  const collected = collectTargets(scopes);
+  // 同签名跨分区出现时，重新生成全页控件身份；不能复用局部 occurrence 序号。
+  const signatures = new Set(unchanged.map(target => `${rootContext(target.element)}|${SiteMappings.signature(target.metadata)}`));
+  if (collected.some(target => !targetFitsAnalysisScope(target, target.analysisScope)
+    || signatures.has(`${rootContext(target.element)}|${SiteMappings.signature(target.metadata)}`))) {
+    return analyze(runtime.profile, runtime.options);
+  }
+  const targets = [...unchanged.map(target => ({ ...target, metadata: { ...target.metadata, currentValue: targetCurrentValue(target) } })), ...collected];
+  for (const target of targets) {
+    const rect = pageRect(target.element);
+    target.top = rect.top + window.scrollY; target.left = rect.left + window.scrollX;
+  }
+  targets.sort(compareTargetPosition);
+  // DOM仅采集受影响区域；匹配仍检查合并后的所有候选，保留冲突和重复记录约束。
+  return analyze(runtime.profile, runtime.options, { targets, watch });
 }
 
 function sectionMatchesTarget(section, target) {
@@ -2338,7 +2513,7 @@ function highlightTarget(target) {
 
 function resolveCurrentTaskTarget(task) {
   if (!runtime.profile) return task.target;
-  const analysis = analysisIsCurrent() ? runtime.latestAnalysis : analyze(runtime.profile, runtime.options);
+  const analysis = refreshCurrentAnalysis();
   const candidates = analysis.matches.filter(match =>
     (match.sourceKey || match.entry.key) === (task.sourceKey || task.entry.key)
     && match.entry.key === task.entry.key
@@ -2471,7 +2646,7 @@ function attachmentFingerprint(attachment) {
   return `${attachment?.name || ""}|${attachment?.type || ""}|${attachment?.size || 0}|${attachment?.lastModified || 0}|${hash >>> 0}`;
 }
 
-function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 900, operation) {
+function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 900, operation, scopes = null) {
   checkOperation(operation);
   if (!document.body || typeof MutationObserver !== "function") return operationSleep(timeout, operation).then(() => false);
   return new Promise((resolve) => {
@@ -2487,13 +2662,14 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
       operation?.controller.signal.removeEventListener("abort", finish);
       resolve(mutated);
     };
-    function scheduleFinish() {
+    function scheduleFinish(records) {
+      if (records?.length && records.every(record => extensionOnlyMutation(record) || outlineOnlyMutation(record))) return;
       mutated = true;
       window.clearTimeout(quietTimer);
       quietTimer = window.setTimeout(finish, Math.max(quietWindow, settleNotBefore - Date.now()));
     }
     operation?.controller.signal.addEventListener("abort", finish, { once: true });
-    for (const { root } of PageDom.snapshot(document).roots) {
+    for (const { root } of scopes ? scopes.map(root => ({ root })) : PageDom.snapshot(document).roots) {
       observer.observe(root.body || root, { childList: true, subtree: true, attributes: true, characterData: true });
     }
     quietTimer = window.setTimeout(finish, Math.max(quietWindow, minimumWait));

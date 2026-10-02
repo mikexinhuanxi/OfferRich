@@ -28,6 +28,8 @@ function harness() {
     matches(selector) {
       return selector.split(',').some(part => {
         const s = part.trim();
+        if (s === '*') return true;
+        if (/^[a-z][a-z0-9]*$/i.test(s)) return this.tagName === s.toUpperCase();
         if (s === 'input') return this.tagName === 'INPUT';
         if (s.startsWith('input:not(')) return this.tagName === 'INPUT'
           && ![...s.matchAll(/:not\(\[type="([^"]+)"\]\)/g)].some(match => this.type === match[1]);
@@ -41,12 +43,19 @@ function harness() {
       });
     }
     querySelectorAll(selector) {
+      if (selector.includes(':scope >')) return this.children.filter(child => child.matches(selector.replaceAll(':scope >', '')));
       return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
     closest(selector) { for (let n = this; n; n = n.parentElement) if (n.matches(selector)) return n; return null; }
     contains(node) { return node === this || this.children.some(child => child.contains(node)); }
     append(child) { child.parentElement = this; this.children.push(child); }
+    getRootNode() { return this.ownerDocument || document; }
+    compareDocumentPosition(other) {
+      const all = document.body.querySelectorAll('*');
+      const a = all.indexOf(this); const b = all.indexOf(other);
+      return a < 0 || b < 0 || a === b ? 0 : a < b ? 4 : 2;
+    }
     focus() {} scrollIntoView() {}
     dispatchEvent(event) { this.events.push(event.type); this.onEvent?.(event); return true; }
     click() { this.clicks++; this.onClick?.(); }
@@ -76,7 +85,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -344,14 +353,353 @@ function applicationPage(h, fields) {
 
 function observePage(h) {
   const observers = new Set();
+  const created = [];
   h.context.MutationObserver = class {
-    constructor(callback) { this.callback = callback; this.records = []; }
-    observe() { observers.add(this); }
+    constructor(callback) { this.callback = callback; this.records = []; this.observations = new Map(); created.push(this); }
+    observe(node, options) { observers.add(this); this.observations.set(node, options); }
     disconnect() { observers.delete(this); }
     takeRecords() { return this.records.splice(0); }
   };
-  return record => { for (const observer of observers) observer.records.push(record); };
+  const mutate = (record, deliver = false) => {
+    for (const observer of [...observers]) {
+      const kind = record.type === 'attributes' ? 'attributes' : record.type === 'characterData' ? 'characterData' : 'childList';
+      const element = record.target.parentElement && record.target.nodeType === 3 ? record.target.parentElement : record.target;
+      if (![...observer.observations].some(([node, options]) => options[kind]
+        && (kind !== 'attributes' || !options.attributeFilter || options.attributeFilter.includes(record.attributeName))
+        && (node === record.target || options.subtree && (node === h.context.document || node.contains?.(element))))) continue;
+      if (deliver) observer.callback([record]); else observer.records.push(record);
+    }
+  };
+  mutate.created = created;
+  mutate.active = () => [...observers];
+  return mutate;
 }
+
+function regionalPage(h) {
+  const doc = h.context.document;
+  let rootQueries = 0;
+  doc.querySelectorAll = selector => { rootQueries++; return doc.body.querySelectorAll(selector); };
+  doc.contains = node => doc.body.contains(node);
+  const loadHandlers = new Set();
+  doc.addEventListener = (type, handler) => { if (type === 'load') loadHandlers.add(handler); };
+  doc.removeEventListener = (type, handler) => { if (type === 'load') loadHandlers.delete(handler); };
+  function section(title) {
+    const scope = new h.Element(); const heading = new h.Element(); heading.tagName = 'H2'; heading.textContent = title;
+    scope.append(heading); doc.body.append(scope); return { scope, heading };
+  }
+  function field(scope, label, value = '') {
+    const row = new h.Element({ class: 'field' }); const text = new h.Element(); text.tagName = 'LABEL'; text.textContent = label;
+    const input = new h.Input({ 'aria-label': label }); input.labels = [text]; input.value = value;
+    row.append(text); row.append(input); scope.append(row); return input;
+  }
+  const basic = section('基本信息'); const education = section('教育经历');
+  const name = field(basic.scope, '姓名');
+  const record = new h.Element({ class: 'education-record' }); education.scope.append(record);
+  const school = field(record, '学校名称'); const major = field(record, '专业名称');
+  Object.assign(h.api.runtime, { profile: { basicInfo: { name: '样例', phone: '13800000000' },
+    education: [{ schoolName: '甲大学', major: '计算机' }] }, options: { overwrite: false }, delay: 0, status: 'running' });
+  return { basic, education, name, school, major, record, section, field,
+    resetQueries: () => { rootQueries = 0; }, rootQueries: () => rootQueries,
+    load: () => { for (const handler of [...loadHandlers]) handler(); } };
+}
+
+test('局部新增字段只采集基本信息，教育字段复用并保留全局匹配', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const first = h.api.analyze(h.api.runtime.profile);
+  assert.equal(first.targets.length, 3);
+  const phone = page.field(page.basic.scope, '手机号码');
+  mutate({ type: 'childList', target: page.basic.scope, addedNodes: [phone.parentElement], removedNodes: [] });
+  page.resetQueries();
+  const next = h.api.refreshCurrentAnalysis();
+  assert.equal(page.rootQueries(), 0, '局部刷新不能重新查询全页控件或分区');
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 1); assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+  assert.equal(h.api.runtime.timing.collectedTargets, 5);
+  assert.ok(next.matches.some(match => match.target.element === phone && match.entry.fieldId === 'phone'));
+  assert.ok(next.matches.some(match => match.target.element === page.major && match.entry.sectionId === 'education'));
+});
+
+test('分区明确时根只监听增删和标签身份，导航文字和属性变化不重新识别', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const nav = new h.Element(); nav.tagName = 'NAV'; const badge = new h.Element(); badge.textContent = '导航计数'; nav.append(badge); h.context.document.body.append(nav);
+  const first = h.api.analyze(h.api.runtime.profile);
+  const config = mutate.active()[0].observations.get(h.context.document);
+  assert.equal(config.childList, true); assert.equal(config.attributes, true); assert.equal(config.characterData, undefined);
+  assert.deepEqual(Array.from(config.attributeFilter), ['id', 'for']);
+  assert.equal(mutate.active()[0].observations.get(page.basic.scope).attributes, true);
+  mutate({ type: 'attributes', attributeName: 'class', target: badge });
+  mutate({ type: 'characterData', target: { nodeType: 3, parentElement: badge } });
+  mutate({ type: 'childList', target: badge, addedNodes: [{ nodeType: 3, parentElement: badge }], removedNodes: [] }, true);
+  page.resetQueries();
+  assert.equal(h.api.refreshCurrentAnalysis(), first); assert.equal(page.rootQueries(), 0);
+});
+
+test('分区标题改名和祖先样式变化强制全扫，不保留旧教育归属', () => {
+  for (const change of ['heading', 'ancestor']) {
+    const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+    h.api.analyze(h.api.runtime.profile);
+    if (change === 'heading') {
+      page.education.heading.textContent = '实习经历';
+      mutate({ type: 'characterData', target: { nodeType: 3, parentElement: page.education.heading } });
+    } else mutate({ type: 'attributes', attributeName: 'class', target: h.context.document.body });
+    const next = h.api.refreshCurrentAnalysis();
+    assert.equal(h.api.runtime.timing.fullAnalysisCount, 2); assert.equal(h.api.runtime.timing.localAnalysisCount, 0);
+    if (change === 'heading') assert.ok(!next.matches.some(match => match.target.element === page.school && match.entry.sectionId === 'education'));
+  }
+});
+
+test('两个分区的直接值变化合并为一次局部刷新，不能吞掉跨区域联动', () => {
+  const h = harness(); observePage(h); const page = regionalPage(h);
+  h.api.analyze(h.api.runtime.profile);
+  page.name.value = '用户姓名'; page.school.value = '甲大学';
+  page.resetQueries(); const next = h.api.refreshCurrentAnalysis();
+  assert.equal(page.rootQueries(), 0);
+  assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+  assert.equal(h.api.runtime.timing.collectedTargets, 6);
+  assert.ok(!next.tasks.some(task => task.target.element === page.name || task.target.element === page.school));
+});
+
+test('局部移除和重新绘制经历记录保留唯一证据，写入目标重新定位', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  page.school.value = '甲大学'; const first = h.api.analyze(h.api.runtime.profile);
+  const task = first.tasks.find(task => task.target.element === page.major); assert.ok(task);
+  page.education.scope.children = [page.education.heading]; page.record.isConnected = false;
+  page.school.isConnected = false; page.major.isConnected = false;
+  const record = new h.Element({ class: 'education-record' }); page.education.scope.append(record);
+  page.field(record, '学校名称', '甲大学'); const major = page.field(record, '专业名称');
+  mutate({ type: 'childList', target: page.education.scope, addedNodes: [record], removedNodes: [page.record] });
+  assert.equal(h.api.resolveCurrentTaskTarget(task).element, major);
+  assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+});
+
+test('整段分区替换、外部新增控件及iframe/Shadow拓扑变化回退全扫', () => {
+  for (const change of ['section', 'control', 'iframe', 'shadow']) {
+    const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+    h.api.analyze(h.api.runtime.profile);
+    let added;
+    if (change === 'section') { page.basic.scope.isConnected = false; added = page.section('基本信息').scope; }
+    if (change === 'control') { added = new h.Input({ 'aria-label': '手机号码' }); h.context.document.body.append(added); }
+    if (change === 'iframe') { added = new h.Element(); added.tagName = 'IFRAME'; h.context.document.body.append(added); }
+    if (change === 'shadow') { added = new h.Element(); added.shadowRoot = { querySelectorAll: () => [] }; h.context.document.body.append(added); }
+    mutate({ type: 'childList', target: h.context.document.body, addedNodes: [added], removedNodes: [] });
+    h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2, change);
+  }
+});
+
+test('外部ARIA标签文本仍受监听，标签变化后不得继续旧匹配', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const label = new h.Element(); label.textContent = '姓名'; h.context.document.body.append(label); h.nodes.set('external-label', label);
+  delete page.name.attrs['aria-label']; page.name.attrs['aria-labelledby'] = 'external-label'; page.name.labels = [];
+  const first = h.api.analyze(h.api.runtime.profile); assert.ok(first.matches.some(match => match.target.element === page.name));
+  assert.equal(mutate.active()[0].observations.get(label).characterData, true);
+  label.textContent = '未知外部字段'; mutate({ type: 'characterData', target: { nodeType: 3, parentElement: label } }, true);
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('同签名跨分区出现时全扫，避免局部生成重复控件身份', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const duplicate = page.section('基本信息'); page.field(duplicate.scope, '姓名');
+  h.api.analyze(h.api.runtime.profile);
+  mutate({ type: 'attributes', attributeName: 'placeholder', target: page.name });
+  const next = h.api.refreshCurrentAnalysis();
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+  assert.equal(new Set(next.targets.map(target => target.key)).size, next.targets.length);
+});
+
+test('没有明确分区或含未归属隐藏控件时保留全根监听', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const hidden = new h.Input({ 'aria-label': '手机号码' }); hidden.visible = false; h.context.document.body.append(hidden);
+  h.api.analyze(h.api.runtime.profile);
+  assert.equal(mutate.active()[0].observations.get(h.context.document).attributes, true);
+  hidden.visible = true; mutate({ type: 'attributes', attributeName: 'class', target: hidden });
+  assert.ok(h.api.refreshCurrentAnalysis().targets.some(target => target.element === hidden));
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('局部队列等待只观察受影响分区，仍遵守稳定等待', async () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  h.api.analyze(h.api.runtime.profile);
+  const phone = page.field(page.basic.scope, '手机号码');
+  mutate({ type: 'childList', target: page.basic.scope, addedNodes: [phone.parentElement], removedNodes: [] });
+  const priorObservers = mutate.created.length;
+  await h.api.refreshTaskQueue({ automatic: true, controller: new AbortController() });
+  const settling = mutate.created[priorObservers];
+  assert.deepEqual([...settling.observations.keys()], [page.basic.scope]);
+  assert.equal(h.elapsed(), 160); assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+});
+
+test('frame加载仍使窄范围监听失效并全扫', () => {
+  const h = harness(); observePage(h); const page = regionalPage(h);
+  h.api.analyze(h.api.runtime.profile); page.load(); h.api.refreshCurrentAnalysis();
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('局部更新与完整扫描的匹配结果一致，全局资料争用仍按视觉顺序处理', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const duplicate = page.section('基本信息'); const otherName = page.field(duplicate.scope, '真实姓名');
+  h.api.analyze(h.api.runtime.profile);
+  page.name.attrs.placeholder = '请输入姓名';
+  mutate({ type: 'attributes', attributeName: 'placeholder', target: page.name }, true);
+  const partial = h.api.refreshCurrentAnalysis();
+  assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+  const project = analysis => analysis.matches.map(match => `${match.target.element === page.name ? 'first' : match.target.element === otherName ? 'second' : match.target.metadata.ariaLabel}|${match.sourceKey || match.entry.key}`);
+  const expected = project(partial);
+  assert.deepEqual(project(h.api.analyze(h.api.runtime.profile)), expected);
+  assert.equal(partial.matches.filter(match => match.entry.fieldId === 'name').length, 1);
+});
+
+test('完整任务循环局部补入字段，跨区已有值仍保留且不重复填写', async () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  Object.assign(h.context.window, { innerWidth: 800, innerHeight: 600 });
+  let phone;
+  page.name.onEvent = event => {
+    if (event.type === 'change' && !phone) {
+      phone = page.field(page.basic.scope, '手机号码');
+      page.school.value = '甲大学';
+      mutate({ type: 'childList', target: page.basic.scope, addedNodes: [phone.parentElement], removedNodes: [] });
+    }
+  };
+  h.api.runtime.tasks = h.api.analyze(h.api.runtime.profile).tasks;
+  await h.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(h.api.runtime.status, 'completed');
+  assert.equal(page.name.value, '样例'); assert.equal(phone.value, '13800000000');
+  assert.equal(page.school.value, '甲大学'); assert.equal(page.major.value, '计算机');
+  assert.equal(h.api.runtime.filled, 3);
+  assert.equal(page.name.events.filter(type => type === 'input').length, 1);
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 1);
+  assert.ok(h.api.runtime.timing.localAnalysisCount >= 1);
+});
+
+test('尾部发现窗口仍能局部发现迟到的字段', async () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const phone = page.field(page.basic.scope, '手机号码'); phone.visible = false;
+  h.api.runtime.profile = { basicInfo: { phone: '13800000000' } };
+  const first = h.api.analyze(h.api.runtime.profile); assert.equal(first.tasks.length, 0);
+  h.api.runtime.tasks = first.tasks;
+  h.setTick(() => { if (!phone.visible) { phone.visible = true; mutate({ type: 'attributes', attributeName: 'class', target: phone }); } });
+  await h.api.runSequentially({ automatic: true, controller: new AbortController() });
+  assert.equal(phone.value, '13800000000'); assert.equal(h.api.runtime.filled, 1);
+  assert.equal(h.api.runtime.timing.fullAnalysisCount, 1); assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+});
+
+test('局部稳定等待期间停止后不重扫也不写入', async () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const first = h.api.analyze(h.api.runtime.profile);
+  mutate({ type: 'attributes', attributeName: 'placeholder', target: page.name });
+  h.api.runtime.tasks = first.tasks; h.setTick(() => h.api.stop());
+  const operation = { automatic: true, controller: new AbortController() }; h.api.runtime.operation = operation;
+  await assert.rejects(h.api.refreshTaskQueue(operation), { name: 'AbortError' });
+  assert.equal(page.name.value, ''); assert.equal(h.api.runtime.timing.analysisCount, 1);
+});
+
+test('外部标签id/for改动仍由发现哨兵捕获', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const label = new h.Element(); label.tagName = 'LABEL'; h.context.document.body.append(label);
+  h.api.analyze(h.api.runtime.profile);
+  mutate({ type: 'attributes', attributeName: 'for', target: label });
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+  label.attrs.id = 'new-label'; mutate({ type: 'attributes', attributeName: 'id', target: label }, true);
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 3);
+});
+
+test('无关密码/隐藏类型/导航搜索控件不扩大分区属性监听', () => {
+  const h = harness(); const mutate = observePage(h); regionalPage(h);
+  for (const type of ['hidden', 'password', 'file']) h.context.document.body.append(new h.Input({ type }));
+  const nav = new h.Element(); nav.tagName = 'NAV'; nav.append(new h.Input({ type: 'search' })); h.context.document.body.append(nav);
+  h.api.analyze(h.api.runtime.profile);
+  assert.deepEqual(Array.from(mutate.active()[0].observations.get(h.context.document).attributeFilter), ['id', 'for']);
+});
+
+test('旧section-title标记被移除仍使全页识别失效', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  page.education.heading.tagName = 'DIV'; page.education.heading.className = 'section-title';
+  h.api.analyze(h.api.runtime.profile);
+  page.education.heading.className = '';
+  mutate({ type: 'attributes', attributeName: 'class', oldValue: 'section-title', target: page.education.heading });
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('已有iframe属性和外部样式文本变化仍触发全扫', () => {
+  for (const change of ['frame', 'style']) {
+    const h = harness(); const mutate = observePage(h); regionalPage(h);
+    const node = new h.Element(); node.tagName = change === 'frame' ? 'IFRAME' : 'STYLE';
+    h.context.document.body.append(node); h.api.analyze(h.api.runtime.profile);
+    mutate(change === 'frame' ? { type: 'attributes', attributeName: 'src', target: node }
+      : { type: 'characterData', target: { nodeType: 3, parentElement: node } });
+    h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2, change);
+  }
+});
+
+test('Shadow分区局部扫描保留根身份，宿主祖先仍受属性监听', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const host = new h.Element();
+  const scopes = [page.basic.scope, page.education.scope];
+  h.context.document.body.children = [host]; host.parentElement = h.context.document.body;
+  const shadow = { host, querySelectorAll: selector => scopes.flatMap(scope =>
+    [...(scope.matches(selector) ? [scope] : []), ...scope.querySelectorAll(selector)]) };
+  host.shadowRoot = shadow;
+  for (const scope of scopes) {
+    scope.parentElement = null;
+    for (const node of [scope, ...scope.querySelectorAll('*')]) node.getRootNode = () => shadow;
+  }
+  h.api.analyze(h.api.runtime.profile);
+  assert.equal(mutate.active()[0].observations.get(host).attributes, true);
+  page.name.value = '用户姓名';
+  const local = h.api.refreshCurrentAnalysis();
+  assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+  assert.ok(local.targets.every(target => target.metadata.rootContext.includes('shadow:0')));
+  mutate({ type: 'attributes', attributeName: 'class', target: host });
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('同源iframe局部扫描保留文档身份与路径，框架属性变化仍全扫', () => {
+  const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+  const frame = new h.Element(); frame.tagName = 'IFRAME';
+  const childBody = new h.Element();
+  const childDoc = { documentElement: {}, body: childBody, querySelectorAll: selector => childBody.querySelectorAll(selector) };
+  childDoc.defaultView = { ...h.context.window, frameElement: frame, document: childDoc };
+  frame.contentDocument = childDoc;
+  h.context.document.body.children = []; h.context.document.body.append(frame);
+  childBody.append(page.basic.scope); childBody.append(page.education.scope);
+  for (const node of [childBody, ...childBody.querySelectorAll('*')]) node.ownerDocument = childDoc;
+  h.api.analyze(h.api.runtime.profile);
+  page.name.value = '用户姓名'; const next = h.api.refreshCurrentAnalysis();
+  assert.equal(h.api.runtime.timing.localAnalysisCount, 1);
+  assert.ok(next.targets.every(target => target.metadata.rootContext.includes('frame:0')));
+  mutate({ type: 'attributes', attributeName: 'src', target: frame });
+  h.api.refreshCurrentAnalysis(); assert.equal(h.api.runtime.timing.fullAnalysisCount, 2);
+});
+
+test('跨分区ARIA标签改字或移除时重新识别所有依赖字段', () => {
+  for (const change of ['text', 'remove']) {
+    const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+    const label = new h.Element(); label.textContent = '姓名'; page.education.scope.append(label); h.nodes.set('cross-label', label);
+    delete page.name.attrs['aria-label']; page.name.attrs['aria-labelledby'] = 'cross-label';
+    h.api.analyze(h.api.runtime.profile);
+    if (change === 'text') {
+      label.textContent = '新标签'; mutate({ type: 'characterData', target: { nodeType: 3, parentElement: label } });
+    } else {
+      page.education.scope.children = page.education.scope.children.filter(node => node !== label);
+      label.isConnected = false; h.nodes.delete('cross-label');
+      mutate({ type: 'childList', target: page.education.scope, addedNodes: [], removedNodes: [label] });
+    }
+    const next = h.api.refreshCurrentAnalysis();
+    assert.equal(h.api.runtime.timing.fullAnalysisCount, 2, change);
+    assert.equal(next.targets.find(target => target.element === page.name).metadata.ariaLabel, change === 'text' ? '新标签' : '');
+  }
+});
+
+test('视觉标签跨越分区或ARIA引用尚未解析时保留全根监听', () => {
+  for (const change of ['visual', 'missing-aria']) {
+    const h = harness(); const mutate = observePage(h); const page = regionalPage(h);
+    if (change === 'visual') {
+      const label = new h.Element(); label.tagName = 'LABEL'; label.textContent = '跨区候选'; page.education.scope.append(label);
+      label.getBoundingClientRect = () => ({ top: 0, left: 120, width: 20, height: 30 });
+      page.name.getBoundingClientRect = () => ({ top: 0, left: 150, width: 100, height: 30 });
+    } else page.name.attrs['aria-labelledby'] = 'not-loaded-yet';
+    h.api.analyze(h.api.runtime.profile);
+    assert.equal(mutate.active()[0].observations.get(h.context.document).attributeFilter, undefined, change);
+  }
+});
 
 test('稳定双字段完整填写只扫描一次，保留160ms验证和尾部三轮等待', async () => {
   const h = harness(); observePage(h);
