@@ -838,3 +838,26 @@ test('记录追踪隔离同标题独立分区和文档根', () => {
     assert.equal(next[0].structure.binding, 'empty-order');
   }
 });
+
+test('兴趣爱好缺资料时，正文、AI与旧映射都不能代填自我介绍', () => {
+  const profile = blankProfile(); profile.selfIntroduction = { content: '样例自我介绍' };
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const t = target(100, { label: '兴趣爱好', controlType: 'textarea', nearbyText: '自我介绍', sectionContext: '自我介绍' });
+  const source = entries.find(e => e.sectionId === 'selfIntroduction');
+  assert.equal(scoreMatch(source, t.metadata), 0);
+  assert.equal(matchEntriesToTargets(entries, [t]).length, 0);
+  assert.equal(mergeAiMappings(entries, [t], [], [{ targetIndex: 0, entryKey: source.key, confidence: 1 }]).length, 0);
+});
+test('AI不能将联系电话填入明确的职位搜索框', () => {
+  const p = blankProfile(); p.basicInfo.phone = '13800000000';
+  const entries = buildProfileEntries(p, RESUME_SCHEMA); const phone = entries.find(e => e.fieldId === 'phone');
+  const t = target(0, { placeholder: '搜索职位关键词', nearbyText: '联系电话' });
+  assert.equal(matchEntriesToTargets(entries, [t]).length, 0);
+  assert.equal(mergeAiMappings(entries, [t], [], [{ targetIndex: 0, entryKey: phone.key, confidence: 1 }]).length, 0);
+});
+
+test('学历仅接受明确同义称呼，硕士不能匹配博士或本科', () => {
+  assert.equal(valueMatches('硕士', '硕士研究生'), true);
+  assert.equal(valueMatches('博士', '博士研究生'), true);
+  assert.equal(valueMatches('硕士', '博士研究生', '本科'), false);
+});

@@ -102,6 +102,9 @@ function normalizeValue(value) {
 }
 
 const VALUE_EQUIVALENTS = [
+  ["硕士", "硕士研究生"],
+  ["博士", "博士研究生"],
+  ["大专", "专科", "大学专科"],
   ["CET-4（四级）", "CET-4", "CET4", "英语四级", "大学英语四级", "四级"],
   ["CET-6（六级）", "CET-6", "CET6", "英语六级", "大学英语六级", "六级"]
 ].map((values) => new Set(values.map(normalizeValue)));
@@ -223,6 +226,7 @@ function signalScore(signal, aliases, exactScore, containsScore) {
 }
 
 function scoreMatch(entry, metadata) {
+  if (explicitMeaningConflicts(entry, metadata)) return 0;
   const targetMeaning = normalizeText([
     metadata.label,
     metadata.visualLabel,
@@ -842,9 +846,39 @@ function finalizeRegionPlans(matches) {
 }
 
 function compatibleTarget(entry, metadata) {
+  if (explicitMeaningConflicts(entry, metadata)) return false;
   if (["date", "month"].includes(metadata?.inputType) && entry.fieldType !== "date") return false;
   if (metadata?.inputType === "number" && !["number", "text", "tel"].includes(entry.fieldType)) return false;
   return true;
+}
+
+// 字典含缺值和已移除字段的反向约束，不从本次可用资料反推网页含义。
+const EXPLICIT_FIELD_MEANINGS = new Map();
+for (const section of globalThis.OfferResumeSchema.RESUME_SCHEMA) {
+  for (const field of section.fields) {
+    const key = `${section.id}.${field.id}`;
+    for (const alias of [field.label, ...(FIELD_ALIASES[key] || [])]) {
+      const text = normalizeText(alias);
+      if (!EXPLICIT_FIELD_MEANINGS.has(text)) EXPLICIT_FIELD_MEANINGS.set(text, new Set());
+      EXPLICIT_FIELD_MEANINGS.get(text).add(key);
+    }
+  }
+}
+for (const [key, aliases] of Object.entries(FIELD_ALIASES)) {
+  for (const alias of aliases) {
+    const text = normalizeText(alias);
+    if (!EXPLICIT_FIELD_MEANINGS.has(text)) EXPLICIT_FIELD_MEANINGS.set(text, new Set());
+    EXPLICIT_FIELD_MEANINGS.get(text).add(key);
+  }
+}
+function explicitMeaningConflicts(entry, metadata = {}) {
+  const signals = [metadata.label, metadata.ariaLabel, metadata.placeholder].map(normalizeText).filter(Boolean);
+  if (signals.some(text => /搜索|检索|search|keyword/.test(text))) return true;
+  const own = `${entry.sectionId}.${entry.fieldId}`;
+  return signals.some(text => {
+    const keys = EXPLICIT_FIELD_MEANINGS.get(text);
+    return keys && !keys.has(own);
+  });
 }
 
 function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}) {

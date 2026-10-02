@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.6": Object.freeze({
+    title: "准确性修复", date: "2026-10-02",
+    summary: "阻止无关搜索框和明确含义冲突的资料映射，适配北森选择及日期控件。",
+    items: Object.freeze([
+      "职位搜索框不进入自动填写；明确字段含义约束规则、AI与旧映射，兴趣爱好不再代填自我介绍。",
+      "北森选择框区分确认面板和内联列表，地区按省市县导航并核对路径；日期使用真实日/月历，输入文字不再冒充选中值。",
+      "北森完整记录容器用于经历绑定，保留已有内容、歧义跳过、160毫秒验证和暂停停止；不截短地区资料。"
+    ])
+  }),
   "1.10.5": Object.freeze({
     title: "局部分区识别提速", date: "2026-10-02",
     summary: "明确归属的字段变化只采集受影响分区，减少无关页面更新引起的识别。",
@@ -250,6 +259,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.6') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.5').items]
+  };
   if (normalizedVersion === '1.10.5') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.4').items]

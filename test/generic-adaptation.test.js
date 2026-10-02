@@ -164,7 +164,9 @@ test('明确的本地映射可纠正未知字段，但不能把姓名写进日�
 test('同分但不同字段的候选不会按先后顺序盲填', () => {
   const source = entries({ name: '样例', fullNamePinyin: 'YANG LI' }).slice(0, 2);
   source[1] = { ...source[0], key: 'basicInfo.0.aliasName', fieldId: 'aliasName', order: 1 };
-  const field = target('姓名');
+  source[0] = { ...source[0], aliases: ['候选人昵称'] };
+  source[1] = { ...source[1], aliases: ['候选人昵称'] };
+  const field = target('候选人昵称');
   assert.equal(matcher.matchEntriesToTargets(source, [field]).length, 0);
   assert.match(field.matchIssue, /多个字段/);
 });
@@ -310,4 +312,11 @@ test('两个重复开始日期不冒充开始和结束双证据', () => {
   const fields = educationFields([['开始时间', '2020-09-01', 'a'], ['开始时间', '2020-09-01', 'a']]);
   const source = educationEntries([{ dateRange: { startDate: '2020-09-01', endDate: '2024-06-30' } }]);
   assert.equal(matcher.matchEntriesToTargets(source, fields).length, 0);
+});
+
+test('旧映射不能绕过明确含义，把自我介绍代填为兴趣爱好', () => {
+  const source = matcher.buildProfileEntries({ selfIntroduction: { content: '测试介绍' } }, schema);
+  const field = target('兴趣爱好');
+  const rule = mappings.makeRule('https://example.test/apply', [field], field, source[0]);
+  assert.equal(matcher.matchEntriesToTargets(source, [field], 70, { localRules: [rule] }).length, 0);
 });

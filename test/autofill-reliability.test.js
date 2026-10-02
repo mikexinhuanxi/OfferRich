@@ -85,7 +85,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -1445,4 +1445,154 @@ test('真实扫描在城市节点替换后重新定位到同组市级任务', ()
   const replacement = new h.Input({ role: 'combobox' }); replacement.getBoundingClientRect = controls[1].getBoundingClientRect;
   controls[1].isConnected = false; group.children = group.children.filter(n => n !== controls[1]); group.append(replacement); controls = [controls[0], replacement];
   assert.equal(h.api.resolveCurrentTaskTarget(task).element, replacement);
+});
+
+test('没有nav语义的职位搜索框也排除在自动采集外', () => {
+  const h = harness(); const page = regionalPage(h);
+  const search = new h.Input({ placeholder: '搜索职位关键词' }); h.context.document.body.append(search);
+  const analysis = h.api.analyze(h.api.runtime.profile);
+  assert.equal(analysis.targets.some(t => t.element === search), false);
+  assert.equal(analysis.targets.length, 3);
+});
+test('Phoenix独立form记录覆盖全部字段，不把学校和日期拆段', () => {
+  const h = harness(); const page = regionalPage(h);
+  const host = new h.Element({ class: 'ux-standard-form' }); const record = new h.Element({ class: 'form' });
+  const body = new h.Element({ class: 'form-part-body' }); host.append(record); record.append(body); page.education.scope.append(host);
+  const school = page.field(body, '学校名称'); school.parentElement.className = 'form-item';
+  const start = page.field(body, '开始时间'); start.parentElement.className = 'form-item';
+  assert.equal(h.api.repeatGroupKeyForElement(school), record);
+  assert.equal(h.api.repeatGroupKeyForElement(start), record);
+});
+function phoenixSelectFixture() {
+  const h = harness(); const surface = new h.Element({ class: 'phoenix-select' }); const input = new h.Input(); surface.append(input);
+  const tip = new h.Element({ class: 'phoenix-select__tipEle' }); surface.append(tip);
+  const panel = new h.Element({ class: 'constant-main-selector-container' }); panel.visible = false;
+  const option = new h.Element({ class: 'list-item-container' }); option.textContent = '汉族';
+  const icon = new h.Element({ class: 'icon-container' }); option.append(icon); panel.append(option);
+  const selected = new h.Element({ class: 'select-text-label' }); selected.textContent = '汉族';
+  const confirm = new h.Element({ class: 'phoenix-button' }); confirm.textContent = '确定'; panel.append(confirm);
+  const cancel = new h.Element({ class: 'phoenix-button' }); cancel.textContent = '取消'; panel.append(cancel);
+  surface.onClick = () => { panel.visible = true; };
+  icon.onClick = () => { panel.append(selected); };
+  confirm.onClick = () => { tip.textContent = '汉族'; input.value = '汉族'; panel.visible = false; };
+  cancel.onClick = () => { panel.visible = false; };
+  h.context.document.querySelectorAll = () => [panel];
+  return { h, surface, input, tip, panel, option, icon, selected, confirm, cancel, entry: { value: '汉族', fieldType: 'select' } };
+}
+test('Phoenix必须点击图标并核对已选项，再确定和验证回显', async () => {
+  const f = phoenixSelectFixture();
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
+  assert.equal(f.option.clicks, 0); assert.equal(f.icon.clicks, 1); assert.equal(f.confirm.clicks, 1);
+  assert.equal(f.cancel.clicks, 0); assert.ok(f.h.elapsed() >= 160);
+});
+test('Phoenix输入中的搜索词不能冒充选中值或日期', () => {
+  const f = phoenixSelectFixture(); f.input.value = '汉族';
+  assert.equal(f.h.api.targetReflectsValue({ ...f.h.target(f.input), verifyAsCombobox: true }, '汉族'), false);
+  f.input.value = '2001-03-24';
+  assert.equal(f.h.api.targetReflectsValue({ ...f.h.target(f.input), expectedFieldType: 'date' }, '2001-03-24'), false);
+});
+test('Phoenix点击未选中时不点确定，取消弹层并报告失败', async () => {
+  const f = phoenixSelectFixture(); f.icon.onClick = () => {};
+  await assert.rejects(f.h.api.fillTarget(f.h.target(f.input), f.entry), { code: 'CLICK_NOT_EFFECTIVE' });
+  assert.equal(f.confirm.clicks, 0); assert.equal(f.cancel.clicks, 1);
+});
+test('Phoenix同名独立候选保留歧义，不按文字去重', async () => {
+  const f = phoenixSelectFixture(); const other = new f.h.Element({ class: 'list-item-container' }); other.textContent = '汉族'; f.panel.append(other);
+  await assert.rejects(f.h.api.fillTarget(f.h.target(f.input), f.entry), { code: 'OPTION_AMBIGUOUS' });
+  assert.equal(f.icon.clicks, 0); assert.equal(f.confirm.clicks, 0);
+});
+test('Phoenix省级选择不截短县级资料，不确认半条地区路径', async () => {
+  const f = phoenixSelectFixture(); f.panel.className = 'area-selector-container';
+  await assert.rejects(f.h.api.fillTarget(f.h.target(f.input), { value: '河北省邯郸市磁县', fieldId: 'nativePlace', fieldType: 'region' }), { code: 'OPTION_NOT_FOUND', driver: 'phoenix-region' });
+  assert.equal(f.confirm.clicks, 0);
+});
+test('Phoenix停止后不再点击确认或取消', async () => {
+  const f = phoenixSelectFixture(); const operation = { controller: new AbortController() };
+  f.icon.onClick = () => { operation.controller.abort(); };
+  await assert.rejects(f.h.api.fillTarget(f.h.target(f.input), f.entry, operation), { name: 'AbortError' });
+  assert.equal(f.confirm.clicks, 0); assert.equal(f.cancel.clicks, 0);
+});
+test('Phoenix月历按实际年月选格，不能直接写输入框冒充成功', async () => {
+  const h = harness(); const surface = new h.Element({ class: 'phoenix-select' }); const input = new h.Input(); surface.append(input);
+  const tip = new h.Element({ class: 'phoenix-select__tipEle' }); surface.append(tip);
+  const panel = new h.Element({ class: 'phoenix-date-picker' }); panel.visible = false;
+  panel.append(new h.Element({ class: 'phoenix-calendar-month-calendar' }));
+  const year = new h.Element({ class: 'phoenix-calendar-month-panel-year-select-content' }); year.textContent = '2026'; panel.append(year);
+  const prev = new h.Element({ class: 'phoenix-calendar-month-panel-prev-year-btn' }); panel.append(prev);
+  prev.onClick = () => { year.textContent = String(Number(year.textContent) - 1); };
+  const cell = new h.Element({ class: 'phoenix-calendar-month-panel-cell' }); cell.textContent = '9月';
+  const anchor = new h.Element({ class: 'phoenix-calendar-month-panel-month' }); cell.append(anchor); panel.append(cell);
+  anchor.onClick = () => { tip.textContent = `${year.textContent}-09`; input.value = tip.textContent; panel.visible = false; };
+  input.onClick = () => { panel.visible = true; };
+  h.context.document.querySelectorAll = () => panel.visible ? [panel] : [];
+  assert.equal(await h.api.fillTarget(h.target(input), { value: '2024-09-01', fieldType: 'date' }), true);
+  assert.equal(prev.clicks, 2); assert.equal(anchor.clicks, 1); assert.equal(input.events.includes('input'), false);
+});
+
+test('Phoenix等待异步加载选项，不能在空列表时立即放弃', async () => {
+  const f = phoenixSelectFixture(); f.panel.children = f.panel.children.filter(x => x !== f.option);
+  let elapsed = 0; f.h.setTick(ms => { elapsed += ms; if (elapsed >= 300 && !f.panel.children.includes(f.option)) f.panel.append(f.option); });
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
+  assert.equal(f.confirm.clicks, 1);
+});
+test('Phoenix内联列表直接点唯一选项，并以真实选中标签验证', async () => {
+  const f = phoenixSelectFixture(); f.panel.className = 'phoenix-selectList'; f.option.className = 'phoenix-selectList__listItem';
+  f.option.onClick = () => { f.tip.textContent = '汉族'; f.panel.visible = false; };
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
+  assert.equal(f.option.clicks, 1); assert.equal(f.confirm.clicks, 0);
+});
+test('Phoenix只读输入和错误控件不能冒充已接受的选项', () => {
+  const f = phoenixSelectFixture(); f.input.readOnly = true; f.input.value = '汉族';
+  assert.equal(f.h.api.targetReflectsValue({ ...f.h.target(f.input), verifyAsCombobox: true }, '汉族'), false);
+  f.tip.textContent = '汉族'; f.surface.className += ' phoenix-select--error';
+  assert.equal(f.h.api.targetReflectsValue({ ...f.h.target(f.input), verifyAsCombobox: true }, '汉族'), false);
+});
+test('Phoenix地区按省市名称导航、核对面包屑后选县区图标', async () => {
+  const f = phoenixSelectFixture(); f.panel.className = 'area-selector-container'; f.option.className = 'area-item-container'; f.option.textContent = '乙县';
+  f.selected.className = 'select-area-text-label'; f.selected.textContent = '乙县';
+  const add = (name) => { const n = new f.h.Element({class:'area-item-container'}); n.textContent = name; const label = new f.h.Element({class:'area-text-label'}); n.append(label); n.append(new f.h.Element({class:'area-icon-right'})); return {n,label}; };
+  const province = add('甲省'), city = add('甲市');
+  const all = new f.h.Element({class:'phoenix-breadcrumb-text'}); all.textContent = '全部省市'; f.panel.append(all);
+  const crumb = name => { const n = new f.h.Element({class:'phoenix-breadcrumb-text'}); n.textContent = name; f.panel.append(n); };
+  f.panel.children = f.panel.children.filter(n => n !== f.option); f.panel.append(province.n);
+  province.label.onClick = () => { crumb('甲省'); f.panel.children = f.panel.children.filter(n => n !== province.n); f.panel.append(city.n); };
+  city.label.onClick = () => { crumb('甲市'); f.panel.children = f.panel.children.filter(n => n !== city.n); f.panel.append(f.option); };
+  f.confirm.onClick = () => { f.tip.textContent = '乙县'; f.panel.visible = false; };
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), { value:'甲省甲市乙县', fieldType:'region', fieldId:'nativePlace'}), true);
+  assert.equal(province.label.clicks, 1); assert.equal(city.label.clicks, 1); assert.equal(f.icon.clicks, 1); assert.equal(f.confirm.clicks, 1);
+});
+test('Phoenix地区跳转未得到对应面包屑时不能确认县区', async () => {
+  const f = phoenixSelectFixture(); f.panel.className = 'area-selector-container'; f.option.className = 'area-item-container'; f.option.textContent = '甲省';
+  const label = new f.h.Element({class:'area-text-label'}); f.option.append(label); f.option.append(new f.h.Element({class:'area-icon-right'}));
+  await assert.rejects(f.h.api.fillTarget(f.h.target(f.input), {value:'甲省甲市乙县',fieldType:'region',fieldId:'nativePlace'}), {code:'CLICK_NOT_EFFECTIVE'});
+  assert.equal(f.confirm.clicks, 0); assert.equal(f.icon.clicks, 0);
+});
+
+test('Phoenix图标的点击监听在SVG上时不能只点击外层span', async () => {
+  const f = phoenixSelectFixture(); f.icon.onClick = () => {};
+  const svg = new f.h.Element(); svg.tagName = 'SVG'; svg.click = undefined;
+  svg.onEvent = event => { if (event.type === 'click') f.panel.append(f.selected); }; f.icon.append(svg);
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
+  assert.equal(f.icon.clicks, 0); assert.ok(svg.events.includes('click')); assert.equal(f.confirm.clicks, 1);
+});
+test('Phoenix嵌套控件从完整字段获取明确标签，学历不会与专业分类竞争', () => {
+  const h = harness(); const field = new h.Element({class:'form-item form-item--phoenix'});
+  const label = new h.Element(); label.tagName = 'LABEL'; label.textContent = '学历'; field.append(label);
+  const control = new h.Element({class:'form-item__control'}); field.append(control);
+  let parent = control;
+  for (let i=0;i<6;i++) { const n = new h.Element(); parent.append(n); parent = n; }
+  const input = new h.Input(); parent.append(input);
+  const metadata = h.api.metadataFor(input, 'text');
+  assert.equal(metadata.label, '学历');
+  const entries = h.matcher.buildProfileEntries({education:[{educationLevel:'硕士',majorCategory:'工学',educationForm:'统招全日制'}]},h.context.OfferResumeSchema.RESUME_SCHEMA);
+  const target = { ...h.target(input), metadata: {...metadata,sectionContext:'教育经历'},repeatGroupKey:field,repeatPhysicalKey:field };
+  const matches = entries.map(entry => ({entry,score:h.matcher.scoreMatch(entry,target.metadata)})).filter(x => x.score >= 70);
+  assert.equal(matches.length,1,JSON.stringify(matches.map(x=>({field:x.entry.fieldId,aliases:x.entry.aliases,score:x.score})))); assert.equal(matches[0].entry.fieldId,'educationLevel');
+});
+
+test('Phoenix确认按钮必须点击真实内容节点，外壳点击不能冒充确认', async () => {
+  const f = phoenixSelectFixture(); const content = new f.h.Element({class:'phoenix-button__content'}); content.textContent = '确定'; f.confirm.append(content);
+  content.onClick = f.confirm.onClick; f.confirm.onClick = () => {};
+  assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
+  assert.equal(f.confirm.clicks, 0); assert.equal(content.clicks, 1);
 });

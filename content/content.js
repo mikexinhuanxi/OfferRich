@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.5";
+const CONTENT_RUNTIME_VERSION = "1.10.6";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -24,9 +24,13 @@ let analysisWatch = null;
 const ANALYSIS_HEADING_SELECTOR = 'h1,h2,h3,h4,legend,.section-title';
 const ANALYSIS_DISCOVERY_SELECTOR = 'input,textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"],[role="checkbox"],iframe,frame,style,link,form,[role="form"]';
 function containsNode(container, node) { return container === node || container.contains?.(node) === true; }
+function isUnrelatedSearch(node) {
+  return Boolean(node.closest?.('nav,[role="navigation"],[role="search"]')) || node.type === 'search'
+    || /搜索|检索|search|keyword/i.test([node.getAttribute?.('placeholder'), node.getAttribute?.('aria-label'), node.name].filter(Boolean).join(' '));
+}
 function potentialAnalysisControl(node) {
   return !PageDom.isExtensionNode(node) && !node.matches?.('style,link,iframe,frame,form,[role="form"]')
-    && !node.closest?.('nav,[role="search"]')
+    && !isUnrelatedSearch(node)
     && !(node.tagName === 'INPUT' && ['hidden', 'file', 'submit', 'button', 'reset', 'password'].includes(node.type))
     && !['current-password', 'new-password', 'one-time-code', 'username'].includes(node.autocomplete);
 }
@@ -325,6 +329,8 @@ function textOf(element) {
 }
 
 function getFieldContainer(element) {
+  const phoenixField = element.closest?.(".form-item--phoenix");
+  if (phoenixField) return phoenixField;
   return element.closest([
     ".el-form-item", ".ant-form-item", ".arco-form-item", ".semi-form-field",
     ".form-item", ".form-group", ".field", "[class*='form-item']", "[class*='formItem']",
@@ -450,7 +456,7 @@ function radioSurface(element) {
 }
 
 function radioIsChecked(element) {
-  return Boolean(element.checked || element.getAttribute("aria-checked") === "true" || radioSurface(element).getAttribute("aria-checked") === "true");
+  return Boolean(element.checked || element.getAttribute("aria-checked") === "true" || radioSurface(element).getAttribute("aria-checked") === "true" || element.matches?.('.phoenix-radio--checked'));
 }
 
 function cleanVisualLabel(value) {
@@ -557,6 +563,9 @@ function metadataFor(element, controlType, container = getFieldContainer(element
 }
 
 function repeatGroupKeyForElement(element, physicalOnly = false) {
+  const phoenixRecord = element.closest?.('.form');
+  if (phoenixRecord?.parentElement?.matches('.ux-standard-form') && phoenixRecord.querySelector('.form-part-body')
+    && phoenixRecord.querySelectorAll('.form-item').length > 1) return phoenixRecord;
   // 显式索引属于网页记录身份，不直接当成本地资料序号。
   const indexedName = String(element?.getAttribute?.('name') || '').match(/^(.+?)(?:\[(\d+)\]|\.(\d+)\.)(?:\.?[a-zA-Z_]|\[)/);
   if (indexedName && !physicalOnly) return `${rootContext(element)}:name:${indexedName[1]}:${indexedName[2] ?? indexedName[3]}`;
@@ -658,6 +667,15 @@ function collectTargets(scopes = null) {
     });
   }
 
+  for (const container of queryAll('.phoenix-radio-group')) {
+    const elements = Array.from(container.querySelectorAll('.phoenix-radio')).filter(isVisible);
+    if (elements.length < 2 || container.querySelector('input,[role="radio"]')) continue;
+    const element = elements[0]; const rect = pageRect(element);
+    targets.push({ element, elements, container, kind: 'radio',
+      metadata: metadataFor(element, 'radio', getFieldContainer(element), visualCandidates, elements),
+      repeatGroupKey: repeatGroupKeyForElement(element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
+  }
+
   const selector = [
     'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="radio"]):not([type="password"])',
     "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="checkbox"]'
@@ -667,7 +685,7 @@ function collectTargets(scopes = null) {
   for (const element of queryAll(selector)) {
     if (seen.has(element) || groupedCheckboxes.has(element) || !isVisible(element)) continue;
     if (element.getAttribute("role") === "checkbox" && element.querySelector('input[type="checkbox"]')) continue;
-    if (element.closest("nav,[role='search']")) continue;
+    if (isUnrelatedSearch(element) || element.closest('.constant-main-selector-container,.area-selector-container,.phoenix-selectList,.phoenix-calendar')) continue;
     if (["current-password", "new-password", "one-time-code", "username"].includes(element.autocomplete)) continue;
     const owningCombobox = element.closest('[role="combobox"]');
     if (owningCombobox && owningCombobox !== element) continue;
@@ -988,11 +1006,12 @@ async function clickLikeUser(element, operation) {
   checkOperation(operation);
   element.dispatchEvent(pageEvent(element, "mouseup", "MouseEvent", { cancelable: true }));
   checkOperation(operation);
-  element.click();
+  if (typeof element.click === "function") element.click();
+  else element.dispatchEvent(pageEvent(element, "click", "MouseEvent", { cancelable: true, button: 0 }));
 }
 
 function comboboxSurface(element) {
-  const component = element.closest(".ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.semi-cascader,.t-select,.vxe-select");
+  const component = element.closest(".phoenix-select,.ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.semi-cascader,.t-select,.vxe-select");
   if (component) return component;
   let node = element;
   for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
@@ -1013,6 +1032,7 @@ function comboboxSelectedText(element) {
     ".ant-select-selection-item", "[class*='selection-item']",
     "[class*='selected-value']",
     ".semi-select-selection-text", ".semi-cascader-selection",
+    ".phoenix-select__tipEle",
     "[aria-selected='true']"
   ].join(",")) || []).find((candidate) => {
     const className = typeof candidate.className === "string" ? candidate.className : "";
@@ -1023,7 +1043,7 @@ function comboboxSelectedText(element) {
   const ariaValue = element.getAttribute("aria-valuetext") || surface.getAttribute("aria-valuetext") || "";
   if (selectedValue || ariaValue) return selectedValue || ariaValue;
   // 可编辑输入框的 value 可能只是搜索词，不能证明已经选中。
-  return element.readOnly ? String(element.value ?? "").trim() : "";
+  return !surface.matches?.(".phoenix-select") && element.readOnly ? String(element.value ?? "").trim() : "";
 }
 
 const CUSTOM_OPTION_ROOT_SELECTOR = [
@@ -1147,7 +1167,7 @@ function comparableDate(value, monthOnly = false) {
 function targetReflectsValue(target, value) {
   const element = target.element;
   if (!element?.isConnected || element.getAttribute("aria-invalid") === "true" || element.validity?.valid === false) return false;
-  if (getFieldContainer(element)?.getAttribute("aria-invalid") === "true") return false;
+  if (getFieldContainer(element)?.getAttribute("aria-invalid") === "true" || element.closest?.(".phoenix-select--error")) return false;
   if (target.kind === "radio") {
     return target.elements.some((radio) => radioIsChecked(radio) && radioMatchesValue(radio, value));
   }
@@ -1162,7 +1182,7 @@ function targetReflectsValue(target, value) {
     return optionMatches(selected[0], value);
   }
   if (target.expectedMultipleValues) return ControlAdapters.sameSet(selectedMultipleValues(target), target.expectedMultipleValues, valueMatches);
-  const actual = target.kind === "contenteditable" ? element.textContent : element.value;
+  const actual = element.closest?.('.phoenix-select') ? comboboxSelectedText(element) : target.kind === "contenteditable" ? element.textContent : element.value;
   if (target.expectedFieldType === "date" || ["date", "month"].includes(element.type)) {
     const monthOnly = element.type === "month" || target.dateGranularity === "month";
     if (target.dateGranularity === "year") return /^\d{4}年?$/.test(String(actual).trim()) && String(actual).slice(0, 4) === String(value).slice(0, 4);
@@ -1370,12 +1390,13 @@ function parseDateValue(value) {
 
 function customDatePickerSurface(element) {
   return element.closest([
+    '.phoenix-select',
     ".ant-calendar-picker", ".ant-picker", ".el-date-editor", ".semi-datepicker",
     "[class*='date-picker']", "[class*='DatePicker']", "[class*='datepicker']"
   ].join(","));
 }
 
-const CALENDAR_SELECTOR = ".semi-datepicker-dropdown,.ant-calendar,.ant-picker-panel-container,.ant-picker-panel,.el-picker-panel,[class*='date-picker-panel'],[class*='DatePickerPanel']";
+const CALENDAR_SELECTOR = ".phoenix-date-picker,.semi-datepicker-dropdown,.ant-calendar,.ant-picker-panel-container,.ant-picker-panel,.el-picker-panel,[class*='date-picker-panel'],[class*='DatePickerPanel']";
 function calendarRoots(root) {
   const nodes = Array.from(root.querySelectorAll(CALENDAR_SELECTOR)).filter(isVisible);
   return nodes.filter(node => !nodes.some(other => other !== node && other.contains(node)));
@@ -1434,7 +1455,7 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
       await operationSleep(100, operation);
       continue;
     }
-    const year = calendarHeaderNumber(calendar, ".ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type,.ant-picker-decade-btn,.ant-calendar-year-panel-decade-select");
+    const year = calendarHeaderNumber(calendar, ".phoenix-calendar-year-select,.ant-calendar-year-select,.ant-picker-year-btn,.el-date-picker__header-label:first-of-type,.ant-picker-decade-btn,.ant-calendar-year-panel-decade-select");
     if (!Number.isFinite(year)) return null;
     if (year !== wanted.year) {
       const header = calendar.querySelector('.ant-picker-year-btn,.ant-calendar-year-select,.el-date-picker__header-label:first-of-type');
@@ -1445,8 +1466,8 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
         continue;
       }
       const selector = year < wanted.year
-        ? ".ant-calendar-next-year-btn,.ant-calendar-year-panel-next-decade-btn,.ant-picker-header-super-next-btn,.el-date-picker__next-btn.d-arrow-right"
-        : ".ant-calendar-prev-year-btn,.ant-calendar-year-panel-prev-decade-btn,.ant-picker-header-super-prev-btn,.el-date-picker__prev-btn.d-arrow-left";
+        ? ".phoenix-calendar-next-year-btn,.ant-calendar-next-year-btn,.ant-calendar-year-panel-next-decade-btn,.ant-picker-header-super-next-btn,.el-date-picker__next-btn.d-arrow-right"
+        : ".phoenix-calendar-prev-year-btn,.ant-calendar-prev-year-btn,.ant-calendar-year-panel-prev-decade-btn,.ant-picker-header-super-prev-btn,.el-date-picker__prev-btn.d-arrow-left";
       const button = calendarButton(calendar, selector);
       if (!button) return null;
       await clickLikeUser(button, operation);
@@ -1460,12 +1481,12 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
       await operationSleep(100, operation);
       continue;
     }
-    const month = calendarHeaderNumber(calendar, ".ant-calendar-month-select,.ant-picker-month-btn,.el-date-picker__header-label:nth-of-type(2)");
+    const month = calendarHeaderNumber(calendar, ".phoenix-calendar-month-select,.ant-calendar-month-select,.ant-picker-month-btn,.el-date-picker__header-label:nth-of-type(2)");
     if (!Number.isFinite(month)) return null;
     if (month === wanted.month) return calendar;
     const selector = month < wanted.month
-      ? ".ant-calendar-next-month-btn,.ant-picker-header-next-btn,.el-date-picker__next-btn.arrow-right"
-      : ".ant-calendar-prev-month-btn,.ant-picker-header-prev-btn,.el-date-picker__prev-btn.arrow-left";
+      ? ".phoenix-calendar-next-month-btn,.ant-calendar-next-month-btn,.ant-picker-header-next-btn,.el-date-picker__next-btn.arrow-right"
+      : ".phoenix-calendar-prev-month-btn,.ant-calendar-prev-month-btn,.ant-picker-header-prev-btn,.el-date-picker__prev-btn.arrow-left";
     const button = calendarButton(calendar, selector);
     if (!button) return null;
     await clickLikeUser(button, operation);
@@ -1477,8 +1498,8 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
 function findCalendarDay(calendar, wanted) {
   const chineseTitle = `${wanted.year}年${wanted.month}月${wanted.day}日`;
   const isoTitle = `${wanted.year}-${String(wanted.month).padStart(2, "0")}-${String(wanted.day).padStart(2, "0")}`;
-  const cells = Array.from(calendar.querySelectorAll(".ant-calendar-cell,.ant-picker-cell,.el-date-table td,.semi-datepicker-day,[role='gridcell']"))
-    .filter(cell => isVisible(cell) && !isControlDisabled(cell)
+  const cells = Array.from(calendar.querySelectorAll(".phoenix-calendar-cell,.ant-calendar-cell,.ant-picker-cell,.el-date-table td,.semi-datepicker-day,[role='gridcell']"))
+    .filter(cell => isVisible(cell) && !isControlDisabled(cell) && !cell.querySelector('[aria-disabled="true"]')
       && !/disabled|prev-month|next-month|last-month|adjacent/.test(String(cell.className)));
   const exact = cells.filter(cell => {
     const title = cell.getAttribute("title") || cell.getAttribute("aria-label") || cell.getAttribute("data-value") || "";
@@ -1489,7 +1510,7 @@ function findCalendarDay(calendar, wanted) {
     const classes = String(cell.className);
     const title = cell.getAttribute('title') || cell.getAttribute('aria-label') || cell.getAttribute('data-value') || '';
     if (parseDateValue(title)) return false;
-    const current = cell.matches('.ant-picker-cell-in-view,.ant-calendar-cell,.el-date-table td,.semi-datepicker-day');
+    const current = cell.matches('.phoenix-calendar-cell,.ant-picker-cell-in-view,.ant-calendar-cell,.el-date-table td,.semi-datepicker-day');
     return current && !/ant-calendar-last-month|ant-calendar-next-month/.test(classes)
       && Number(textOf(cell)) === wanted.day;
   });
@@ -1523,7 +1544,7 @@ async function fillCustomDatePicker(target, value, operation) {
   const granularity = dateGranularity(target);
   const verificationTarget = { ...target, expectedFieldType: 'date', dateGranularity: granularity };
   const scope = createCalendarScope(target.element);
-  if (!target.element.readOnly) {
+  if (!target.element.readOnly && !surface.matches('.phoenix-select')) {
     await beforeWrite(target, operation);
     const format = target.element.getAttribute('data-format') || target.element.getAttribute('placeholder') || '';
     let inputValue = comparableDate(value, granularity === 'month');
@@ -1543,6 +1564,10 @@ async function fillCustomDatePicker(target, value, operation) {
     calendar = await waitForVisibleCalendar(1600, operation, scope);
   }
   if (!calendar) return false;
+  if (surface.matches('.phoenix-select') && calendar.querySelector('.phoenix-calendar-month-calendar')) {
+    verificationTarget.dateGranularity = 'month';
+    return fillPhoenixMonth(target, value, wanted, calendar, scope, operation);
+  }
   let cell;
   if (granularity === "day") {
     calendar = await navigateCalendar(calendar, wanted, operation, scope);
@@ -1569,6 +1594,7 @@ async function fillCustomDatePicker(target, value, operation) {
   }
   if (!cell) return false;
   await beforeWrite(target, operation);
+  if (surface.matches('.phoenix-select')) cell = cell.querySelector?.('.phoenix-calendar-date') || cell;
   await clickLikeUser(cell, operation);
   await operationSleep(100, operation);
   const panel = visibleCalendar(scope);
@@ -1630,7 +1656,7 @@ const controlAdapters = ControlAdapters.create({
   read: targetCurrentValue, radio: fillRadio, dateSurface: customDatePickerSurface, date: fillCustomDatePicker,
   multiple: isCustomMultiple, readMultiple: selectedMultipleValues, fillMultiple: fillCustomMultiple,
   customSelect: looksLikeCustomSelect,
-  select: (target, entry, operation) => (entry.fieldType === "region" || REGION_FIELD_IDS.has(entry.fieldId)) && (entry.regionParts?.length > 1 || splitRegionValue(entry.value).length > 1)
+  select: (target, entry, operation) => target.element.closest('.phoenix-select') ? fillPhoenixSelect(target, entry, operation) : (entry.fieldType === "region" || REGION_FIELD_IDS.has(entry.fieldId)) && (entry.regionParts?.length > 1 || splitRegionValue(entry.value).length > 1)
     ? fillCustomRegionCombobox(target, entry, operation) : fillCustomCombobox(target, entry.value, operation),
   checkbox: async (target, entry, operation) => {
     const normalized = String(entry.value).trim().toLowerCase();
@@ -1652,6 +1678,117 @@ const controlAdapters = ControlAdapters.create({
     return waitForValueReflection(target, entry.value, 700, operation);
   }
 });
+
+const PHOENIX_POPUP_SELECTOR = '.constant-main-selector-container,.area-selector-container,.phoenix-selectList';
+async function phoenixOption(panel, selector, value, operation, driver = "phoenix-select") {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    await checkpoint(operation);
+    if (!panel.isConnected || !isVisible(panel)) throw ControlAdapters.failure('POPUP_NOT_FOUND', 'phoenix-select');
+    const candidates = Array.from(panel.querySelectorAll(selector)).filter(node => isVisible(node) && !isControlDisabled(node) && optionMatches(node, value));
+    if (candidates.length > 1) throw ControlAdapters.failure('OPTION_AMBIGUOUS', 'phoenix-select');
+    if (candidates.length === 1) return candidates[0];
+    await operationSleep(90, operation);
+  }
+  throw ControlAdapters.failure('OPTION_NOT_FOUND', driver);
+}
+async function fillPhoenixSelect(target, entry, operation) {
+  const root = PageDom.rootOf(target.element);
+  const before = new Set(Array.from(root.querySelectorAll(PHOENIX_POPUP_SELECTOR)).filter(isVisible));
+  let panel; let success = false;
+  try {
+    const written = operation?.written;
+    await beforeWrite(target, operation);
+    if (operation) operation.written = written;
+    await clickLikeUser(comboboxSurface(target.element), operation);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await checkpoint(operation);
+      const fresh = Array.from(root.querySelectorAll(PHOENIX_POPUP_SELECTOR)).filter(node => isVisible(node) && !before.has(node));
+      if (fresh.length > 1) throw ControlAdapters.failure('OPTION_AMBIGUOUS', 'phoenix-select');
+      if (fresh.length === 1) { panel = fresh[0]; break; }
+      await operationSleep(90, operation);
+    }
+    if (!panel) throw ControlAdapters.failure('POPUP_NOT_FOUND', 'phoenix-select');
+    const parts = entry.regionParts?.length ? entry.regionParts : splitRegionValue(entry.value);
+    const area = panel.matches('.area-selector-container');
+    const inline = panel.matches('.phoenix-selectList');
+    let pathConfirmed = false;
+    if (area && parts.length > 1) {
+      for (let depth = 0; depth < parts.length - 1; depth++) {
+        const option = await phoenixOption(panel, '.area-item-container', parts[depth], operation, 'phoenix-region');
+        const label = option.querySelector('.area-text-label');
+        // 只有真实的下级导航入口才可继续，不能点击省级单选来截短资料。
+        if (!label || /no-hover/.test(String(label.className)) || !option.querySelector('.area-icon-right')) throw ControlAdapters.failure('OPTION_NOT_FOUND', 'phoenix-region');
+        await clickLikeUser(label, operation);
+        let confirmed = false;
+        for (let attempt = 0; attempt < 25; attempt++) {
+          await checkpoint(operation);
+          const crumbs = Array.from(panel.querySelectorAll('.phoenix-breadcrumb-text')).map(textOf).slice(1);
+          if (crumbs.length === depth + 1 && crumbs.every((part, index) => valueMatches(parts[index], part))) { confirmed = true; break; }
+          await operationSleep(90, operation);
+        }
+        if (!confirmed) throw ControlAdapters.failure('CLICK_NOT_EFFECTIVE', 'phoenix-region');
+      }
+      pathConfirmed = true;
+    }
+    const value = area ? parts.at(-1) : entry.value;
+    const option = await phoenixOption(panel, inline ? '.phoenix-selectList__listItem' : '.list-item-container,.area-item-container', value, operation);
+    const verification = { ...target, verifyAsCombobox: true, ...(area ? { expectedRegionParts: parts, regionPathConfirmed: () => pathConfirmed } : {}) };
+    if (inline) {
+      await beforeWrite(target, operation);
+      await clickLikeUser(option, operation);
+      success = await waitForValueReflection(verification, value, 1400, operation);
+      return success;
+    }
+    const icon = option.querySelector('.icon-container');
+    if (!icon || !isVisible(icon)) throw ControlAdapters.failure('CONTROL_UNAVAILABLE', 'phoenix-select');
+    await beforeWrite(target, operation);
+    await clickLikeUser(icon.querySelector("svg") || icon, operation);
+    let selected = false;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      await checkpoint(operation);
+      const labels = Array.from(panel.querySelectorAll('.select-text-label,.select-area-text-label')).map(textOf);
+      if (labels.length === 1 && valueMatches(value, labels[0])) { selected = true; break; }
+      await operationSleep(90, operation);
+    }
+    if (!selected) throw ControlAdapters.failure('CLICK_NOT_EFFECTIVE', 'phoenix-select');
+    const confirms = Array.from(panel.querySelectorAll('.phoenix-button')).filter(node => textOf(node) === '确定' && isVisible(node) && !isControlDisabled(node));
+    if (confirms.length !== 1) throw ControlAdapters.failure('CONTROL_UNAVAILABLE', 'phoenix-select');
+    await beforeWrite(target, operation);
+    await clickLikeUser(confirms[0].querySelector(".phoenix-button__content") || confirms[0], operation);
+    success = await waitForValueReflection(verification, value, 1400, operation);
+    return success;
+  } finally {
+    if (!success && panel?.isConnected && isVisible(panel) && !operation?.controller?.signal.aborted && !runtime.stopRequested) {
+      await checkpoint(operation);
+      const cancels = Array.from(panel.querySelectorAll('.phoenix-button')).filter(node => textOf(node) === '取消' && isVisible(node));
+      if (cancels.length === 1) await clickLikeUser(cancels[0].querySelector(".phoenix-button__content") || cancels[0], operation);
+      else if (panel.matches('.phoenix-selectList')) await clickLikeUser(comboboxSurface(target.element), operation);
+    }
+  }
+}
+
+async function fillPhoenixMonth(target, value, wanted, calendar, scope, operation) {
+  for (let attempt = 0; attempt < 160; attempt++) {
+    await checkpoint(operation);
+    calendar = visibleCalendar(scope);
+    if (!calendar) return false;
+    const year = calendarHeaderNumber(calendar, '.phoenix-calendar-month-panel-year-select-content');
+    if (!Number.isFinite(year)) return false;
+    if (year === wanted.year) {
+      const cells = Array.from(calendar.querySelectorAll('.phoenix-calendar-month-panel-cell')).filter(cell => isVisible(cell) && !isControlDisabled(cell)
+        && !/disabled/.test(String(cell.className)) && textOf(cell) === `${wanted.month}月`);
+      if (cells.length !== 1) return false;
+      await beforeWrite(target, operation);
+      await clickLikeUser(cells[0].querySelector('.phoenix-calendar-month-panel-month') || cells[0], operation);
+      return waitForValueReflection({ ...target, expectedFieldType: 'date', dateGranularity: 'month' }, value, 1400, operation);
+    }
+    const button = calendar.querySelector(year < wanted.year ? '.phoenix-calendar-month-panel-next-year-btn' : '.phoenix-calendar-month-panel-prev-year-btn');
+    if (!button || !isVisible(button) || isControlDisabled(button)) return false;
+    await clickLikeUser(button, operation);
+    await operationSleep(100, operation);
+  }
+  return false;
+}
 
 async function fillTarget(target, entry, operation) {
   target = { ...target, expectedFieldType: entry.fieldType };
