@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.7";
+const CONTENT_RUNTIME_VERSION = "1.11.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -278,6 +278,7 @@ function operationFailure(error, operation) {
 
 function checkOperation(operation) {
   if (!operation) return;
+  if (operation.sectionScope) validateSectionScope(operation.sectionScope);
   if (operation.pageScope && operation.pageScope !== SiteMappings.executionScope(location.href)) {
     operation.controller?.abort();
     throw Object.assign(new Error('页面已切换，填写已停止。请在当前页面重新开始。'), { code: 'PAGE_CHANGED' });
@@ -308,6 +309,7 @@ async function operationSleep(ms, operation) {
 
 async function beforeWrite(target, operation) {
   await checkpoint(operation);
+  if (operation?.sectionScope && ![target.element, ...(target.elements || [])].every(element => sectionContains(operation.sectionScope, element))) throw new Error("控件已移出所选分区，已跳过");
   if (operation?.task && resolveCurrentTaskTarget(operation.task).element !== target.element) {
     throw new Error("控件在写入前再次重建，已跳过旧节点");
   }
@@ -320,6 +322,121 @@ async function beforeWrite(target, operation) {
     throw error;
   }
   if (operation) operation.written = true;
+}
+
+// 半自动选择只保存在当前页面内；DOM节点不进入存储、消息或AI请求。
+const SECTION_HEADING_SELECTOR = 'h1,h2,h3,h4,h5,h6,legend,[role="heading"],.section-title';
+let selectedSectionScope = null;
+function headingRank(heading) {
+  return Number(heading.tagName?.match(/^H([1-6])$/)?.[1] || heading.getAttribute?.("aria-level") || 2);
+}
+function follows(node, anchor) {
+  const position = anchor.compareDocumentPosition?.(node) || 0;
+  return !(position & 1) && Boolean(position & 4);
+}
+function sectionHeadings(container) {
+  return Array.from(container.querySelectorAll(SECTION_HEADING_SELECTOR + ',[class*="title"],[class*="header"]'))
+    .filter(candidate => candidate.matches(SECTION_HEADING_SELECTOR) || (knownSectionTitle(textOf(candidate))
+      && !candidate.querySelector(REVIEW_CONTROL_SELECTOR) && !candidate.closest('nav,[role="navigation"],a,button')));
+}
+function scopeBoundary(container, heading) {
+  return sectionHeadings(container).find(candidate =>
+    candidate !== heading && !heading.contains(candidate) && follows(candidate, heading)
+    && headingRank(candidate) <= headingRank(heading)) || null;
+}
+function validateSectionScope(scope) {
+  if (!scope?.heading.isConnected || !scope.container.isConnected || !isVisible(scope.heading)
+    || PageDom.rootOf(scope.heading) !== scope.root || PageDom.rootOf(scope.container) !== scope.root
+    || !scope.container.contains(scope.heading) || textOf(scope.heading) !== scope.title
+    || scope.path.slice(0, -1).some((node, index) => node.parentElement !== scope.path[index + 1])
+    || scope.pageScope !== SiteMappings.executionScope(location.href)
+    || scope.container.parentElement !== scope.containerParent
+    || scopeBoundary(scope.container, scope.heading) !== scope.boundary) {
+    throw Object.assign(new Error("所选网页分区已变化，请展开当前编辑区并重新选择大标题"), { code: "SECTION_CHANGED" });
+  }
+}
+function sectionContains(scope, element) {
+  return PageDom.rootOf(element) === scope.root && scope.container.contains(element)
+    && !scope.heading.contains(element) && follows(element, scope.heading)
+    && (!scope.boundary || follows(scope.boundary, element));
+}
+function selectSection(element) {
+  if (["preparing", "prepared", "reviewing", "running", "paused"].includes(runtime.status)) throw new Error("请先停止当前填写，再选择分区");
+  let heading = element?.closest?.(SECTION_HEADING_SELECTOR);
+  // 非标准标题必须具有标题结构及已知分区语义，不能把普通字段标签当作大标题。
+  if (!heading) {
+    const candidate = element?.closest?.('[class*="title"],[class*="header"]');
+    if (candidate && knownSectionTitle(textOf(candidate)) && !candidate.querySelector(REVIEW_CONTROL_SELECTOR)) heading = candidate;
+  }
+  const title = textOf(heading);
+  if (!heading || PageDom.isExtensionNode(heading) || !isVisible(heading) || !title || title.length > 80
+    || heading.closest('nav,[role="navigation"],a,button')) throw new Error("请选择编辑区域的大标题；普通字段、导航和按钮不能作为分区");
+  const targets = collectTargets();
+  let container = heading.parentElement;
+  while (container && !container.matches('body,html') && !targets.some(target => container.contains(target.element) && follows(target.element, heading))) container = container.parentElement;
+  if (!container || container.matches('body,html')) throw new Error("无法确认这个标题的填写边界，请先展开编辑区；也可使用手动填写");
+  const path = [];
+  for (let node = heading; node && node !== container; node = node.parentElement) path.push(node);
+  path.push(container);
+  const scope = { heading, container, root: PageDom.rootOf(heading), title, path, containerParent: container.parentElement,
+    pageScope: SiteMappings.executionScope(location.href), boundary: scopeBoundary(container, heading), id: `section-pick:${nodeId(heading)}:${++operationSequence}` };
+  validateSectionScope(scope);
+  const controls = targets.filter(target => [target.element, ...(target.elements || [])].every(control => sectionContains(scope, control)));
+  if (!controls.length) throw new Error("此分区目前没有可读取的输入框，请先打开编辑；未支持的组件可用手动填写");
+  selectedSectionScope = scope;
+  return { id: scope.id, title, controls: controls.length };
+}
+function scopedEntries(profile, options = {}) {
+  return buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => !options.sectionScope
+    || (entry.sectionId === options.sectionId && (options.recordIndex === undefined
+      || Number(entry.key.split(".")[1]) === options.recordIndex)));
+}
+function scopedMetadata(target, scope, section) {
+  const metadata = { ...target.metadata, sectionContext: section.title };
+  const sources = [...(fieldLabelSources.get(target.element) || [])];
+  if (sources.some(node => textOf(node) && !sectionContains(scope, node))) metadata.label = "";
+  const visual = visualLabelSources.get(target.element);
+  if (visual && !sectionContains(scope, visual)) metadata.visualLabel = "";
+  if (!target.element.getAttribute("aria-label")) {
+    const ids = (target.element.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    if (ids.some(id => { const node = PageDom.byId(target.element, id); return !node || !sectionContains(scope, node); })) metadata.ariaLabel = "";
+  }
+  const area = getFieldContainer(target.element) || target.element.parentElement?.parentElement;
+  if (!area || !sectionContains(scope, area) || (scope.boundary && area.contains(scope.boundary))) metadata.nearbyText = "";
+  return metadata;
+}
+function scopedTargets(targets, options) {
+  const scope = options.sectionScope;
+  if (!scope) return targets;
+  validateSectionScope(scope);
+  const section = RESUME_SCHEMA.find(item => item.id === options.sectionId);
+  const headings = sectionHeadings(scope.container);
+  return targets.filter(target => [target.element, ...(target.elements || [])].every(element => sectionContains(scope, element)))
+    .filter(target => {
+      const nearest = headings.filter(heading => heading !== scope.heading && follows(target.element, heading)
+        && sectionContains(scope, heading)).at(-1);
+      const nestedKnown = knownSectionTitle(textOf(nearest));
+      if (nestedKnown && nestedKnown !== section.title) return false;
+      const known = knownSectionTitle(target.metadata.sectionContext);
+      return !known || known === section.title || known === knownSectionTitle(scope.title);
+    }).map(target => ({ ...target, metadata: scopedMetadata(target, scope, section),
+      aiSectionId: section.id, sectionInstanceKey: scope.id, sectionStableKey: scope.id, analysisScope: scope.container }));
+}
+async function startSection(profile, options = {}) {
+  const scope = selectedSectionScope;
+  if (!scope || options.selectionId !== scope.id) throw new Error("请先选择当前网页大标题");
+  validateSectionScope(scope);
+  const section = RESUME_SCHEMA.find(item => item.id === options.sectionId);
+  if (!section) throw new Error("请选择有效的简历分区，自定义信息请使用手动填写");
+  const known = knownSectionTitle(scope.title);
+  if (known && known !== section.title) throw new Error("网页大标题与所选简历分区含义冲突，请重新选择");
+  if (options.recordIndex !== undefined && (!section.repeatable || !Number.isInteger(options.recordIndex) || options.recordIndex < 0)) throw new Error("请选择有效的简历记录");
+  const scoped = { sectionScope: scope, sectionId: section.id, recordIndex: options.recordIndex,
+    delay: options.delay, overwrite: Boolean(options.overwrite), autoUpload: false };
+  if (!scopedEntries(profile, scoped).some(entry => !entry.skipAutoFill)) throw new Error("所选简历分区或记录没有可自动填写的资料，请先编辑资料");
+  // 每轮仅填写已打开的控件，不点新增、保存、下一步；适用于逐条保存的经历编辑器。
+  if (runtime.status === "prepared") throw new Error("请先停止当前填写，再开始分区填写");
+  return start(profile, scoped);
 }
 
 function isVisible(element) { return PageDom.visible(element); }
@@ -1937,7 +2054,7 @@ function findUnusedProfileEntries(entries, usedEntryKeys) {
 
 function unusedProfileEntries() {
   if (!runtime.profile) return [];
-  return findUnusedProfileEntries(buildProfileEntries(runtime.profile, RESUME_SCHEMA), runtime.usedEntryKeys);
+  return findUnusedProfileEntries(scopedEntries(runtime.profile, runtime.options), runtime.usedEntryKeys);
 }
 
 function diagnosticFields() {
@@ -2000,7 +2117,7 @@ function currentDiagnosticTarget(id) {
 }
 
 function focusField(id) {
-  const target = collectTargets().find(item => item.key === id);
+  const target = runtime.options.sectionScope ? currentDiagnosticTarget(id).target : collectTargets().find(item => item.key === id);
   if (!target) throw new Error("该字段已移除，请重新识别");
   target.element.scrollIntoView({ block: "center", behavior: "smooth" });
   const cleanup = highlightTarget(target);
@@ -2036,7 +2153,7 @@ async function retryField(id) {
   const task = analysis.matches.find(match => match.target === target);
   if (!task) throw new Error(target.matchIssue || "请先纠正字段映射；经历归属不明确时请使用手动填写");
   runtime.operation?.controller.abort();
-  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true, pageScope: SiteMappings.executionScope(location.href) };
+  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true, sectionScope: runtime.options.sectionScope, pageScope: SiteMappings.executionScope(location.href) };
   runtime.operation = operation;
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
@@ -2072,6 +2189,7 @@ function publicStatus() {
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   return {
     runtimeVersion: CONTENT_RUNTIME_VERSION,
+    sectionRun: runtime.options.sectionScope ? { pageTitle: runtime.options.sectionScope.title, resumeTitle: RESUME_SCHEMA.find(section => section.id === runtime.options.sectionId)?.title } : null,
     status: runtime.status,
     operationId: runtime.operation?.id,
     total: progressTotal,
@@ -2101,8 +2219,8 @@ function publicStatus() {
 
 function analyze(profile, options = {}, partial = null) {
   const timing = runtime.timing; const started = timingNow();
-  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
-  const targets = applyAiSectionMappings(partial?.targets || collectTargets(), options.aiSectionMappings);
+  const entries = scopedEntries(profile, options);
+  const targets = scopedTargets(applyAiSectionMappings(partial?.targets || collectTargets(), options.aiSectionMappings), options);
   const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
   const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
   const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
@@ -2151,6 +2269,7 @@ function analyze(profile, options = {}, partial = null) {
 }
 
 function refreshCurrentAnalysis() {
+  if (runtime.options.sectionScope) validateSectionScope(runtime.options.sectionScope);
   if (analysisIsCurrent()) return runtime.latestAnalysis;
   const watch = analysisWatch;
   if (!watch || watch.analysis !== runtime.latestAnalysis || watch.fullDirty || !watch.dirtyScopes.size) {
@@ -2243,6 +2362,7 @@ async function waitForRepeatableRefresh(profile, options, previousAnalysis, oper
 async function ensureRepeatableTargets(profile, options = {}, operation) {
   await checkpoint(operation);
   let analysis = analyze(profile, options);
+  if (options.sectionScope) return analysis;
   const exhaustedSections = new Set();
 
   for (let attempt = 0; attempt < 64; attempt += 1) {
@@ -2808,7 +2928,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
     checkOperation(operation);
     runtime.status = "completed";
     stopAnalysisWatch();
-    runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}`;
+    runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}` + (operation.sectionScope ? "。请检查并自行保存当前部分，再选择下一部分" : "");
   } catch (error) {
     if (operation.controller && operation.controller !== runtime.operation?.controller) return;
     stopAnalysisWatch();
@@ -2932,6 +3052,8 @@ async function start(profile, options = {}) {
   }
   if (["running", "paused", "reviewing", "preparing"].includes(runtime.status)) return publicStatus();
   const operation = runtime.status === "prepared" && !runtime.operation?.controller.signal.aborted ? runtime.operation : beginOperation();
+  operation.sectionScope = options.sectionScope;
+  runtime.options = options;
   runtime.usedEntryKeys = new Set();
   runtime.profile = profile;
   runtime.status = "preparing";
@@ -2951,7 +3073,10 @@ async function start(profile, options = {}) {
       useAiSemantics: Boolean(effectiveOptions.useAiSemantics),
       overwrite: effectiveOptions.overwrite,
       delay: effectiveOptions.delay,
-      autoUpload: false
+      autoUpload: false,
+      sectionScope: effectiveOptions.sectionScope,
+      sectionId: effectiveOptions.sectionId,
+      recordIndex: effectiveOptions.recordIndex
     };
     if (uploadSummary.resumeUploaded && activateReview(profile, effectiveOptions)) return publicStatus();
     return await beginSequentialRun(profile, effectiveOptions, operation);
@@ -3064,6 +3189,8 @@ function stop() {
 }
 
 globalThis.OfferAutofillRuntime = Object.freeze({
+  selectSection,
+  startSection,
   analyze,
   focusField,
   rememberField,

@@ -43,7 +43,8 @@ function statusHarness() {
     root: { querySelector(selector) {
       if (!nodes.has(selector)) nodes.set(selector, { style: {}, textContent: '', disabled: false });
       return nodes.get(selector);
-    } },
+    }, querySelectorAll(selector) { return [this.querySelector(selector)]; } },
+    selectedPageSection: null, pickingSection: false,
     startError: '',
     statusLabels: status => status,
     renderDiagnostics() {}, updateReviewPanel() {}, updateUnusedProfileMarkers() {},
@@ -75,4 +76,30 @@ test('启动异常会停止任务并在后续状态轮询中保留错误提示',
   assert.equal(stops, 1);
   assert.match(h.messages.at(-1).text, /无法开始填写.*Extension context invalidated/);
   assert.equal(h.messages.at(-1).error, true);
+});
+
+
+test('半自动完成状态显示保存提醒和本分区未用字段，不把整体流程当作已保存', () => {
+  const h = statusHarness();
+  h.context.selectedPageSection = { id: 'chosen' };
+  h.context.applyStatus({ status: 'completed', filled: 2, sectionRun: { pageTitle: '个人资料', resumeTitle: '基本信息' },
+    unusedEntries: [{ itemIndex: 0, label: '手机号' }] });
+  assert.match(h.messages.at(-1).text, /自行保存.*下一部分/);
+  assert.match(h.nodes.get('[data-section-unused]').textContent, /手机号/);
+  assert.equal(h.nodes.get('[data-section-start]').disabled, false);
+});
+test('自动与半自动两处进度、暂停和停止共享同一任务状态', () => {
+  const h = statusHarness(); const second = new Map(); const root = h.context.root;
+  root.querySelectorAll = selector => {
+    if (!second.has(selector)) second.set(selector, { style: {}, textContent: '', disabled: false });
+    return [root.querySelector(selector), second.get(selector)];
+  };
+  h.context.selectedPageSection = { id: 'chosen' };
+  h.context.applyStatus({ status: 'paused', processed: 1, total: 2 });
+  assert.equal(h.nodes.get('[data-progress]').textContent, '1 / 2');
+  assert.equal(second.get('[data-progress]').textContent, '1 / 2');
+  assert.equal(second.get('[data-pause]').textContent, '继续');
+  assert.equal(second.get('[data-stop]').disabled, false);
+  assert.equal(h.nodes.get('[data-section-start]').disabled, true);
+  assert.equal(h.nodes.get('[data-pick-section]').disabled, true);
 });

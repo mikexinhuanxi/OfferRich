@@ -13,12 +13,12 @@
 | `background.js` | 点击插件图标后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
 | `message-protocol.js` | 后台、浮窗、旧 popup 和恢复页共用的请求/响应协议；请求期限、身份校验、异常和重复请求保护 | 两处注入清单、popup HTML、启动与协议回归 |
 | `content/matcher.js` | 网页控件候选生成、别名/上下文匹配、重复资料展开 | schema、匹配测试 |
-| `content/content.js` | 控件检测、分区监听/局部采集与全局匹配、上传后页面变化复核、区域定位/高亮、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
+| `content/content.js` | 控件检测、分区监听/局部采集与全局匹配、上传后页面变化复核、区域定位/高亮、双端分区范围选择、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
 | `content/page-dom.js` | 同源 frame / 开放 Shadow DOM 扫描、所属根标签、跨文档坐标与事件 | content、floating-ui |
 | `content/task-planner.js` | 动态任务合并、已尝试和已完成去重、视觉排序 | content |
 | `content/control-adapters.js` | 文本、单选、多选、日期等适配器分派与统一验证依赖 | content |
 | `content/site-mappings.js` | 本地字段语义记忆，按页面路径和结构失效，不保存资料值 | matcher、content |
-| `content/floating-ui.js` | Shadow DOM 浮窗、拖拽缩放、自动填写控制、上传后识别复核、手动简历预览和双击填写 | matcher、content、样式/静态测试 |
+| `content/floating-ui.js` | Shadow DOM 浮窗、拖拽缩放、自动填写控制、上传后识别复核、半自动分区/记录选择、手动简历预览和双击填写 | matcher、content、样式/静态测试 |
 | `popup/*` | 不支持页面的引导弹窗和设置页入口 | manifest、静态测试 |
 
 ## 关键数据流
@@ -64,3 +64,10 @@
 ## 重复经历结构模型（1.7.0）
 
 content.js 扫描网页记录键与分区实例；matcher.js 的 repeatTargetGroups 在文档根/分区内建立记录，prepareRepeatTargetBindings 整组绑定，字段匹配再受 sourceEntryMatchesTargetBinding 约束。formStructure 输出无资料值的 Section → Record → Field 摘要供 analyze.structure 使用。规则和 AI 合并共享边界，不新增存储或注入模块。结构 key 是本次扫描身份；1.8.0 由 captureRecordHistory/recordContinuity 在本次操作内维护跨重绘证据，不依赖数组位置或 name 索引。运行时每次扫描后更新已解决快照，写入成功补充字段值，未解决扫描不覆盖旧快照。根对象身份隔离 iframe/Shadow 根的顺序变化；快照只留本地内存。
+
+
+## 半自动范围（1.11.0）
+
+- 浮窗通过 `selectSection(element)` 获取仅在当前内容脚本内有效的选择ID；标题节点、最小容器、父链、根、下一标题边界及页面执行范围只保存在引擎内存，不经过消息、存储或AI。
+- `startSection(profile, { selectionId, sectionId, recordIndex?, overwrite, delay })` 验证双端选择后复用顺序引擎。`scopedEntries`收窄来源，`scopedTargets/scopedMetadata`收窄目标与标签证据；运行检查点和写入前持续验证原范围，纠正/定位/重试也沿用同一范围。
+- 半自动绕过重复记录补足与附件准备，只执行当前可读取控件。保存、展开下一部分、新增下一条由用户操作；范围失效要求重新选择，不持久化待执行动作。两处进度和暂停停止共享一个运行任务。

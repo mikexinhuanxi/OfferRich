@@ -37,7 +37,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.10.7");
+  assert.equal(manifest.version, "1.11.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -420,4 +420,22 @@ test('1.10.7日志说明通用结构和日期格式修复并保留累计内容',
   assert.match(log.items.join(' '), /日期|格式/);
   assert.match(log.items.join(' '), /局部/);
   assert.match(log.items.join(' '), /投递记录/);
+});
+
+
+test('1.11.0半自动页面保留手动双击、分区选择和共同控制状态', async () => {
+  const ui = await readFile(new URL('../content/floating-ui.js', import.meta.url), 'utf8');
+  assert.match(ui, /const PageDom = globalThis.OfferPageDom/);
+  assert.match(ui, /data-manual-mode="semi"/); assert.match(ui, /data-manual-mode="manual"/);
+  assert.match(ui, /data-source-section/); assert.match(ui, /data-source-record/);
+  assert.match(ui, /engine.startSection/); assert.match(ui, /engine.selectSection/);
+  assert.match(ui, /data-section-unused/); assert.match(ui, /data-section-overwrite/);
+  assert.match(ui, /不点|不会自动新增记录/);
+  assert.match(ui, /querySelectorAll\("\[data-pause\]"\)/);
+  assert.match(ui, /querySelectorAll\("\[data-stop\]"\)/);
+  assert.match(ui, /root.addEventListener\("dblclick"/);
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.11.0');
+  assert.ok(log.items.some(item => item.includes('半自动')));
+  assert.ok(log.items.some(item => item.includes('自行保存')));
+  assert.ok(log.items.some(item => item.includes('日期输入')));
 });

@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.10.7";
+const FLOATING_UI_VERSION = "1.11.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -21,7 +21,7 @@ document.getElementById("offer-autofill-load-error")?.remove();
 const STORAGE_KEY = "offerResumeProfile";
 const ATTACHMENT_STORAGE_KEY = "offerResumeAttachment";
 const { normalizeAttachments } = globalThis.OfferAttachmentSchema;
-const { RESUME_EDITOR_SCHEMA } = globalThis.OfferResumeSchema;
+const { RESUME_SCHEMA, RESUME_EDITOR_SCHEMA } = globalThis.OfferResumeSchema;
 const { buildProfileEntries, matchEntriesForTitle } = globalThis.OfferFieldMatcher;
 const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
@@ -37,6 +37,7 @@ const {
   urlHost
 } = globalThis.OfferCompanyBookmarks;
 const engine = globalThis.OfferAutofillRuntime;
+const PageDom = globalThis.OfferPageDom;
 let host;
 let root;
 let profile;
@@ -45,6 +46,10 @@ let selectedTarget = null;
 let selectedTargetLabel = "";
 let pollTimer;
 let startError = "";
+let manualMode = "manual";
+let pickingSection = false;
+let selectedPageSection = null;
+let sectionHighlightCleanup = () => {};
 let bookmarks = [];
 let editingBookmarkId = "";
 let bookmarkSearch = "";
@@ -206,14 +211,14 @@ function updateReviewPanel(status) {
 
 let diagnosticRenderKey = "";
 function renderDiagnostics(status) {
-  const container = root.querySelector("[data-diagnostics]");
-  if (!container) return;
+  const containers = root.querySelectorAll("[data-diagnostics]");
+  if (!containers.length) return;
   const busy = ["preparing", "prepared", "reviewing", "running", "paused"].includes(status.status);
   const fields = status.fields || [];
   const key = JSON.stringify([fields, status.fieldChoices, busy, status.blockedFrames]);
   if (key === diagnosticRenderKey) return;
   diagnosticRenderKey = key;
-  container.innerHTML = '<strong>待处理字段（' + fields.length + '）</strong>'
+  const markup = '<strong>待处理字段（' + fields.length + '）</strong>'
     + (status.blockedFrames ? '<p>有 ' + status.blockedFrames + ' 个嵌入页面无法读取，可在新标签页打开后使用插件。</p>' : '')
     + '<small>这里只显示可读取控件。封闭组件和跨域嵌入页面可能无法识别。</small>'
     + fields.map(field => {
@@ -224,6 +229,7 @@ function renderDiagnostics(status) {
         + '<button type="button" data-field-action="remember"' + (busy ? ' disabled' : '') + '>记住映射</button></div>';
     }).join("")
     + '<button type="button" data-clear-mappings' + (busy ? ' disabled' : '') + '>清除本页映射记忆</button>';
+  containers.forEach(container => { container.innerHTML = markup; });
 }
 
 async function handleDiagnosticAction(event) {
@@ -249,33 +255,44 @@ async function handleDiagnosticAction(event) {
 
 function applyStatus(status) {
   if (!status || !root) return;
-  root.querySelector("[data-status]").textContent = statusLabels(status.status);
-  root.querySelector("[data-status-dot]").className = "status-dot " + status.status;
-  root.querySelector("[data-progress]").textContent = (status.processed || 0) + " / " + (status.total || 0);
-  root.querySelector("[data-progress-bar]").style.width = status.total
+  root.querySelectorAll("[data-status]").forEach(node => { node.textContent = statusLabels(status.status); });
+  root.querySelectorAll("[data-status-dot]").forEach(node => { node.className = "status-dot " + status.status; });
+  root.querySelectorAll("[data-progress]").forEach(node => { node.textContent = (status.processed || 0) + " / " + (status.total || 0); });
+  root.querySelectorAll("[data-progress-bar]").forEach(node => { node.style.width = status.total
     ? Math.round((status.processed / status.total) * 100) + "%"
-    : "0%";
-  root.querySelector("[data-current]").textContent = status.currentLabel || "将识别当前页面，并从最上方字段开始。";
-  root.querySelector("[data-result]").textContent = [
+    : "0%"; });
+  root.querySelectorAll("[data-current]").forEach(node => { node.textContent = status.currentLabel || "将识别当前页面，并从最上方字段开始。"; });
+  root.querySelectorAll("[data-result]").forEach(node => { node.textContent = [
     "资料值 ", status.profileEntries || 0, " 项 · 控件 ", status.detected || 0,
     " 个 · 匹配 ", status.matched || 0, " 项 · 已有 ", status.skippedExisting || 0, " 项"
-  ].join("");
-  if (status.aiMatched) root.querySelector("[data-result]").textContent += ` · AI ${status.aiMatched} 项`;
+  ].join(""); });
+  if (status.aiMatched) root.querySelectorAll("[data-result]").forEach(node => { node.textContent += ` · AI ${status.aiMatched} 项`; });
   renderDiagnostics(status);
   updateReviewPanel(status);
   updateUnusedProfileMarkers(status);
   const fillingActive = status.status === "running" || status.status === "paused";
   const workflowActive = fillingActive || status.status === "reviewing" || status.status === "preparing" || status.status === "prepared";
   root.querySelector("[data-start]").disabled = workflowActive;
-  root.querySelector("[data-pause]").disabled = !fillingActive;
-  root.querySelector("[data-stop]").disabled = !workflowActive;
-  root.querySelector("[data-pause]").textContent = status.status === "paused" ? "继续" : "暂停";
-  if (status.status === "reviewing") {
+  root.querySelector("[data-section-start]").disabled = workflowActive || !selectedPageSection || pickingSection;
+  root.querySelector("[data-pick-section]").disabled = workflowActive;
+  root.querySelector("[data-source-section]").disabled = workflowActive;
+  root.querySelector("[data-source-record]").disabled = workflowActive;
+  root.querySelector("[data-section-run]").textContent = status.sectionRun ? `${status.sectionRun.pageTitle} → ${status.sectionRun.resumeTitle}` : "";
+  const unused = status.sectionRun ? (status.unusedEntries || []) : [];
+  root.querySelector("[data-section-unused]").textContent = unused.length ? `本分区未使用 ${unused.length} 项：` + unused.map(entry => `第 ${entry.itemIndex + 1} 条 · ${entry.label}`).join("、") + "。可能缺少网页控件、保留了已有值或尚未打开下一条；可查看待处理原因或切换手动填写。" : "";
+  root.querySelectorAll("[data-pause]").forEach(node => { node.disabled = !fillingActive; });
+  root.querySelectorAll("[data-stop]").forEach(node => { node.disabled = !workflowActive; });
+  root.querySelectorAll("[data-pause]").forEach(node => { node.textContent = status.status === "paused" ? "继续" : "暂停"; });
+  if (startError && !workflowActive) {
+    setMessage(startError, true);
+  } else if (status.status === "reviewing") {
     setMessage(REVIEW_NOTICE);
   } else if (status.status === "stopped") {
     setMessage(startError || status.failedFields?.at(-1) || status.currentLabel || "已停止填写", Boolean(startError || status.failedFields?.length));
   } else if (status.status === "completed" && status.failedFields?.length) {
     setMessage(`有 ${status.failedCount ?? status.failedFields.length} 项未被网页确认：${status.failedFields[0]}`, true);
+  } else if (status.status === "completed" && status.sectionRun) {
+    setMessage(`分区填写完成：成功 ${status.filled || 0} 项，未使用 ${status.unusedEntries?.length || 0} 项。请检查并自行保存，再选择下一部分。`);
   } else if (status.status === "completed" && status.unusedEntries?.length) {
     setMessage(`填写完成。左侧快速导航已标出 ${status.unusedEntries.length} 项本次未使用的资料。`);
   } else if (status.status === "completed") {
@@ -518,7 +535,74 @@ function focusMatchedEntry(entry, selectedTitle, target) {
   return true;
 }
 
+function showManualMode(mode) {
+  manualMode = mode;
+  pickingSection = false;
+  root.querySelectorAll("[data-manual-mode]").forEach(button => {
+    button.classList.toggle("active", button.dataset.manualMode === mode);
+    button.setAttribute("aria-pressed", String(button.dataset.manualMode === mode));
+  });
+  root.querySelectorAll("[data-manual-view]").forEach(view => { view.hidden = view.dataset.manualView !== mode; });
+}
+function renderSourceRecords() {
+  const section = RESUME_SCHEMA.find(item => item.id === root.querySelector("[data-source-section]").value);
+  const select = root.querySelector("[data-source-record]");
+  const indexes = [...new Set(buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => entry.sectionId === section?.id && !entry.skipAutoFill)
+    .map(entry => Number(entry.key.split(".")[1])))];
+  select.innerHTML = '<option value="">全部可匹配记录</option>' + indexes.map(index => `<option value="${index}">第 ${index + 1} 条记录</option>`).join("");
+  root.querySelector("[data-record-choice]").hidden = !section?.repeatable;
+}
+function interceptSectionPointer(event) {
+  if (!pickingSection || !host || host.style.display === "none") return;
+  const element = event.composedPath?.()[0] || event.target;
+  if (element === host || PageDom.isExtensionNode(element)) return;
+  event.preventDefault(); event.stopImmediatePropagation();
+}
+function trackSectionPick(event) {
+  if (!pickingSection || !root || !host || host.style.display === "none") return;
+  const element = event.composedPath?.()[0] || event.target;
+  if (element === host || PageDom.isExtensionNode(element)) return;
+  // 选标题的点击只用于确认范围，不触发网站的折叠、保存或导航动作。
+  event.preventDefault(); event.stopImmediatePropagation();
+  try {
+    selectedPageSection = engine.selectSection(element);
+    startError = "";
+    sectionHighlightCleanup();
+    const oldOutline = element.style.outline;
+    element.style.outline = "3px solid #3157d5";
+    sectionHighlightCleanup = () => { element.style.outline = oldOutline; };
+    window.setTimeout(sectionHighlightCleanup, 2200);
+    pickingSection = false;
+    root.querySelector("[data-page-section]").textContent = `${selectedPageSection.title} · ${selectedPageSection.controls} 个可读取控件`;
+    setMessage("已选网页分区，请选择对应简历分区。不会自动保存或打开下一部分。");
+    applyStatus(engine.publicStatus());
+  } catch (error) { setMessage(error.message || "无法选择分区", true); }
+}
+async function startSectionAutofill() {
+  try {
+    startError = "";
+    profile = await loadProfile();
+    renderManualProfile();
+    const record = root.querySelector("[data-source-record]").value;
+    const sectionId = root.querySelector("[data-source-section]").value;
+    const section = RESUME_SCHEMA.find(item => item.id === sectionId);
+    if (!profile) throw new Error("请先在编辑资料页填写默认简历");
+    const pending = engine.startSection(profile, {
+      selectionId: selectedPageSection?.id, sectionId,
+      recordIndex: section?.repeatable && record !== "" ? Number(record) : undefined,
+      overwrite: root.querySelector("[data-section-overwrite]").checked,
+      delay: Number(root.querySelector("[data-section-delay]").value)
+    });
+    applyStatus(engine.publicStatus());
+    applyStatus(await pending);
+  } catch (error) {
+    startError = error.message || "分区填写失败";
+    setMessage(startError, true);
+  }
+}
+
 function trackFieldTitleClick(event) {
+  if (pickingSection || manualMode === "semi") return;
   if (!root || !host || host.style.display === "none" || !profile) return;
   if (event.target?.dataset?.offerClipboardFallback || event.target === host || host.contains?.(event.target)) return;
   const titleElement = fieldTitleElementForClick(event.composedPath?.()[0] || event.target);
@@ -657,6 +741,7 @@ async function fillManualValue(button) {
 }
 
 function showTab(tabName) {
+  if (tabName !== "manual") pickingSection = false;
   root.querySelectorAll("[data-tab]").forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === tabName);
   });
@@ -887,7 +972,16 @@ async function handleBookmarkClick(event) {
 }
 
 function bindEvents() {
-  root.querySelector("[data-diagnostics]").addEventListener("click", handleDiagnosticAction);
+  root.querySelectorAll("[data-diagnostics]").forEach(node => node.addEventListener("click", handleDiagnosticAction));
+  root.querySelectorAll("[data-manual-mode]").forEach(button => button.addEventListener("click", () => showManualMode(button.dataset.manualMode)));
+  root.querySelector("[data-source-section]").addEventListener("change", renderSourceRecords);
+  root.querySelector("[data-section-start]").addEventListener("click", () => void startSectionAutofill());
+  root.querySelector("[data-pick-section]").addEventListener("click", () => {
+    pickingSection = !pickingSection;
+    if (pickingSection) { selectedPageSection = null; root.querySelector("[data-page-section]").textContent = "请点击网页编辑区的大标题"; }
+    setMessage(pickingSection ? "请点击网页大标题；再次点击选择按钮可取消。" : "已取消选标题。");
+    applyStatus(engine.publicStatus());
+  });
   bindDrag();
   root.addEventListener("click", (event) => {
     const tab = event.target.closest("[data-tab]");
@@ -944,14 +1038,14 @@ function bindEvents() {
     void runtimeMessage({ type: "OFFER_OPEN_OPTIONS" }).catch(error => setMessage(error.message, true));
   });
   root.querySelector("[data-start]").addEventListener("click", () => void startAutofill());
-  root.querySelector("[data-pause]").addEventListener("click", () => {
+  root.querySelectorAll("[data-pause]").forEach(button => button.addEventListener("click", () => {
     const status = engine.publicStatus();
     applyStatus(status.status === "paused" ? engine.resume() : engine.pause());
-  });
-  root.querySelector("[data-stop]").addEventListener("click", () => {
+  }));
+  root.querySelectorAll("[data-stop]").forEach(button => button.addEventListener("click", () => {
     applyStatus(engine.stop());
     setMessage("已停止，后续点击和写入已取消。");
-  });
+  }));
   root.querySelector("[data-review-delete]").addEventListener("click", async () => applyStatus(await engine.reviewDelete()));
   root.querySelector("[data-review-prev]").addEventListener("click", () => applyStatus(engine.reviewPrevious()));
   root.querySelector("[data-review-next]").addEventListener("click", () => applyStatus(engine.reviewNext()));
@@ -1011,9 +1105,22 @@ function create() {
     '<section class="settings diagnostics" data-diagnostics aria-label="待处理字段"></section>',
     "</div>",
     '<div class="panel manual-panel" data-panel="manual" hidden>',
+    '<div class="manual-modes"><button type="button" data-manual-mode="semi" aria-pressed="false">半自动</button><button class="active" type="button" data-manual-mode="manual" aria-pressed="true">手动</button></div>',
+    '<div class="semi-panel" data-manual-view="semi" hidden>',
+    '<section class="settings"><strong>只填写选定分区</strong><small>先展开网页中需要填写的部分，再选择网页大标题和对应简历分区。字段含义或经历归属不明确时跳过。</small>',
+    '<button type="button" data-pick-section>选择 / 重选网页大标题</button><span data-page-section>尚未选择网页分区</span>',
+    '<label>简历分区<select data-source-section><option value="">请选择</option>' + RESUME_SCHEMA.map(section => `<option value="${escapeHtml(section.id)}">${escapeHtml(section.title)}</option>`).join("") + '</select></label>',
+    '<label data-record-choice hidden>简历记录<select data-source-record><option value="">全部可匹配记录</option></select></label>',
+    '<small>一次只能编辑一条经历时，请选择对应的第几条记录；填写后自行保存，再打开下一条。不会自动新增记录、上传附件或切换步骤。</small>',
+    '<label>每项间隔<select data-section-delay><option value="0">0 ms</option><option value="100" selected>100 ms</option><option value="200">200 ms</option><option value="300">300 ms</option></select></label>',
+    '<label class="check"><input type="checkbox" data-section-overwrite><span>覆盖所选分区的已有内容</span></label></section>',
+    '<section class="status-card"><div class="status-line"><span class="status-dot" data-status-dot></span><strong data-status>等待开始</strong><span data-progress>0 / 0</span></div><div class="progress"><span data-progress-bar></span></div><small data-section-run></small><p class="current" data-current></p><p class="result" data-result></p></section>',
+    '<div class="actions"><button class="primary" type="button" data-section-start disabled>填写所选分区</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div>',
+    '<p class="section-unused" data-section-unused></p><section class="settings diagnostics" data-diagnostics aria-label="分区待处理字段"></section></div>',
+    '<div class="manual-content" data-manual-view="manual">',
     '<div class="manual-tip"><span data-selected-target>尚未选择网页输入框</span><small>先点击要填写的输入框，再直接点击前面的字段标题定位资料；单击资料值复制，双击资料即可填入</small></div>',
     '<div class="resume-layout"><nav class="resume-nav" data-resume-nav></nav><main class="resume-preview" data-resume-preview></main></div>',
-    "</div>",
+    "</div></div>",
     '<div class="panel bookmarks-panel" data-panel="bookmarks" hidden>',
     '<div class="bm-form">',
     '<div class="bm-row"><label><span>公司</span><input data-bm-company placeholder="识别失败时请手动填写公司"></label><label><span>岗位</span><input data-bm-position placeholder="投递岗位"></label></div>',
@@ -1040,6 +1147,12 @@ function bindPageRoots() {
     trackedPageRoots.add(pageRoot);
     pageRoot.addEventListener("focusin", trackPageTarget, true);
     pageRoot.addEventListener("pointerdown", trackPageTarget, true);
+    pageRoot.addEventListener("pointerdown", interceptSectionPointer, true);
+    pageRoot.addEventListener("mousedown", interceptSectionPointer, true);
+    pageRoot.addEventListener("keydown", event => {
+      if (pickingSection && event.key === "Escape") { pickingSection = false; setMessage("已取消选标题。"); applyStatus(engine.publicStatus()); }
+    }, true);
+    pageRoot.addEventListener("click", trackSectionPick, true);
     pageRoot.addEventListener("click", trackFieldTitleClick, true);
   }
 }
@@ -1054,6 +1167,7 @@ function styles() {
     ".panel{flex:1;min-height:0;background:var(--bg)}.panel[hidden]{display:none}.auto-panel{padding:16px;overflow:auto}.status-card,.settings{padding:14px;background:#fff;border:1px solid var(--line);border-radius:13px}.status-line{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}.status-line strong{font-size:14px}[data-progress]{color:var(--muted);font-size:12px}.status-dot{width:9px;height:9px;background:#98a2b3;border-radius:50%}.status-dot.running{background:var(--blue);box-shadow:0 0 0 4px #e9edff}.status-dot.paused{background:#e9a23b}.status-dot.reviewing{background:#e6a23c;box-shadow:0 0 0 4px #fff4d9}.status-dot.completed{background:#20a464}.status-dot.stopped{background:#d74c4c}.progress{height:7px;margin:12px 0 10px;overflow:hidden;background:#edf0f5;border-radius:999px}.progress span{display:block;width:0;height:100%;background:var(--blue);border-radius:inherit;transition:width .25s}.current{min-height:38px;margin:0;color:#475467}.result{margin:8px 0 0;color:var(--muted);font-size:12px}.settings{display:grid;gap:12px;margin-top:10px}.settings label,.ai-state,.attachment-state{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#344054}.settings select{padding:6px 8px;background:#fff;border:1px solid #d7deea;border-radius:8px}.settings .check{justify-content:flex-start}.check input{accent-color:var(--blue)}.attachment-state{padding-top:10px;border-top:1px solid #edf0f5}.attachment-state b{max-width:205px;overflow:hidden;color:#7a8496;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.ai-state{padding-top:10px;border-top:1px solid #edf0f5}.ai-state b{color:#7a8496;font-size:11px}.ai-state b.enabled{color:#176b43}",
     ".review-card{display:grid;gap:9px;margin-top:10px;padding:14px;background:#fffdf5;border:1px solid #f0dfba;border-radius:13px}.review-card[hidden]{display:none}.review-heading,.review-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}.review-heading strong{color:#875b0b;font-size:13px}.review-heading span{color:#9b7a3a;font-size:11px}.review-warning{display:grid;gap:3px;padding:9px 10px;color:#6e4a00;background:#fff4cf;border:1px solid #e8c976;border-radius:9px;font-size:10px;line-height:1.5}.review-warning strong{color:#754b00;font-size:11px}.review-warning span{color:#765f2f}.review-card h3{margin:0;color:#344054;font-size:13px}.review-fields{display:grid;gap:6px}.review-fields div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:6px 8px;background:#fff;border:1px solid #f2e8cf;border-radius:8px}.review-fields span{overflow:hidden;color:#8b7350;font-size:10px;text-overflow:ellipsis;white-space:nowrap}.review-fields strong{overflow:hidden;color:#26354f;font-size:10px;text-overflow:ellipsis;white-space:nowrap}.review-card button{padding:7px 9px;color:#795e2c;background:#fff;border:1px solid #e6d4a9;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700}.review-card button:hover{border-color:#cba85f;background:#fff9e8}.review-card button:disabled{color:#b9aa8b;background:#f7f3e9;border-color:#eadfc8;cursor:not-allowed}.review-continue{width:100%;color:#fff!important;background:var(--blue)!important;border-color:var(--blue)!important}",
     ".actions{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;margin-top:12px}.actions button{padding:10px 8px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:9px;cursor:pointer;font-weight:700}.actions .primary{color:#fff;background:var(--blue);border-color:var(--blue)}.actions button:disabled{color:#98a2b3;background:#eef1f5;cursor:not-allowed}",
+    ".manual-modes{display:flex;gap:6px;padding:8px 14px;background:#fff}.manual-modes button,[data-pick-section]{padding:7px 12px;border:1px solid #d7deea;border-radius:8px;background:#fff;cursor:pointer;color:#475467}.manual-modes button.active{color:var(--blue);background:#edf2ff;border-color:#b9c8f6}.manual-content{display:flex;flex-direction:column;flex:1;min-height:0}.manual-content[hidden],.semi-panel[hidden],[data-record-choice][hidden]{display:none}.semi-panel{padding:0 14px 14px;overflow:auto;flex:1;min-height:0}.semi-panel .status-card{margin-top:10px}.semi-panel small{color:var(--muted)}.section-unused{font-size:11px;color:#875b0b;overflow-wrap:anywhere}",
     ".manual-panel{display:flex;flex-direction:column;overflow:hidden}.manual-tip{display:flex;align-items:flex-start;flex-direction:column;gap:2px;padding:9px 14px;background:#fff8e8;border-bottom:1px solid #f0dfba}.manual-tip span{color:#875b0b;font-weight:750}.manual-tip span.selected{color:#176b43}.manual-tip small{color:#8b7350}.resume-layout{display:grid;grid-template-columns:82px minmax(0,1fr);flex:1;min-height:0}.resume-nav{padding:8px 4px;overflow:auto;background:#f8f9fc;border-right:1px solid var(--line)}.resume-nav button{display:grid;width:100%;padding:7px 5px;overflow:hidden;color:#475467;background:transparent;border:0;border-radius:7px;cursor:pointer;font-size:10px;text-align:left}.resume-nav button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.resume-nav button:hover,.resume-nav button.active{color:var(--blue);background:#edf2ff}.resume-nav button.unused{color:#9a5b00;background:#fff5df}.resume-nav b{display:none;margin-top:2px;color:#b26a00;font-size:8px;line-height:1.2}.resume-nav button.unused b{display:block}.resume-preview{padding:8px;overflow:auto;scroll-behavior:smooth}.resume-section{margin:0 0 9px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:10px;scroll-margin-top:8px}.resume-section h3{display:flex;align-items:center;justify-content:space-between;margin:0 0 7px;font-size:12px}.resume-section h3 span{color:#98a2b3;font-size:9px;font-weight:600}.resume-item+.resume-item{margin-top:8px;padding-top:8px;border-top:1px dashed #dce3ee}.resume-item-title{margin:0 0 5px;color:#7a8496;font-size:9px;font-weight:750}.value-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.manual-value{min-width:0;padding:6px;background:#f8faff;border:1px solid #e1e7f3;border-radius:7px;cursor:pointer;text-align:left}.manual-value:hover{border-color:#9db1f2;background:#f0f4ff}.manual-value.matched-title{border-color:#3157d5;background:#eaf0ff;box-shadow:0 0 0 3px rgba(49,87,213,.16)}.manual-value.unused-entry{border-color:#e7b65e;background:#fff8e8}.manual-value.filling{opacity:.55}.manual-value.filled{border-color:#5ec48d;background:#effbf4}.manual-value.copied{border-color:#5ec48d;background:#effbf4}.value-label,.manual-value strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.value-label{margin-bottom:1px;color:#667085;font-size:10px;font-weight:700}.manual-value strong{color:#26354f;font-size:9px;font-weight:600}.custom-manual-section .value-list{grid-template-columns:1fr}.custom-manual-section .manual-value strong{white-space:normal;overflow-wrap:anywhere;word-break:break-word}.empty-section{padding:7px;color:#98a2b3;background:#fafbfc;border-radius:7px;font-size:10px;text-align:center}.empty-profile{display:grid;place-items:center;align-content:center;height:100%;color:#98a2b3}.empty-profile strong{color:#475467;font-size:13px}.empty-profile span{margin-top:4px;font-size:10px}",
     ".bookmarks-panel{display:flex;flex-direction:column;overflow:hidden}.bm-form{display:grid;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid var(--line)}.bm-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bm-form label{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form input,.bm-form select{width:100%;padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-form input:focus,.bm-form select:focus{outline:none;border-color:#9db1f2;box-shadow:0 0 0 3px rgba(49,87,213,.12)}.bm-form-actions{display:flex;align-items:center;gap:8px;margin-top:2px}.bm-form-actions .primary{padding:8px 12px;color:#fff;background:var(--blue);border:0;border-radius:8px;cursor:pointer;font-weight:750}.bm-form-actions button:not(.primary){padding:8px 10px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:8px;cursor:pointer;font-weight:700}.bm-form-actions span{margin-left:auto;color:#98a2b3;font-size:10px}.bm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;padding:10px 14px 8px}.bm-toolbar input,.bm-toolbar select{padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-toolbar input:focus,.bm-toolbar select:focus{outline:none;border-color:#9db1f2}.bm-list{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start;padding:0 14px 12px}.bm-item{display:grid;gap:4px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:10px}.bm-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bm-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bm-status{flex:0 0 auto;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:750}.bm-status.s-collected{color:#6d4fe0;background:#efe9ff}.bm-status.s-submitted{color:#3056d3;background:#eef2ff}.bm-status.s-screening{color:#0f766e;background:#e6f7f4}.bm-status.s-assessment{color:#9a5b00;background:#fdf3e0}.bm-status.s-interview{color:#7c3aed;background:#f3edff}.bm-status.s-offer{color:#157f4c;background:#e9faf1}.bm-sub{color:#475467;font-size:10px}.bm-meta{color:#98a2b3;font-size:9px;overflow-wrap:anywhere}.bm-note{padding:6px;color:#5b6472;background:#f8f9fc;border-radius:7px;font-size:10px}.bm-actions{display:flex;gap:6px;margin-top:2px}.bm-actions button{padding:4px 9px;color:#475467;background:#fff;border:1px solid #dbe3f3;border-radius:7px;cursor:pointer;font-size:10px;font-weight:650}.bm-actions button.armed,.bm-actions button.danger:hover{color:#b23b3b;border-color:#f0c9c9;background:#fdf4f4}.bm-empty{padding:18px 10px;color:#98a2b3;background:#fff;border:1px dashed #d7deea;border-radius:10px;font-size:11px;text-align:center}",
     ".bm-types{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.bm-type{padding:2px 6px;color:#3056d3;background:#eef2ff;border-radius:999px;font-size:9px;font-weight:700}",
@@ -1073,6 +1187,7 @@ async function show() {
     : "未选择（编辑资料页添加）";
   await loadAiStatus();
   renderManualProfile();
+  renderSourceRecords();
   void refreshBookmarks();
   applyStatus(engine.publicStatus());
   window.clearInterval(pollTimer);
@@ -1082,6 +1197,8 @@ async function show() {
 }
 
 function hide() {
+  pickingSection = false;
+  sectionHighlightCleanup();
   if (!host) return;
   host.style.display = "none";
   window.clearInterval(pollTimer);

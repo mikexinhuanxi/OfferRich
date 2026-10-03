@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.11.0": Object.freeze({
+    title: "按分区半自动填写", date: "2026-10-03",
+    summary: "手动填写页新增半自动模式，由用户选择网页与简历的大标题，只处理当前分区。",
+    items: Object.freeze([
+      "半自动选择网页大标题和对应简历分区，字段匹配、顺序填写、纠正和重试都限定在所选范围。",
+      "一次只能编辑一条经历时可指定第几条简历记录；填完请检查并自行保存，再打开下一部分。半自动不自动新增、上传、保存或切换步骤。",
+      "分区变化停止并要求重新选择；含义冲突、经历归属不明确和网页未确认的控件保守跳过，展示原因与未使用资料。原有手动复制、双击填写和自动模式保留。"
+    ])
+  }),
   "1.10.7": Object.freeze({
     title: "通用选择控件与日期格式修复", date: "2026-10-03",
     summary: "补充隐藏编码选择控件的结构识别，按关联声明填写日期格式。",
@@ -268,6 +277,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.11.0') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.7').items]
+  };
   if (normalizedVersion === '1.10.7') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.6').items]

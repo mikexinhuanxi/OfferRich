@@ -85,7 +85,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {selectSection, startSection, scopedEntries, scopedTargets, validateSectionScope, beforeWrite, sectionContains, proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -1696,4 +1696,151 @@ test('隐藏编码控件已有值保护和停止阻止任何后续点击', async
   const controller = new AbortController(); controller.abort();
   await assert.rejects(h.api.fillTarget(target, { value: '乙', fieldType: 'select' }, { controller }), error => error.name === 'AbortError');
   assert.equal(f.trigger.clicks, 0); assert.equal(f.input.value, '1');
+});
+
+
+function sectionHarness() {
+  const h = harness(); const doc = h.context.document;
+  doc.body.tagName = 'BODY';
+  doc.querySelectorAll = selector => doc.body.querySelectorAll(selector);
+  function block(title, labels, headingTag = 'H2') {
+    const container = new h.Element();
+    const heading = new h.Element(); heading.tagName = headingTag; heading.textContent = title;
+    container.append(heading);
+    const inputs = labels.map(label => { const input = new h.Input({ 'aria-label': label }); container.append(input); return input; });
+    doc.body.append(container); return { container, heading, inputs };
+  }
+  async function finish() {
+    for (let i = 0; i < 2500 && ['running', 'preparing'].includes(h.api.runtime.status); i++) await Promise.resolve();
+    assert.equal(h.api.runtime.status, 'completed', JSON.stringify(h.api.publicStatus().failedFields));
+  }
+  return { ...h, block, finish };
+}
+test('半自动仅填写选中的网页实例和简历分区，诊断与未使用资料也受限', async () => {
+  const h = sectionHarness();
+  const a = h.block('基本信息', ['姓名', '手机号', '不支持的说明']);
+  const b = h.block('基本信息', ['姓名']);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ basicInfo: { name: '测试姓名', phone: '13800000000' }, education: [{ schoolName: '其他分区' }] },
+    { selectionId: selected.id, sectionId: 'basicInfo', delay: 0, autoUpload: true });
+  await h.finish();
+  assert.equal(a.inputs[0].value, '测试姓名'); assert.equal(a.inputs[1].value, '13800000000');
+  assert.equal(b.inputs[0].value, ''); assert.equal(a.inputs[2].value, '');
+  const status = h.api.publicStatus();
+  assert.equal(status.filled, 2); assert.equal(status.fields.length, 1);
+  assert.ok(status.fieldChoices.every(choice => choice.key.startsWith('basicInfo.')));
+  assert.ok(status.unusedEntries.every(entry => entry.sectionId === 'basicInfo'));
+  assert.match(status.currentLabel, /自行保存/);
+  assert.equal(h.api.runtime.options.autoUpload, false);
+});
+test('半自动接受未知网页标题的用户对应关系，但不跨越同级大标题', async () => {
+  const h = sectionHarness(); const a = h.block('个人资料编辑', ['姓名']);
+  const boundary = new h.Element(); boundary.tagName = 'H2'; boundary.textContent = '下一部分';
+  const outside = new h.Input({ 'aria-label': '手机号' }); a.container.append(boundary); a.container.append(outside);
+  const selected = h.api.selectSection(a.heading);
+  assert.equal(selected.controls, 1);
+  await h.api.startSection({ basicInfo: { name: '本部分', phone: '13800000000' } }, { selectionId: selected.id, sectionId: 'basicInfo' });
+  await h.finish(); assert.equal(a.inputs[0].value, '本部分'); assert.equal(outside.value, '');
+});
+test('半自动显式选第2条经历，不新增、不保存、不写另一资料记录', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称', '专业']);
+  const add = new h.Element(); add.tagName = 'BUTTON'; add.textContent = '新增'; a.container.append(add);
+  const save = new h.Element(); save.tagName = 'BUTTON'; save.textContent = '保存'; a.container.append(save);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ education: [{ schoolName: '第一所', major: '第一专业' }, { schoolName: '第二所', major: '第二专业' }] },
+    { selectionId: selected.id, sectionId: 'education', recordIndex: 1 });
+  await h.finish();
+  assert.equal(a.inputs[0].value, '第二所'); assert.equal(a.inputs[1].value, '第二专业');
+  assert.equal(add.clicks, 0); assert.equal(save.clicks, 0);
+  assert.ok(h.api.publicStatus().fieldChoices.every(choice => choice.key.startsWith('education.1.')));
+});
+test('半自动分区保留已有值，只有显式覆盖才重写', async () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); a.inputs[0].value = '网页已有姓名';
+  const selected = h.api.selectSection(a.heading);
+  const profile = { basicInfo: { name: '本地姓名' } };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'basicInfo' }); await h.finish();
+  assert.equal(a.inputs[0].value, '网页已有姓名');
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'basicInfo', overwrite: true }); await h.finish();
+  assert.equal(a.inputs[0].value, '本地姓名');
+});
+test('半自动不覆盖已知标题的冲突选择，拒绝自定义信息和空资料', async () => {
+  const h = sectionHarness(); const a = h.block('项目经历', ['项目名称']); const selected = h.api.selectSection(a.heading);
+  await assert.rejects(h.api.startSection({ education: [{ schoolName: '学校' }] }, { selectionId: selected.id, sectionId: 'education' }), /含义冲突/);
+  await assert.rejects(h.api.startSection({}, { selectionId: selected.id, sectionId: 'customInfo' }), /有效的简历分区/);
+  await assert.rejects(h.api.startSection({}, { selectionId: selected.id, sectionId: 'project' }), /没有可自动填写/);
+  assert.equal(a.inputs[0].value, '');
+});
+test('半自动不把字段标题、导航标题或未展开分区当作可填范围', () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']);
+  assert.throws(() => h.api.selectSection(a.inputs[0]), /大标题/);
+  const nav = new h.Element(); nav.tagName = 'NAV'; a.container.children.splice(0, 1); nav.append(a.heading); a.container.append(nav);
+  assert.throws(() => h.api.selectSection(a.heading), /导航/);
+  const empty = h.block('教育经历', []);
+  assert.throws(() => h.api.selectSection(empty.heading), /边界/);
+});
+test('半自动标题替换、移动及同级边界变化均停止，不自动改选整页', async () => {
+  for (const change of ['detach', 'move', 'boundary', 'rename']) {
+    const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); const selected = h.api.selectSection(a.heading);
+    if (change === 'detach') a.heading.isConnected = false;
+    if (change === 'move') { const other = new h.Element(); a.container.append(other); a.heading.parentElement = other; }
+    if (change === 'boundary') { const next = new h.Element(); next.tagName = 'H2'; next.textContent = '下一部分'; a.container.append(next); }
+    if (change === 'rename') a.heading.textContent = '教育经历';
+    await assert.rejects(h.api.startSection({ basicInfo: { name: '不应填写' } }, { selectionId: selected.id, sectionId: 'basicInfo' }), /分区已变化/);
+    assert.equal(a.inputs[0].value, '');
+  }
+});
+test('半自动异步写入前复查选中分区，目标移出后拒绝写入', async () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); const b = h.block('基本信息', ['姓名']);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ basicInfo: { name: '本分区' } }, { selectionId: selected.id, sectionId: 'basicInfo' }); await h.finish();
+  const scope = h.api.runtime.options.sectionScope;
+  a.container.children.splice(a.container.children.indexOf(a.inputs[0]), 1); b.container.append(a.inputs[0]); a.inputs[0].value = '';
+  await assert.rejects(h.api.fillTarget(h.target(a.inputs[0]), { value: '不能越界', fieldType: 'text' }, { sectionScope: scope }), /移出所选分区/);
+  assert.equal(a.inputs[0].value, '');
+});
+test('半自动单项重试也不能逃出所选网页和简历分区', async () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); const b = h.block('基本信息', ['手机号']);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ basicInfo: { name: '本分区', phone: '13800000000' } }, { selectionId: selected.id, sectionId: 'basicInfo' }); await h.finish();
+  const target = h.api.collectTargets().find(target => target.element === b.inputs[0]);
+  await assert.rejects(h.api.retryField(target.key), /结构已变化/);
+  assert.equal(b.inputs[0].value, '');
+});
+test('半自动不把更深层的其他经历标题内字段归入所选分区', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称']);
+  const nested = new h.Element(); nested.tagName = 'H3'; nested.textContent = '项目经历'; a.container.append(nested);
+  const outside = new h.Input({ 'aria-label': '学校名称' }); a.container.append(outside);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ education: [{ schoolName: '正确学校' }] }, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(a.inputs[0].value, '正确学校'); assert.equal(outside.value, '');
+});
+test('半自动选择期间不允许抢占运行中的任务，停止后可重新选择', () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']);
+  h.api.runtime.status = 'running'; assert.throws(() => h.api.selectSection(a.heading), /先停止/);
+  h.api.stop(); assert.equal(h.api.selectSection(a.heading).title, '基本信息');
+});
+
+
+test('半自动不从所选范围外借字段标签猜填无标题控件', async () => {
+  const h = sectionHarness();
+  const outsideLabel = new h.Element(); outsideLabel.tagName = 'LABEL'; outsideLabel.textContent = '姓名'; h.context.document.body.append(outsideLabel);
+  const a = h.block('当前资料编辑', ['']);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ basicInfo: { name: '不应猜填' } }, { selectionId: selected.id, sectionId: 'basicInfo' }); await h.finish();
+  assert.equal(a.inputs[0].value, '');
+  assert.equal(h.api.publicStatus().fields.length, 1);
+});
+test('半自动选定标题后切换SPA路由必须重新选择', async () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); const selected = h.api.selectSection(a.heading);
+  h.context.location.href = 'https://example.test/apply#/next';
+  await assert.rejects(h.api.startSection({ basicInfo: { name: '不应填写' } }, { selectionId: selected.id, sectionId: 'basicInfo' }), /分区已变化/);
+  assert.equal(a.inputs[0].value, '');
+});
+test('仅有隐藏编码选择控件的分区也能选择，不要求原生可见输入', () => {
+  const h = sectionHarness(); const fixture = proxyFixture(h);
+  const heading = new h.Element(); heading.tagName = 'H2'; heading.textContent = '基本信息';
+  const container = fixture.root.parentElement;
+  container.children.unshift(heading); heading.parentElement = container;
+  const selected = h.api.selectSection(heading);
+  assert.equal(selected.controls, 1);
 });
