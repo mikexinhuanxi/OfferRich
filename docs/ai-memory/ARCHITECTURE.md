@@ -38,7 +38,7 @@
 10. 手动填写由选中的网页目标驱动，浮窗用 `RESUME_EDITOR_SCHEMA` 和 `buildProfileEntries(..., { includeEditorOnly: true })` 生成资料预览；点击网页控件只记录待填写目标，只有直接点击控件前面的字段标题才匹配、定位并高亮具体资料行。单击资料按钮复制值，只有双击资料按钮才执行网页写入。`CUSTOM_RESUME_SECTION` 只以手动模式显式进入浮窗预览，不进入网页自动填写或 AI 上下文。
 11. 用户在浮窗选择本次使用 AI 后，规则无法确定的大标题和字段由 `background.js` 调用本地代理或已授权的阿里云百炼兼容接口；大标题映射阈值高于字段映射，且只补充规则未唯一确认的分区。上传复核后重新构建当前页面上下文并请求，不复用上传前映射；结果在本地缓存。
 12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
-13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。点击卡片主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
+13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。有投递链接的卡牌标题用原生链接在新标签页打开页面；点击卡片其他主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
 14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
 15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，展示更新日志弹窗，用户确认后删除待展示记录。
 

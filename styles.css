@@ -382,6 +382,9 @@ body.about-view-active .back-to-top { display: none !important; }
 .stage-avatar { display: grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; background: #efe9ff; color: #6d4fe0; border-radius: 11px; font-size: 15px; font-weight: 800; }
 .stage-card-titles { flex: 1; min-width: 0; }
 .stage-card-titles strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.stage-card-title-link { color: inherit; text-decoration: none; cursor: pointer; }
+.stage-card-title-link:hover { color: var(--primary); text-decoration: underline; }
+.stage-card-title-link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: 3px; }
 .stage-card-titles span { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #667085; font-size: 12px; }
 .card-menu-wrap { position: relative; flex: 0 0 auto; }
 .stage-card-more { display: grid; place-items: center; width: 26px; height: 26px; color: #98a2b3; background: transparent; border: 0; border-radius: 7px; cursor: pointer; font-size: 15px; font-weight: 800; letter-spacing: 1px; line-height: 1; }

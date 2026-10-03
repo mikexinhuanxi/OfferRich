@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.12.1": Object.freeze({
+    title: "投递卡牌标题直达页面", date: "2026-10-03",
+    summary: "将已有的打开页面操作接到投递记录卡牌标题，点击即可打开投递链接。",
+    items: Object.freeze([
+      "投递记录看板中，有投递链接的卡牌标题可直接点击，在新标签页打开对应页面；也支持键盘及浏览器链接操作。",
+      "点击卡牌其他区域仍打开编辑面板，没有链接的标题保持原有行为；菜单中的打开页面、卡牌拖动和记录存储继续保留。"
+    ])
+  }),
   "1.12.0": Object.freeze({
     title: "网页浮窗小球", date: "2026-10-03",
     summary: "在网页上直接打开填写面板，减少反复点击浏览器扩展图标。",
@@ -286,6 +294,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.12.1') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.12.0').items]
+  };
   if (normalizedVersion === '1.12.0') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.11.0').items]

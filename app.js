@@ -1494,7 +1494,7 @@ function renderCard(bookmark) {
       <div class="stage-card-head">
         <span class="stage-avatar">${escapeHtml(company.charAt(0))}</span>
         <div class="stage-card-titles">
-          <strong>${escapeHtml(title)}</strong>
+          <strong>${bookmark.url ? `<a class="stage-card-title-link" href="${escapeHtml(bookmark.url)}" target="_blank" rel="noopener noreferrer" draggable="false" title="打开投递页面">${escapeHtml(title)}</a>` : escapeHtml(title)}</strong>
           ${bookmark.position ? `<span>${escapeHtml(company)}</span>` : ""}
         </div>
         <div class="card-menu-wrap">
