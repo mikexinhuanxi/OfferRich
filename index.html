@@ -105,6 +105,15 @@
             <p class="attachment-hint" data-page-node-id="TuDLmQUStMAS3ivxJXU0Mk">浏览器出于安全限制不能通过粘贴路径读取文件；如果你只有电脑中的地址，可在网页上传时由我协助打开文件选择器并选中它。</p>
           </section>
 
+          <section class="ai-settings-card" aria-labelledby="floating-ball-title">
+            <div class="ai-settings-heading">
+              <h2 id="floating-ball-title">网页浮窗小球</h2>
+              <label class="ai-switch"><input id="floating-ball-enabled" type="checkbox" /><span>自动显示</span></label>
+            </div>
+            <p class="ai-description">点击小球打开填写面板，关闭面板后收回小球。小球可以拖动，松手自动贴边。</p>
+            <p class="ai-description" id="floating-ball-status" role="status">正在读取设置…</p>
+          </section>
+
           <section class="ai-settings-card" aria-labelledby="ai-settings-title" data-page-node-id="qfLPOyH2mxqncZIkL3RKQz">
           <div class="ai-settings-heading" data-page-node-id="dnF4qeT8wrz89FyiEH9sD9">
             <div data-page-node-id="yvAaCqxecQInVye5O65cW3">
@@ -475,6 +484,8 @@
     <script defer src="./company-bookmarks.js"></script>
     <script defer src="./ai-permissions.js"></script>
     <script defer src="./about-effects.js"></script>
+    <script defer src="./message-protocol.js"></script>
+    <script defer src="./floating-ball-settings.js"></script>
     <script defer src="./app.js"></script>
   </body>
 </html>

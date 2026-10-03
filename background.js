@@ -4,6 +4,7 @@ const { isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPerm
 const { UPDATE_LOG_STORAGE_KEY, getUpdateLog } = globalThis.OfferUpdateLog;
 const SCRIPT_FILES = [
   "message-protocol.js",
+  "content/floating-ball.js",
   "attachment-schema.js",
   "resume-schema.js",
   "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js",
@@ -13,6 +14,50 @@ const SCRIPT_FILES = [
   "content/floating-ui.js"
 ];
 const AI_CONFIG_KEY = "offerAiConfig";
+const BALL_ENABLED_KEY = "offerFloatingBallEnabled";
+const BALL_SCRIPT_ID = "offerrich-floating-ball";
+const BALL_ORIGINS = ["http://*/*", "https://*/*"];
+const BALL_FILES = ["message-protocol.js", "content/floating-ball.js"];
+let ballSyncQueue = Promise.resolve();
+
+function syncFloatingBall(injectExisting = false) {
+  const work = async () => {
+    const stored = await storageGet([BALL_ENABLED_KEY]);
+    const granted = await chromeCall(done => chrome.permissions.contains({ origins: BALL_ORIGINS }, done));
+    const enabled = stored[BALL_ENABLED_KEY] === true && granted;
+    const scripts = await chromeCall(done => chrome.scripting.getRegisteredContentScripts({ ids: [BALL_SCRIPT_ID] }, done));
+    if (!enabled && scripts.length) {
+      await chromeCall(done => chrome.scripting.unregisterContentScripts({ ids: [BALL_SCRIPT_ID] }, done));
+    } else if (enabled && !scripts.length) {
+      await chromeCall(done => chrome.scripting.registerContentScripts([{
+        id: BALL_SCRIPT_ID, matches: BALL_ORIGINS,
+        excludeMatches: ["https://chromewebstore.google.com/*", "https://chrome.google.com/webstore/*", "https://microsoftedge.microsoft.com/*"],
+        js: BALL_FILES, runAt: "document_idle", allFrames: false, persistAcrossSessions: true
+      }], done));
+    }
+    if (!granted && stored[BALL_ENABLED_KEY] === true) await storageSet({ [BALL_ENABLED_KEY]: false });
+    if (enabled && injectExisting) {
+      const tabs = await chromeCall(done => chrome.tabs.query({}, done));
+      await Promise.allSettled(tabs.filter(tab => tab.id && isFillableUrl(tab.url)).map(tab =>
+        chromeCall(done => chrome.scripting.executeScript({ target: { tabId: tab.id }, files: BALL_FILES }, done))));
+    }
+    return { enabled };
+  };
+  const result = ballSyncQueue.then(work);
+  ballSyncQueue = result.catch(error => console.warn("OfferRich 网页小球设置失败：", error));
+  return result;
+}
+
+if (chrome.scripting.registerContentScripts) {
+  void syncFloatingBall();
+  chrome.runtime.onStartup?.addListener(() => void syncFloatingBall());
+  chrome.runtime.onInstalled.addListener(() => void syncFloatingBall());
+  chrome.permissions.onAdded.addListener(() => void syncFloatingBall());
+  chrome.permissions.onRemoved.addListener(() => void syncFloatingBall());
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[BALL_ENABLED_KEY]) void syncFloatingBall();
+  });
+}
 const AI_CACHE_KEY = "offerAiMappingCache";
 const GATE_POPUP = "popup/unsupported.html";
 const DEFAULT_AI_SERVICE_URL = "http://127.0.0.1:8787/v1/field-mappings";
@@ -340,6 +385,15 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 globalThis.OfferMessages.listen({
+  async OFFER_FLOATING_BALL_SYNC(_message, sender) {
+    if (sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL("index.html")) throw new Error("请在设置页修改网页小球。");
+    return syncFloatingBall(true);
+  },
+  async OFFER_FLOATING_BALL_OPEN(_message, sender) {
+    if (!sender.tab?.id || sender.frameId !== 0 || !isFillableUrl(sender.url)) throw new Error("当前页面无法打开填写面板。");
+    await injectAndToggleFloatingUi(sender.tab.id, true);
+    return { visible: true };
+  },
   async OFFER_OPEN_OPTIONS() { await chrome.runtime.openOptionsPage(); return {}; },
   async OFFER_AI_MATCH(message) { return { ok: true, ...await matchFieldsWithAi(message.context) }; },
   async OFFER_AI_STATUS() {

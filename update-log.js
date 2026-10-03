@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.12.0": Object.freeze({
+    title: "网页浮窗小球", date: "2026-10-03",
+    summary: "在网页上直接打开填写面板，减少反复点击浏览器扩展图标。",
+    items: Object.freeze([
+      "新增可拖动、自动贴边并记住位置的浮窗小球；点击打开面板，关闭面板后收回小球，拖动不会误打开。",
+      "编辑简历页新增自动显示开关，首次开启需授权网站访问；之后新网页自动显示小球，可随时关闭。未开启时仍可通过扩展图标打开当前网页面板并保留小球入口。",
+      "自动出现的小球只加载入口；点击后才加载填写模块，不自动读取简历、开始填写、上传或提交。"
+    ])
+  }),
   "1.11.0": Object.freeze({
     title: "按分区半自动填写", date: "2026-10-03",
     summary: "手动填写页新增半自动模式，由用户选择网页与简历的大标题，只处理当前分区。",
@@ -277,6 +286,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.12.0') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.11.0').items]
+  };
   if (normalizedVersion === '1.11.0') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.7').items]

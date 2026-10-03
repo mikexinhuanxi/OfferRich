@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.11.0";
+const FLOATING_UI_VERSION = "1.12.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -1179,6 +1179,7 @@ function styles() {
 async function show() {
   create();
   host.style.display = "block";
+  globalThis.OfferFloatingBall?.setPanelVisible(true);
   profile = await loadProfile();
   const attachments = await loadAttachments();
   const selectedAttachments = Object.values(attachments).filter((attachment) => attachment?.name);
@@ -1201,6 +1202,7 @@ function hide() {
   sectionHighlightCleanup();
   if (!host) return;
   host.style.display = "none";
+  globalThis.OfferFloatingBall?.setPanelVisible(false);
   window.clearInterval(pollTimer);
 }
 

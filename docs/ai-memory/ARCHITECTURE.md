@@ -10,7 +10,8 @@
 | `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
 | `update-log.js` | 当前版本更新内容和待展示更新日志的存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
 | `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
-| `background.js` | 点击插件图标后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
+| `background.js` | 小球可选脚本注册、点击入口后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
+| `content/floating-ball.js` / `floating-ball-settings.js` | 不读简历的轻量入口、拖动贴边与位置存储、设置页用户手势授权 | background、manifest、floating-ui、小球回归 |
 | `message-protocol.js` | 后台、浮窗、旧 popup 和恢复页共用的请求/响应协议；请求期限、身份校验、异常和重复请求保护 | 两处注入清单、popup HTML、启动与协议回归 |
 | `content/matcher.js` | 网页控件候选生成、别名/上下文匹配、重复资料展开 | schema、匹配测试 |
 | `content/content.js` | 控件检测、分区监听/局部采集与全局匹配、上传后页面变化复核、区域定位/高亮、双端分区范围选择、顺序执行、已有值判断、原生/组件控件填写 | matcher、附件 schema、匹配测试 |
@@ -26,7 +27,7 @@
 1. 设置页从 `RESUME_EDITOR_SCHEMA` 生成编辑控件；它包含 `RESUME_SCHEMA` 的在线字段和唯一的 `CUSTOM_RESUME_SECTION` 本地分区。简历、附件、AI 配置和投递记录保存到 `chrome.storage.local`。
 2. 多份简历保存在 `offerResumeProfiles`（`{ activeResumeId, defaultResumeId, items: [{ id, name, locked, createdAt, updatedAt, profile }] }`），由 `resume-library.js` 负责读写。`defaultResumeId` 决定网页填写使用哪一份，`activeResumeId` 只是设置页正在查看/编辑的一份；`offerResumeProfile` 始终保存默认简历的资料快照，设置页保存、设为默认或删除默认简历后立即同步，因此内容脚本和弹窗不需要改动。升级时若只有旧的单份快照，`ensureLibrary()` 会把它迁移成清单中的“我的简历”，并同时作为默认简历。
 2a. 编辑简历页的“导出当前”从 `activeResumeId` 对应项构造 `offerrich-resume` / 版本 1 JSON 包，通过浏览器 Blob 下载到本地；“导入 JSON”先校验格式、版本和名称，再用 `mergeStoredState()` 投影到当前 schema，按 JSON 名称导入为新增未上锁简历并切换 `activeResumeId`。导入不会覆盖原清单项，不调用默认快照同步，也不读取或写入附件、AI 配置和投递记录。
-3. 用户点击扩展图标后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。
+3. 用户点击扩展图标或网页小球后，`background.js` 只向当前标签页按需注入匹配、内容和浮窗脚本。小球自动显示默认关闭；设置页用户手势申请可选 `http://*/*` / `https://*/*` 权限，再启用 `offerFloatingBallEnabled`。后台串行同步持久动态脚本（只含协议和小球，顶层主框架），首次开启向现有普通网页注入入口；重启恢复、关闭及权限撤销同步注册与开关。位置仅保存 `offerFloatingBallPosition` 的 side/ratio，不保存网页或资料。
 4. 默认浮窗入口注入当前页面的主框架；`content/content.js` 通过 page-dom 扫描主页面、可访问同源 iframe 和开放 Shadow DOM，统一转换到主页面视觉坐标（旧 popup 保留独立 frame 选择），`content/matcher.js` 根据标签、占位文案、`name`、`id`、ARIA 和分区上下文生成匹配结果。
 5. 自动填写按页面视觉顺序一次处理一个控件，高亮、必要时滚动后写入并等待；1.10.4对完整处于视口/裁切容器内的字段省略滚动等待，已验证成功且未改变结构的单字段写入更新缓存值快照，其他变化仍重扫。默认保留已有值（包括数字 0），执行和首次写入前复查。operationId / AbortController 贯穿准备、上传、控件等待、点击和写入，旧异步结果不能恢复已取消任务；手动填写不使用自动任务的取消上下文。下拉先确认面板归属，结果验证读取实际值/选中状态并检查短暂稳定与原生/ARIA 校验状态。
 5a. 1.10.5由明确且不重叠的标题分区建立局部监听；根保留增删/id/for发现及外部语义/样式依赖。refreshCurrentAnalysis仅在边界可确认时重新采集dirtyScopes，复用未变字段并刷新值/坐标，仍合并整页候选执行matcher与本地/AI约束；标题、组合祖先、拓扑、跨区重复签名或无归属控件回退全扫。局部等待使用同一批分区，不被无关导航更新拖长。
@@ -45,7 +46,7 @@
 
 - 运行时消息必须通过 `OfferMessages.request/listen`，不接受旧裸消息或网页 `postMessage`。先注入协议再注入引擎。超时只结束等待，不撤销已发送网页动作，因此不得自动重发开始、上传、删除等请求。
 - 网站映射 v2 的允许字段为 version/site/route/shape/signature/field/updatedAt；普通旧规则兼容，旧规则不扩展到 SPA 路由。结构变化、90 天过期、重复签名或冲突规则不生效；记录身份继续由 matcher 确认。route 是非密码学指纹，只用于适配范围区分，不是安全凭据。
-- 自动任务的原始 executionScope 只留内存；路径、查询参数或 SPA 路由变化时终止旧任务。跨域 iframe 和封闭 Shadow DOM 仍不支持，不扩大注入权限。
+- 自动任务的原始 executionScope 只留内存；路径、查询参数或 SPA 路由变化时终止旧任务。跨域 iframe 和封闭 Shadow DOM 仍不支持。1.12.0仅为用户要求的自动小球新增全站可选权限，默认不开启；填写模块仍需用户点击入口才注入。
 - 映射保存队列只在当前页面内存串行执行本地 storage 写入，最多 20 项、最多三次尝试；配额/上下文失效立即失败。队列不是跨页面事务，不跨刷新恢复，也不承载网页操作。
 
 - 不要为手动预览维护第二套字段列表；预览必须来自 `RESUME_SCHEMA` 和 `buildProfileEntries()`。
