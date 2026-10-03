@@ -85,7 +85,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -1595,4 +1595,105 @@ test('Phoenix确认按钮必须点击真实内容节点，外壳点击不能冒�
   content.onClick = f.confirm.onClick; f.confirm.onClick = () => {};
   assert.equal(await f.h.api.fillTarget(f.h.target(f.input), f.entry), true);
   assert.equal(f.confirm.clicks, 0); assert.equal(content.clicks, 1);
+});
+
+function proxyFixture(h, kind = 'combobox') {
+  const parent = new h.Element();
+  const root = new h.Element({ class: kind === 'radio' ? 'radioChoices' : 'dropdownWidget' });
+  const input = new h.Input({ name: 'choiceCode' }); input.style.display = 'none'; input.visible = false;
+  const trigger = new h.Element({ class: 'toggle-button' }); trigger.textContent = '请选择';
+  const panel = new h.Element(); panel.tagName = 'UL'; panel.visible = kind === 'radio';
+  const options = ['甲', '乙'].map((text, i) => {
+    const option = new h.Element({ value: String(i + 1) });
+    option.tagName = kind === 'radio' ? 'LABEL' : 'LI'; option.textContent = text;
+    option.onClick = () => { input.value = option.getAttribute('value'); trigger.textContent = text; panel.visible = false; };
+    return option;
+  });
+  if (kind === 'radio') options.forEach(option => root.append(option));
+  else { root.append(trigger); root.append(panel); options.forEach(option => panel.append(option)); }
+  parent.append(root); parent.append(input); h.context.document.body.append(parent);
+  trigger.onClick = () => { panel.visible = true; };
+  return { root, input, trigger, panel, options };
+}
+
+test('隐藏编码选择控件按唯一局部结构采集，不依赖站点或固定类名', () => {
+  const h = harness(); const f = proxyFixture(h);
+  h.context.document.querySelectorAll = selector => h.context.document.body.querySelectorAll(selector);
+  const targets = h.api.collectTargets();
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].kind, 'combobox');
+  assert.equal(targets[0].metadata.name, 'choiceCode');
+});
+
+test('隐藏编码下拉通过真实选项点击写入，编码和显示文字都必须一致', async () => {
+  const h = harness(); const f = proxyFixture(h);
+  const target = h.target(f.root, 'combobox');
+  assert.equal(await h.api.fillTarget(target, { value: '乙', fieldType: 'select' }), true);
+  assert.equal(f.input.value, '2');
+  assert.equal(f.options[1].clicks, 1);
+  f.trigger.textContent = '甲';
+  assert.equal(h.api.targetReflectsValue(target, '乙'), false);
+  f.input.value = ''; f.trigger.textContent = '乙';
+  assert.equal(h.api.targetReflectsValue(target, '乙'), false);
+});
+
+test('隐藏编码单选通过选项编码验证并保留已有选中值', async () => {
+  const h = harness(); const f = proxyFixture(h, 'radio');
+  const target = { ...h.target(f.root, 'radio'), elements: f.options };
+  assert.equal(await h.api.fillTarget(target, { value: '甲', fieldType: 'select' }), true);
+  assert.equal(f.input.value, '1');
+  assert.equal(h.api.hasExistingValue(target), true);
+  f.input.value = '2';
+  assert.equal(h.api.targetReflectsValue(target, '甲'), false);
+});
+
+test('隐藏编码控件有多个输入、重复编码或无完整选项时拒绝识别', () => {
+  const h = harness(); const f = proxyFixture(h);
+  f.options[1].attrs.value = '1';
+  assert.equal(h.api.proxyChoiceControl(f.root), null);
+  f.options[1].attrs.value = '2';
+  delete f.options[1].attrs.value;
+  assert.equal(h.api.proxyChoiceControl(f.root), null);
+  f.options[1].attrs.value = '2';
+  f.root.parentElement.append(new h.Input());
+  assert.equal(h.api.proxyChoiceControl(f.root), null);
+});
+
+test('隐藏编码下拉同名选项保持歧义，不点击或直接修改隐藏输入', async () => {
+  const h = harness(); const f = proxyFixture(h); f.options[1].textContent = '甲';
+  const target = h.target(f.root, 'combobox');
+  await assert.rejects(h.api.fillTarget(target, { value: '甲', fieldType: 'select' }), error => error.code === 'OPTION_AMBIGUOUS');
+  assert.equal(f.input.value, '');
+  assert.equal(f.options.reduce((n, option) => n + option.clicks, 0), 0);
+});
+
+test('普通日期输入读取关联触发器的斜杠格式并通过真实事件验证', async () => {
+  const h = harness(); const parent = new h.Element(); const input = new h.Input(); input.id = 'birthday';
+  const trigger = new h.Element({ onclick: "calendar({elem:'#birthday',format:'YYYY/MM/DD'})" });
+  parent.append(input); parent.append(trigger);
+  input.onEvent = () => { input.attrs['aria-invalid'] = /^\d{4}\/\d{2}\/\d{2}$/.test(input.value) ? 'false' : 'true'; };
+  assert.equal(await h.api.fillTarget(h.target(input), { value: '2000-02-29', fieldType: 'date' }), true);
+  assert.equal(input.value, '2000/02/29');
+});
+
+test('日期格式不能从不关联或互相冲突的触发器借用，原生日期仍用ISO', () => {
+  const h = harness(); const parent = new h.Element(); const input = new h.Input(); input.id = 'date'; parent.append(input);
+  const other = new h.Element({ onclick: "calendar({elem:'#other',format:'YYYY/MM/DD'})" }); parent.append(other);
+  assert.equal(h.api.formattedDateInput(h.target(input), '2000-02-29'), '2000-02-29');
+  other.attrs.onclick = "calendar({elem:'#date',format:'YYYY/MM/DD'})";
+  parent.append(new h.Element({ onclick: "calendar({elem:'#date',format:'YYYY-MM-DD'})" }));
+  assert.equal(h.api.dateFormatHint(input), '');
+  input.type = 'date'; input.attrs['data-format'] = 'YYYY/MM/DD';
+  assert.equal(h.api.formattedDateInput(h.target(input), '2000-02-29'), '2000-02-29');
+});
+
+
+test('隐藏编码控件已有值保护和停止阻止任何后续点击', async () => {
+  const h = harness(); const f = proxyFixture(h); const target = h.target(f.root, 'combobox');
+  f.input.value = '1'; f.trigger.textContent = '甲';
+  await assert.rejects(h.api.fillTarget(target, { value: '乙', fieldType: 'select' }, { protectExisting: true }), error => error.name === 'ExistingValueError');
+  assert.equal(f.trigger.clicks, 0); assert.equal(f.input.value, '1');
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(h.api.fillTarget(target, { value: '乙', fieldType: 'select' }, { controller }), error => error.name === 'AbortError');
+  assert.equal(f.trigger.clicks, 0); assert.equal(f.input.value, '1');
 });

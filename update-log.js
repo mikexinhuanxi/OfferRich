@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.10.7": Object.freeze({
+    title: "通用选择控件与日期格式修复", date: "2026-10-03",
+    summary: "补充隐藏编码选择控件的结构识别，按关联声明填写日期格式。",
+    items: Object.freeze([
+      "没有标准角色的下拉和单选仅在局部输入与选项结构唯一时识别，点击真实选项并核对选中编码；下拉同时核对显示文字。",
+      "日期输入读取明确关联的格式声明，支持斜杠、点号和中文格式；不执行内联脚本，原生日期保持ISO格式。",
+      "保留已有内容保护、候选歧义跳过、稳定回显验证和暂停停止，不自动保存或提交申请。"
+    ])
+  }),
   "1.10.6": Object.freeze({
     title: "准确性修复", date: "2026-10-02",
     summary: "阻止无关搜索框和明确含义冲突的资料映射，适配北森选择及日期控件。",
@@ -259,6 +268,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.10.7') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.10.6').items]
+  };
   if (normalizedVersion === '1.10.6') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.10.5').items]

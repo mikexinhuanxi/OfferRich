@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.10.6";
+const CONTENT_RUNTIME_VERSION = "1.10.7";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -456,7 +456,36 @@ function radioSurface(element) {
 }
 
 function radioIsChecked(element) {
+  const proxy = proxyChoiceControl(element);
+  if (proxy?.kind === 'radio') return Boolean(proxy.input.value && proxy.input.value === element.getAttribute('value'));
   return Boolean(element.checked || element.getAttribute("aria-checked") === "true" || radioSurface(element).getAttribute("aria-checked") === "true" || element.matches?.('.phoenix-radio--checked'));
+}
+
+// 旧式组件可用隐藏输入保存选项编码；只接受唯一局部输入和完整选项结构。
+function proxyChoiceControl(element) {
+  for (let root = element, depth = 0; root && depth < 3; root = root.parentElement, depth++) {
+    const identity = String(root.className || '');
+    const kind = /radio/i.test(identity) ? 'radio' : /select|dropdown/i.test(identity) ? 'combobox' : '';
+    if (!kind || root.matches?.('input,select,textarea,[role="combobox"],[role="radio"]')) continue;
+    const options = Array.from(root.querySelectorAll(kind === 'radio' ? 'label' : 'li'))
+      .filter(node => node.hasAttribute('value'));
+    if (options.length < 2 || options.some(node => !textOf(node))) continue;
+    const inputs = Array.from(root.parentElement?.querySelectorAll('input') || []);
+    if (inputs.length !== 1) continue;
+    const input = inputs[0];
+    if (input.type === 'password' || !(input.type === 'hidden' || input.style?.display === 'none')) continue;
+    if (root.querySelector('select,textarea,[role="combobox"],[role="radio"]')) continue;
+    const codes = options.map(node => node.getAttribute('value')).filter(Boolean);
+    if (new Set(codes).size !== codes.length) continue;
+    if (kind === 'radio') return { root, input, options, kind };
+    const triggers = Array.from(root.children || []).filter(node =>
+      /btn|button|trigger|toggle/i.test(String(node.className || '')) && !options.some(option => node.contains(option)));
+    const panel = options[0].parentElement;
+    if (triggers.length === 1 && panel && options.every(option => option.parentElement === panel)) {
+      return { root, input, options, kind, trigger: triggers[0], panel };
+    }
+  }
+  return null;
 }
 
 function cleanVisualLabel(value) {
@@ -674,6 +703,22 @@ function collectTargets(scopes = null) {
     targets.push({ element, elements, container, kind: 'radio',
       metadata: metadataFor(element, 'radio', getFieldContainer(element), visualCandidates, elements),
       repeatGroupKey: repeatGroupKeyForElement(element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
+  }
+
+  const proxyRoots = new Set();
+  for (const candidate of queryAll('[class*="select"],[class*="dropdown"],[class*="radio"]')) {
+    const proxy = proxyChoiceControl(candidate);
+    if (!proxy || proxyRoots.has(proxy.root) || !isVisible(proxy.root)) continue;
+    if (proxy.kind === 'radio' && !proxy.options.every(isVisible)) continue;
+    proxyRoots.add(proxy.root);
+    const element = proxy.root; const rect = pageRect(element);
+    const metadata = metadataFor(element, proxy.kind, getFieldContainer(element), visualCandidates,
+      proxy.kind === 'radio' ? proxy.options : []);
+    // 选项文字不是字段标题，字段由组旁的视觉标签提供。
+    if (proxy.kind === 'radio') metadata.label = '';
+    metadata.name = proxy.input.name || proxy.input.getAttribute('name') || '';
+    targets.push({ element, elements: proxy.kind === 'radio' ? proxy.options : [element], kind: proxy.kind,
+      metadata, repeatGroupKey: repeatGroupKeyForElement(element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
   }
 
   const selector = [
@@ -1011,6 +1056,8 @@ async function clickLikeUser(element, operation) {
 }
 
 function comboboxSurface(element) {
+  const proxy = proxyChoiceControl(element);
+  if (proxy?.kind === 'combobox') return proxy.root;
   const component = element.closest(".phoenix-select,.ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.semi-cascader,.t-select,.vxe-select");
   if (component) return component;
   let node = element;
@@ -1026,6 +1073,11 @@ function comboboxSurface(element) {
 }
 
 function comboboxSelectedText(element) {
+  const proxy = proxyChoiceControl(element);
+  if (proxy?.kind === 'combobox') {
+    const selected = proxy.options.filter(option => option.getAttribute('value') && option.getAttribute('value') === proxy.input.value);
+    return selected.length === 1 && valueMatches(textOf(selected[0]), textOf(proxy.trigger)) ? textOf(selected[0]) : '';
+  }
   const surface = comboboxSurface(element);
   const selected = Array.from(surface.querySelectorAll?.([
     ".ant-select-selection-selected-value", ".ant-cascader-picker-label",
@@ -1080,6 +1132,8 @@ function createOptionScope(element) {
 }
 
 function optionScopeRoots(scope) {
+  const proxy = proxyChoiceControl(scope.element);
+  if (proxy?.kind === 'combobox') return isVisible(proxy.panel) ? [proxy.panel] : [];
   const surface = comboboxSurface(scope.element);
   const owners = [scope.element, surface, ...Array.from(surface.querySelectorAll('[aria-controls],[aria-owns]'))];
   const ids = [...new Set(owners.flatMap((owner) =>
@@ -1099,6 +1153,8 @@ function optionScopeRoots(scope) {
 }
 
 function visibleCustomOptions(scope) {
+  const proxy = proxyChoiceControl(scope.element);
+  if (proxy?.kind === 'combobox') return proxy.options.filter(option => isVisible(option) && !isControlDisabled(option));
   const roots = optionScopeRoots(scope);
   const raw = roots.flatMap(root => Array.from(root.querySelectorAll(CUSTOM_OPTION_SELECTOR)));
   // 宽泛 class 子串也会命中 Semi 的 option-text、option-list 等节点。
@@ -1243,6 +1299,11 @@ const selectDrivers = ControlAdapters.createSelectDrivers({
     await beforeWrite(target, operation);
     if (operation) operation.written = wasWritten;
     const surface = comboboxSurface(target.element);
+    const proxy = proxyChoiceControl(target.element);
+    if (proxy?.kind === 'combobox') {
+      if (!isVisible(proxy.panel)) await clickLikeUser(proxy.trigger, operation);
+      return;
+    }
     if (target.element.getAttribute('aria-expanded') !== 'true' && surface.getAttribute('aria-expanded') !== 'true') {
       await clickLikeUser(surface, operation);
     }
@@ -1519,10 +1580,39 @@ function findCalendarDay(calendar, wanted) {
 
 function dateGranularity(target) {
   const element = target.element;
-  const hint = [element.getAttribute("data-picker"), element.getAttribute("data-format"), element.getAttribute("placeholder")].filter(Boolean).join(" ");
-  if (element.type === "month" || /(?:^|\s)month(?:$|\s)|yyyy-MM(?!-)|选择月份|年月/i.test(hint)) return "month";
+  const hint = [element.getAttribute("data-picker"), dateFormatHint(element)].filter(Boolean).join(" ");
+  if (element.type === "month" || /(?:^|\s)month(?:$|\s)|yyyy[-/]MM(?![-/]dd)|选择月份|年月/i.test(hint)) return "month";
   if (/(?:^|\s)year(?:$|\s)|^yyyy$|选择年份/i.test(hint)) return "year";
   return "day";
+}
+
+function dateFormatHint(element) {
+  const direct = element.getAttribute('data-format') || element.getAttribute('placeholder');
+  if (direct) return direct;
+  // 只读取关联触发器的声明式格式，不执行内联脚本或读取组件私有状态。
+  const hints = Array.from(element.parentElement?.querySelectorAll('[onclick]') || []).flatMap(node => {
+    const declaration = node.getAttribute('onclick') || '';
+    const selector = declaration.match(/\belem\s*:\s*(['"])(.*?)\1/);
+    const format = declaration.match(/\bformat\s*:\s*(['"])(.*?)\1/);
+    return element.id && selector?.[2] === `#${element.id}` && format ? [format[2]] : [];
+  });
+  return new Set(hints).size === 1 ? hints[0] : '';
+}
+
+function formattedDateInput(target, value) {
+  const element = target.element;
+  if (['date', 'month', 'datetime-local'].includes(element.type)) return element.type === 'month' ? comparableDate(value, true) : value;
+  const granularity = dateGranularity(target);
+  const format = dateFormatHint(element);
+  let result = comparableDate(value, granularity === 'month');
+  if (granularity === 'year') return String(value).slice(0, 4);
+  if (/yyyy\/mm/i.test(format)) result = result.replaceAll('-', '/');
+  else if (/yyyy\.mm/i.test(format)) result = result.replaceAll('-', '.');
+  else if (/yyyy年mm/i.test(format)) {
+    const parts = result.split('-').map(Number);
+    result = `${parts[0]}年${parts[1]}月${parts.length === 3 ? `${parts[2]}日` : ''}`;
+  }
+  return result || value;
 }
 function findCalendarPeriod(calendar, wanted, granularity) {
   const selector = granularity === "year" ? ".ant-picker-year-panel td,.ant-calendar-year-panel-cell,.el-year-table td" : ".ant-picker-month-panel td,.ant-calendar-month-panel-cell,.el-month-table td";
@@ -1546,12 +1636,7 @@ async function fillCustomDatePicker(target, value, operation) {
   const scope = createCalendarScope(target.element);
   if (!target.element.readOnly && !surface.matches('.phoenix-select')) {
     await beforeWrite(target, operation);
-    const format = target.element.getAttribute('data-format') || target.element.getAttribute('placeholder') || '';
-    let inputValue = comparableDate(value, granularity === 'month');
-    if (granularity === 'year') inputValue = String(wanted.year);
-    else if (/yyyy\/mm/i.test(format)) inputValue = inputValue.replaceAll('-', '/');
-    else if (/yyyy年mm/i.test(format)) inputValue = granularity === 'month'
-      ? `${wanted.year}年${wanted.month}月` : `${wanted.year}年${wanted.month}月${wanted.day}日`;
+    const inputValue = formattedDateInput(target, value);
     setNativeValue(target.element, inputValue, operation);
     dispatchValueEvents(target.element, operation);
     if (await waitForValueReflection(verificationTarget, value, 700, operation)) return true;
@@ -1673,7 +1758,7 @@ const controlAdapters = ControlAdapters.create({
     await beforeWrite(target, operation);
     checkOperation(operation);
     if (target.kind === "contenteditable") element.textContent = entry.value;
-    else setNativeValue(element, element.type === "month" && entry.fieldType === "date" ? comparableDate(entry.value, true) : entry.value, operation);
+    else setNativeValue(element, entry.fieldType === 'date' ? formattedDateInput(target, entry.value) : entry.value, operation);
     dispatchValueEvents(element, operation);
     return waitForValueReflection(target, entry.value, 700, operation);
   }

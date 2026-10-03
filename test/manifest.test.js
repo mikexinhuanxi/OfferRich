@@ -37,7 +37,7 @@ test("Manifest V3 权限保持按需注入，不申请全站 host 权限", async
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.10.6");
+  assert.equal(manifest.version, "1.10.7");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -411,4 +411,13 @@ test("后台支持携带本地保存的 API Key 直连阿里云百炼", async ()
   assert.match(background, /Authorization.*Bearer/);
   assert.match(background, /response_format:\s*\{ type: "json_object" \}/);
   assert.match(background, /enable_thinking:\s*false/);
+});
+
+test('1.10.7日志说明通用结构和日期格式修复并保留累计内容', () => {
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.7');
+  assert.equal(log.version, '1.10.7');
+  assert.match(log.items.join(' '), /隐藏|编码/);
+  assert.match(log.items.join(' '), /日期|格式/);
+  assert.match(log.items.join(' '), /局部/);
+  assert.match(log.items.join(' '), /投递记录/);
 });
