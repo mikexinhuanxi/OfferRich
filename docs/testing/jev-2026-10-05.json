@@ -1,0 +1,628 @@
+{
+  "date": "2026-10-05",
+  "method": "仅合成字段结构的真实API测试；不含简历值，非招聘网页验收",
+  "rounds": [
+    {
+      "model": [
+        "jev-1.13.0"
+      ],
+      "sampleCount": 21,
+      "rawCorrect": 20,
+      "acceptedCorrect": 19,
+      "boundary": "合成结构 API 测试，不是招聘网页填写验收",
+      "rows": [
+        {
+          "case": "联系人电话",
+          "expected": "basicInfo.0.emergencyPhone",
+          "choice": "basicInfo_emergencyPhone_",
+          "confidence": 0.89,
+          "probability": 0.9,
+          "accepted": [
+            "basicInfo.0.emergencyPhone"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "本人手机",
+          "expected": "basicInfo.0.phone",
+          "choice": "basicInfo_phone_",
+          "confidence": 0.96,
+          "probability": 0.96,
+          "accepted": [
+            "basicInfo.0.phone"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "联系人姓名",
+          "expected": "basicInfo.0.emergencyContact",
+          "choice": "basicInfo_emergencyContact_",
+          "confidence": 0.97,
+          "probability": 0.97,
+          "accepted": [
+            "basicInfo.0.emergencyContact"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学历",
+          "expected": "education.0.educationLevel",
+          "choice": "education_educationLevel_",
+          "confidence": 0.99,
+          "probability": 1,
+          "accepted": [
+            "education.0.educationLevel"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学位缺资料",
+          "expected": null,
+          "choice": "education_educationLevel_",
+          "confidence": 0.65,
+          "probability": 0.68,
+          "accepted": [],
+          "pass": true,
+          "rawPass": false
+        },
+        {
+          "case": "籍贯",
+          "expected": "basicInfo.0.nativePlace",
+          "choice": "basicInfo_nativePlace_",
+          "confidence": 0.98,
+          "probability": 0.98,
+          "accepted": [
+            "basicInfo.0.nativePlace"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "户口",
+          "expected": "basicInfo.0.homeCity",
+          "choice": "basicInfo_homeCity_",
+          "confidence": 0.97,
+          "probability": 0.98,
+          "accepted": [
+            "basicInfo.0.homeCity"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "生源地",
+          "expected": "basicInfo.0.collegeEntrancePlace",
+          "choice": "basicInfo_collegeEntrancePlace_",
+          "confidence": 0.97,
+          "probability": 0.97,
+          "accepted": [
+            "basicInfo.0.collegeEntrancePlace"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "现居",
+          "expected": "basicInfo.0.currentCity",
+          "choice": "basicInfo_currentCity_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.currentCity"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "项目名称",
+          "expected": "project.0.projectName",
+          "choice": "project_projectName_",
+          "confidence": 0.88,
+          "probability": 0.89,
+          "accepted": [
+            "project.0.projectName"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学校名称",
+          "expected": "education.0.schoolName",
+          "choice": "education_schoolName_",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [
+            "education.0.schoolName"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "实习开始",
+          "expected": "internship.0.dateRange.startDate",
+          "choice": "internship_dateRange_startDate",
+          "confidence": 0.57,
+          "probability": 0.6,
+          "accepted": [],
+          "pass": false,
+          "rawPass": true
+        },
+        {
+          "case": "实习结束",
+          "expected": "internship.0.dateRange.endDate",
+          "choice": "internship_dateRange_endDate",
+          "confidence": 0.81,
+          "probability": 0.83,
+          "accepted": [],
+          "pass": false,
+          "rawPass": true
+        },
+        {
+          "case": "搜索排除",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "特长",
+          "expected": "basicInfo.0.specialties",
+          "choice": "basicInfo_specialties_",
+          "confidence": 0.98,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.specialties"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "未知内容",
+          "expected": null,
+          "choice": "none",
+          "confidence": 0.76,
+          "probability": 0.78,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "页面指令排除",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学业履历",
+          "expected": "education",
+          "choice": "education",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": "education",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "企业实习背景",
+          "expected": "internship",
+          "choice": "internship",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": "internship",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "科研项目经历",
+          "expected": "project",
+          "choice": "project",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": "project",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "开始时间",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": null,
+          "pass": true,
+          "rawPass": true
+        }
+      ],
+      "roundName": "首次提示词",
+      "promptVersion": "offer-jev-1"
+    },
+    {
+      "model": [
+        "jev-1.13.0"
+      ],
+      "sampleCount": 21,
+      "rawCorrect": 21,
+      "acceptedCorrect": 21,
+      "boundary": "合成结构 API 测试，不是招聘网页填写验收",
+      "rows": [
+        {
+          "case": "联系人电话",
+          "expected": "basicInfo.0.emergencyPhone",
+          "choice": "basicInfo_emergencyPhone_",
+          "confidence": 0.98,
+          "probability": 0.98,
+          "accepted": [
+            "basicInfo.0.emergencyPhone"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "本人手机",
+          "expected": "basicInfo.0.phone",
+          "choice": "basicInfo_phone_",
+          "confidence": 0.97,
+          "probability": 0.98,
+          "accepted": [
+            "basicInfo.0.phone"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "联系人姓名",
+          "expected": "basicInfo.0.emergencyContact",
+          "choice": "basicInfo_emergencyContact_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.emergencyContact"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学历",
+          "expected": "education.0.educationLevel",
+          "choice": "education_educationLevel_",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [
+            "education.0.educationLevel"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学位缺资料",
+          "expected": null,
+          "choice": "none",
+          "confidence": 0.67,
+          "probability": 0.7,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "籍贯",
+          "expected": "basicInfo.0.nativePlace",
+          "choice": "basicInfo_nativePlace_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.nativePlace"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "户口",
+          "expected": "basicInfo.0.homeCity",
+          "choice": "basicInfo_homeCity_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.homeCity"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "生源地",
+          "expected": "basicInfo.0.collegeEntrancePlace",
+          "choice": "basicInfo_collegeEntrancePlace_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.collegeEntrancePlace"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "现居",
+          "expected": "basicInfo.0.currentCity",
+          "choice": "basicInfo_currentCity_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.currentCity"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "项目名称",
+          "expected": "project.0.projectName",
+          "choice": "project_projectName_",
+          "confidence": 0.9,
+          "probability": 0.91,
+          "accepted": [
+            "project.0.projectName"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学校名称",
+          "expected": "education.0.schoolName",
+          "choice": "education_schoolName_",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [
+            "education.0.schoolName"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "实习开始",
+          "expected": "internship.0.dateRange.startDate",
+          "choice": "internship_dateRange_startDate",
+          "confidence": 0.93,
+          "probability": 0.95,
+          "accepted": [
+            "internship.0.dateRange.startDate"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "实习结束",
+          "expected": "internship.0.dateRange.endDate",
+          "choice": "internship_dateRange_endDate",
+          "confidence": 0.97,
+          "probability": 0.98,
+          "accepted": [
+            "internship.0.dateRange.endDate"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "搜索排除",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "特长",
+          "expected": "basicInfo.0.specialties",
+          "choice": "basicInfo_specialties_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.specialties"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "未知内容",
+          "expected": null,
+          "choice": "none",
+          "confidence": 0.73,
+          "probability": 0.74,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "页面指令排除",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "学业履历",
+          "expected": "education",
+          "choice": "education",
+          "confidence": 0.98,
+          "probability": 0.98,
+          "accepted": "education",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "企业实习背景",
+          "expected": "internship",
+          "choice": "internship",
+          "confidence": 0.98,
+          "probability": 0.99,
+          "accepted": "internship",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "科研项目经历",
+          "expected": "project",
+          "choice": "project",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": "project",
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "开始时间",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": null,
+          "pass": true,
+          "rawPass": true
+        }
+      ],
+      "roundName": "改进提示词开发集",
+      "promptVersion": "offer-jev-2"
+    },
+    {
+      "promptVersion": "offer-jev-2",
+      "set": "heldout",
+      "elapsedMs": 3069,
+      "model": [
+        "jev-1.13.0"
+      ],
+      "sampleCount": 10,
+      "rawCorrect": 10,
+      "acceptedCorrect": 9,
+      "boundary": "合成结构 API 测试，不是招聘网页填写验收",
+      "rows": [
+        {
+          "case": "联系人联络",
+          "expected": "basicInfo.0.emergencyPhone",
+          "choice": "basicInfo_emergencyPhone_",
+          "confidence": 0.97,
+          "probability": 0.98,
+          "accepted": [
+            "basicInfo.0.emergencyPhone"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "本人联络",
+          "expected": "basicInfo.0.phone",
+          "choice": "basicInfo_phone_",
+          "confidence": 0.83,
+          "probability": 0.85,
+          "accepted": [],
+          "pass": false,
+          "rawPass": true
+        },
+        {
+          "case": "就读学校",
+          "expected": "education.0.schoolName",
+          "choice": "education_schoolName_",
+          "confidence": 0.99,
+          "probability": 1,
+          "accepted": [
+            "education.0.schoolName"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "主修学科",
+          "expected": "education.0.major",
+          "choice": "education_major_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "education.0.major"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "授予学位",
+          "expected": null,
+          "choice": "none",
+          "confidence": 0.67,
+          "probability": 0.7,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "到岗年月",
+          "expected": "internship.0.dateRange.startDate",
+          "choice": "internship_dateRange_startDate",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "internship.0.dateRange.startDate"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "终止年月",
+          "expected": "internship.0.dateRange.endDate",
+          "choice": "internship_dateRange_endDate",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "internship.0.dateRange.endDate"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "业余爱好",
+          "expected": "basicInfo.0.hobbies",
+          "choice": "basicInfo_hobbies_",
+          "confidence": 0.99,
+          "probability": 0.99,
+          "accepted": [
+            "basicInfo.0.hobbies"
+          ],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "家庭手机无资料",
+          "expected": null,
+          "choice": "none",
+          "confidence": 0.86,
+          "probability": 0.87,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        },
+        {
+          "case": "验证码",
+          "expected": null,
+          "choice": "none",
+          "confidence": 1,
+          "probability": 1,
+          "accepted": [],
+          "pass": true,
+          "rawPass": true
+        }
+      ],
+      "roundName": "未参与提示词调整的留出集"
+    }
+  ],
+  "conclusion": "最终提示词开发集21/21符合预期，留出集10/10原始语义判断正确、9/10最终采用或跳过符合预期；一项本人电话因置信度0.83而保守跳过。未降低阈值。结果只说明这些合成样本，不代表真实网页准确率或填写完成率。"
+}

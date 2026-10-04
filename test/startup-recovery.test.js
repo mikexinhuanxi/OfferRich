@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-const files = ['background.js', 'ai-permissions.js', 'update-log.js', 'message-protocol.js', 'popup/unsupported.js'];
+const files = ['background.js', 'jev-mapping.js', 'update-log.js', 'message-protocol.js', 'popup/unsupported.js'];
 const sources = Object.fromEntries(await Promise.all(files.map(async file => [file, await readFile(new URL('../' + file, import.meta.url), 'utf8')])));
 function harness() {
   const state = { tab: { id: 7, url: 'https://example.test/apply', status: 'complete' }, injected: [], messages: [], gates: 0 };

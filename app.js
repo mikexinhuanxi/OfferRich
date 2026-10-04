@@ -10,7 +10,7 @@ const {
 } = globalThis.OfferResumeSchema;
 const { UPDATE_LOG_STORAGE_KEY } = globalThis.OfferUpdateLog;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
-const { endpointToPermissionPattern, isLocalAiEndpoint, normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
+const { endpointToPermissionPattern, JEV_ENDPOINT } = globalThis.OfferAiPermissions;
 const {
   ACTIVE_PROFILE_KEY,
   DEFAULT_RESUME_NAME,
@@ -95,16 +95,9 @@ const attachmentClearButtons = Object.fromEntries(
     .map((button) => [button.dataset.clearAttachment, button])
 );
 const AI_CONFIG_KEY = "offerAiConfig";
-const DEFAULT_ALIYUN_ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1";
-const DEFAULT_PROXY_ENDPOINT = "http://127.0.0.1:8787/v1/field-mappings";
 const aiEnabled = document.querySelector("#ai-enabled");
-const aiProvider = document.querySelector("#ai-provider");
-const aiModel = document.querySelector("#ai-model");
-const aiEndpoint = document.querySelector("#ai-endpoint");
 const aiAccessToken = document.querySelector("#ai-access-token");
-const aiEndpointLabel = document.querySelector("#ai-endpoint-label");
-const aiTokenLabel = document.querySelector("#ai-token-label");
-const aiSecurityHint = document.querySelector("#ai-security-hint");
+const aiTestButton = document.querySelector("#test-ai-settings");
 const aiSaveButton = document.querySelector("#save-ai-settings");
 const aiSaveStatus = document.querySelector("#ai-save-status");
 const bookmarkView = document.querySelector("#view-bookmarks");
@@ -675,7 +668,7 @@ function requestAiPermission(endpoint) {
   const permission = endpointToPermissionPattern(endpoint);
   if (permission.error) return Promise.resolve({ granted: false, error: permission.error });
   if (!globalThis.chrome?.permissions?.request) {
-    return Promise.resolve({ granted: false, error: "当前页面不是 Chrome 扩展设置页，无法申请代理权限" });
+    return Promise.resolve({ granted: false, error: "当前页面不是 Chrome 扩展设置页，无法申请 Jev 权限" });
   }
   return new Promise((resolve) => {
     chrome.permissions.request({ origins: [permission.pattern] }, (granted) => {
@@ -689,54 +682,40 @@ function requestAiPermission(endpoint) {
       }
       resolve({
         granted: Boolean(granted),
-        error: granted ? "" : "你未允许访问本地 AI 代理；请再次保存并在 Chrome 提示中选择允许"
+        error: granted ? "" : "你未允许访问 Jev 官方 API；请再次保存并在 Chrome 提示中选择允许"
       });
     });
   });
 }
 
-async function saveAiConfig() {
-  const enabled = aiEnabled.checked;
-  const provider = aiProvider.value === "openai" ? "openai" : "aliyun";
-  let endpoint = aiEndpoint.value.trim() || (provider === "aliyun" ? DEFAULT_ALIYUN_ENDPOINT : DEFAULT_PROXY_ENDPOINT);
-  if (provider === "aliyun" && !isLocalAiEndpoint(endpoint)) {
-    const normalized = normalizeAliyunApiEndpoint(endpoint);
-    if (normalized.error) {
-      aiSaveStatus.textContent = normalized.error;
-      aiSaveStatus.classList.add("error");
-      return;
+async function saveAiConfig({ testConnection = false } = {}) {
+  aiSaveButton.disabled = true; aiTestButton.disabled = true;
+  try {
+    const accessToken = aiAccessToken.value.trim() || storedAiAccessToken;
+    if ((aiEnabled.checked || testConnection) && !accessToken) throw new Error("请填写 Jev API Key");
+    if (aiEnabled.checked || testConnection) {
+      const permission = await requestAiPermission(JEV_ENDPOINT);
+      if (!permission.granted) throw new Error(permission.error);
     }
-    endpoint = normalized.endpoint;
-    aiEndpoint.value = endpoint;
-  }
-  const accessToken = aiAccessToken.value.trim() || storedAiAccessToken;
-  if (enabled && !accessToken) {
-    aiSaveStatus.textContent = provider === "aliyun" ? "启用 AI 前需要填写阿里云 API Key" : "启用 AI 前需要填写代理访问令牌";
+    const config = { enabled: aiEnabled.checked, provider: "jev", model: "jev-latest", endpoint: JEV_ENDPOINT, accessToken };
+    await new Promise((resolve, reject) => chrome.storage.local.set({ [AI_CONFIG_KEY]: config }, () => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error("Jev 设置保存失败，请重试")) : resolve();
+    }));
+    storedAiAccessToken = accessToken;
+    aiAccessToken.value = "";
+    aiAccessToken.placeholder = accessToken ? "Jev API Key 已保存；留空保留" : "填写 Jev API Key";
+    aiSaveStatus.classList.remove("error");
+    aiSaveStatus.textContent = config.enabled ? "已启用 Jev · jev-latest" : "Jev 当前未启用";
+    if (testConnection) {
+      aiSaveStatus.textContent = "正在测试 Jev 连接与字段识别…";
+      await globalThis.OfferMessages.request("popup", "OFFER_AI_TEST");
+      aiSaveStatus.textContent = config.enabled ? "Jev 连接与字段识别测试通过 · 已启用" : "Jev 测试通过；勾选启用后可用于自动填写";
+    }
+  } catch (error) {
+    aiSaveStatus.textContent = error.message || "Jev 设置保存失败，请重试";
     aiSaveStatus.classList.add("error");
-    return;
-  }
-  if (enabled) {
-    const permission = await requestAiPermission(endpoint);
-    if (!permission.granted) {
-      aiSaveStatus.textContent = permission.error;
-      aiSaveStatus.classList.add("error");
-      return;
-    }
-  }
-  const config = {
-    enabled,
-    provider,
-    model: aiModel.value.trim() || (provider === "aliyun" ? "qwen-plus" : "gpt-5-mini"),
-    endpoint,
-    accessToken
-  };
-  await new Promise((resolve) => chrome.storage.local.set({ [AI_CONFIG_KEY]: config }, resolve));
-  storedAiAccessToken = accessToken;
-  aiAccessToken.value = "";
-  aiAccessToken.placeholder = accessToken ? `${provider === "aliyun" ? "API Key" : "访问令牌"} 已保存；留空表示不修改` : "";
-  const serviceName = provider === "aliyun" ? (isLocalAiEndpoint(endpoint) ? "阿里云（本地代理）" : "阿里云直连") : "OpenAI";
-  aiSaveStatus.textContent = enabled ? `已启用 · ${serviceName} · ${config.model}` : "AI 当前未启用";
-  aiSaveStatus.classList.remove("error");
+  } finally { aiSaveButton.disabled = false; aiTestButton.disabled = false; }
 }
 
 function persistProfile({ silent = false } = {}) {
@@ -1377,28 +1356,7 @@ form.addEventListener("click", (event) => {
 
 saveButton.addEventListener("click", () => void persistProfile().catch(() => {}));
 aiSaveButton.addEventListener("click", () => void saveAiConfig());
-aiProvider.addEventListener("change", () => {
-  const nextProvider = aiProvider.value === "aliyun" ? "aliyun" : "openai";
-  const oldDefault = aiProvider.value === "aliyun" ? "gpt-5-mini" : "qwen-plus";
-  if (!aiModel.value.trim() || aiModel.value.trim() === oldDefault) {
-    aiModel.value = aiProvider.value === "aliyun" ? "qwen-plus" : "gpt-5-mini";
-  }
-  const currentEndpoint = aiEndpoint.value.trim();
-  if (!currentEndpoint || currentEndpoint === DEFAULT_ALIYUN_ENDPOINT || currentEndpoint === `${DEFAULT_ALIYUN_ENDPOINT}/chat/completions` || currentEndpoint === DEFAULT_PROXY_ENDPOINT) {
-    aiEndpoint.value = nextProvider === "aliyun" ? DEFAULT_ALIYUN_ENDPOINT : DEFAULT_PROXY_ENDPOINT;
-  }
-  syncAiSettingsLabels();
-});
-
-function syncAiSettingsLabels() {
-  const aliyun = aiProvider.value === "aliyun";
-  aiEndpointLabel.textContent = aliyun ? "阿里云 OpenAI 兼容 Base URL" : "本地 AI 代理地址";
-  aiTokenLabel.textContent = aliyun ? "阿里云 API Key" : "代理访问令牌";
-  aiSecurityHint.hidden = !aliyun;
-  if (!storedAiAccessToken) {
-    aiAccessToken.placeholder = aliyun ? "填写百炼 API Key" : "与本地代理的 OFFER_PROXY_TOKEN 保持一致";
-  }
-}
+aiTestButton.addEventListener("click", () => void saveAiConfig({ testConnection: true }));
 
 function setBookmarkMessage(text, error = false) {
   bookmarkMessage.textContent = text;
@@ -2846,18 +2804,11 @@ async function boot() {
   state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
   Object.keys(ATTACHMENT_DEFINITIONS).forEach((kind) => renderAttachment(kind, storedAttachments[kind]));
   bookmarks = storedBookmarks;
-  storedAiAccessToken = aiConfig?.accessToken || "";
-  aiEnabled.checked = Boolean(aiConfig?.enabled);
-  const provider = aiConfig?.provider || (aiConfig ? "openai" : "aliyun");
-  aiProvider.value = provider;
-  aiModel.value = aiConfig?.model || (provider === "aliyun" ? "qwen-plus" : "gpt-5-mini");
-  aiEndpoint.value = aiConfig?.endpoint || (provider === "aliyun" ? DEFAULT_ALIYUN_ENDPOINT : DEFAULT_PROXY_ENDPOINT);
-  syncAiSettingsLabels();
-  aiAccessToken.placeholder = storedAiAccessToken ? `${provider === "aliyun" ? "API Key" : "访问令牌"} 已保存；留空表示不修改` : aiAccessToken.placeholder;
-  const serviceName = provider === "aliyun" ? (isLocalAiEndpoint(aiEndpoint.value) ? "阿里云（本地代理）" : "阿里云直连") : "OpenAI";
-  aiSaveStatus.textContent = aiConfig?.enabled
-    ? `已启用 · ${serviceName} · ${aiModel.value}`
-    : "AI 当前未启用";
+  const jevConfig = aiConfig?.provider === "jev" ? aiConfig : null;
+  storedAiAccessToken = jevConfig?.accessToken || "";
+  aiEnabled.checked = Boolean(jevConfig?.enabled);
+  aiAccessToken.placeholder = storedAiAccessToken ? "Jev API Key 已保存；留空保留" : "填写 Jev API Key";
+  aiSaveStatus.textContent = jevConfig?.enabled ? "已启用 Jev · jev-latest" : "填写 Jev API Key 后启用";
   renderNav();
   render();
   renderResumeLibrary();

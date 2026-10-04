@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.13.5";
+const FLOATING_UI_VERSION = "1.14.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -56,7 +56,7 @@ let bookmarkSearch = "";
 let bookmarkStatusFilter = "";
 let deleteArmed = { id: "", timer: 0 };
 let manualCopyRequest = 0;
-let aiStatus = { enabled: false, configured: false, provider: "aliyun", model: "qwen-plus" };
+let aiStatus = { enabled: false, configured: false, provider: "jev", model: "jev-latest" };
 const REVIEW_NOTICE = "简历上传完成后会先暂停填写。请检查招聘网站当前识别结果；确认后才会重新扫描整个页面，并按本地资料覆盖填写。若发现本地没有的自动打开经历，确认后会整段跳过。";
 
 const escapeHtml = (value) => String(value ?? "")
@@ -87,13 +87,13 @@ async function loadAiStatus() {
   try {
     aiStatus = await runtimeMessage({ type: "OFFER_AI_STATUS" });
   } catch {
-    aiStatus = { enabled: false, configured: false, provider: "aliyun", model: "qwen-plus" };
+    aiStatus = { enabled: false, configured: false, provider: "jev", model: "jev-latest" };
   }
   const badge = root?.querySelector("[data-ai-state]");
   const choice = root?.querySelector("[data-use-ai]");
   const available = Boolean(!choice?.closest("[data-ai-feature]")?.hidden && aiStatus.enabled && aiStatus.configured);
   if (badge) {
-    const providerName = aiStatus.provider === "aliyun" ? "阿里云" : "OpenAI";
+    const providerName = "Jev";
     badge.textContent = available ? `${providerName} · ${aiStatus.model}` : "未启用";
     badge.classList.toggle("enabled", available);
   }
@@ -708,7 +708,7 @@ async function requestAiSemantics(currentProfile) {
   const hasSectionTask = context.pageSections.length && context.repeatableSections.length;
   if (!hasFieldTask && !hasSectionTask) return semanticOptions;
 
-  setMessage("规则匹配完成，AI 正在理解网页大标题和剩余字段…");
+  setMessage("规则匹配完成，Jev 正在理解网页大标题和剩余字段…");
   try {
     const aiResult = await runtimeMessage({ type: "OFFER_AI_MATCH", context });
     if (aiResult?.ok) {
@@ -1100,9 +1100,9 @@ function create() {
     '<section class="settings"><label><span>每项间隔</span><select data-delay><option value="0">0 ms</option><option value="100" selected>100 ms</option><option value="200">200 ms</option><option value="300">300 ms</option></select></label>',
     '<label class="check"><input data-overwrite type="checkbox"><span>覆盖网页中已有内容</span></label>',
     '<label class="check"><input data-auto-upload type="checkbox" checked><span>有附件时自动上传</span></label>',
-    '<label class="check ai-choice" data-ai-feature hidden><input data-use-ai type="checkbox" disabled><span>使用 AI 理解网页标题和字段（不发送简历内容）</span></label>',
+    '<label class="check ai-choice" data-ai-feature><input data-use-ai type="checkbox" disabled><span>使用 Jev 识别网页字段（不发送简历内容）</span></label>',
     '<div class="attachment-state"><span>附件</span><b data-attachment-state>读取中</b></div>',
-    '<div class="ai-state" data-ai-feature hidden><span>AI 语义补全</span><b data-ai-state>读取中</b></div></section>',
+    '<div class="ai-state" data-ai-feature><span>Jev 智能识别</span><b data-ai-state>读取中</b></div></section>',
     '<div class="actions"><button class="primary" type="button" data-start>开始顺序填写</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div>',
     '<section class="settings diagnostics" data-diagnostics hidden aria-label="待处理字段"></section>',
     "</div>",

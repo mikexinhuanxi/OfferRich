@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.13.5";
+const CONTENT_RUNTIME_VERSION = "1.14.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -2509,6 +2509,7 @@ function buildAiContext(profile) {
         .filter((entry) => !usedEntryKeys.has(entry.key) && !entry.skipAutoFill)
         .map((entry) => ({
           entryKey: entry.key,
+          sectionId: entry.sectionId,
           section: shortMetadata(entry.sectionTitle),
           fieldId: entry.fieldId,
           label: shortMetadata(entry.label),

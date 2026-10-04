@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.14.0": Object.freeze({
+    title: "Jev 智能识别", date: "2026-10-05",
+    summary: "AI 只接入 Jev，配置自己的 API Key 后识别规则未确定的字段与分区。",
+    items: Object.freeze([
+      "恢复智能识别开关，只需填写 Jev API Key；新增保存并测试，不再选择其他服务商、模型或地址。",
+      "字段与分区使用固定候选和独立问题；未知、低置信度及概率异常结果不自动填写。",
+      "仅发送字段与控件结构，具体经历、资料值、网页操作与填写验证继续由本地引擎处理。"
+    ])
+  }),
   "1.13.5": Object.freeze({
     title: "保存与半自动填写修复", date: "2026-10-04",
     summary: "修复保存失败误报成功、删除其他简历丢失修改，以及手动定位干扰半自动任务的问题。",
@@ -350,6 +359,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.14.0') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.5').items]
+  };
   if (normalizedVersion === '1.13.5') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.4').items]

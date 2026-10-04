@@ -46,7 +46,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.13.5");
+  assert.equal(manifest.version, "1.14.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -54,13 +54,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   assert.deepEqual(manifest.optional_host_permissions, [
     "http://*/*",
     "https://*/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*",
-    "https://dashscope.aliyuncs.com/*",
-    "https://dashscope-intl.aliyuncs.com/*",
-    "https://dashscope-us.aliyuncs.com/*",
-    "https://coding.dashscope.aliyuncs.com/*",
-    "https://*.maas.aliyuncs.com/*"
+    "https://api.typesafe.ai/*"
   ]);
   assert.equal(manifest.action.default_popup, undefined);
   assert.equal(manifest.background.service_worker, "background.js");
@@ -340,88 +334,36 @@ test("简历上传后进入逐处识别复核，只定位变动区域并支持�
   assert.match(popupHtml, /简历上传后暂不自动填写/);
 });
 
-test("AI 语义补全使用结构化输出且不会把简历值放进请求上下文", async () => {
-  const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
-  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
-  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
-  const proxy = await readFile(new URL("../server/ai-proxy.js", import.meta.url), "utf8");
-  const sanitizer = background.slice(background.indexOf("function sanitizeAiContext"), background.indexOf("async function matchFieldsWithAi"));
-  const proxySanitizer = proxy.slice(proxy.indexOf("function sanitizeContext"), proxy.indexOf("function authorized"));
-  assert.match(proxy, /type:\s*"json_schema"/);
-  assert.match(proxy, /store:\s*false/);
-  assert.match(proxy, /process\.env\.OPENAI_API_KEY/);
-  assert.match(proxy, /process\.env\.DASHSCOPE_API_KEY/);
-  assert.match(proxy, /chat\/completions/);
-  assert.match(proxy, /response_format:\s*\{\s*type:\s*"json_object"/);
-  assert.match(proxy, /enable_thinking:\s*false/);
-  assert.doesNotMatch(background, /OPENAI_API_KEY/);
-  assert.match(background, /offerAiMappingCache/);
-  assert.doesNotMatch(sanitizer, /\bvalue\b/);
-  assert.doesNotMatch(proxySanitizer, /\bvalue\b/);
-  assert.match(content, /buildAiContext/);
-  assert.match(content, /fieldType:\s*entry\.fieldType/);
-  assert.match(content, /pageSections/);
-  assert.match(content, /repeatableSections/);
-  assert.match(background, /sectionMappings/);
-  assert.match(background, /Number\(candidate\.confidence\) >= 0\.86/);
-  assert.match(proxy, /sectionMappings/);
-  assert.match(floatingUi, /data-use-ai/);
-  assert.match(floatingUi, /使用 AI 理解网页标题和字段（不发送简历内容）/);
-  assert.match(floatingUi, /requestAiSemantics/);
-});
-
-test("设置页可以选择阿里云百炼或 OpenAI", async () => {
+test("Jev 入口只提供密钥和启用开关，后台加载统一语义模块", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(html, /id="ai-provider"/);
-  assert.match(html, /value="aliyun"/);
-  assert.match(html, /qwen-plus/);
-  assert.match(app, /provider === "aliyun"/);
-  assert.match(html, /阿里云 API Key/);
-  assert.match(html, /dashscope\.aliyuncs\.com\/compatible-mode\/v1/);
-});
-
-test("AI 权限只允许清单声明的本地主机或阿里云域名", async () => {
-  await import(`../ai-permissions.js?test=${Date.now()}`);
-  const { endpointToPermissionPattern } = globalThis.OfferAiPermissions;
-  assert.deepEqual(
-    endpointToPermissionPattern("http://127.0.0.1:8787/v1/field-mappings"),
-    { pattern: "http://127.0.0.1/*", error: "" }
-  );
-  assert.deepEqual(
-    endpointToPermissionPattern("http://localhost:9000/api"),
-    { pattern: "http://localhost/*", error: "" }
-  );
-  assert.deepEqual(
-    endpointToPermissionPattern("https://dashscope.aliyuncs.com/compatible-mode/v1"),
-    { pattern: "https://dashscope.aliyuncs.com/*", error: "" }
-  );
-  assert.match(endpointToPermissionPattern("https://example.com/api").error, /仅允许/);
-});
-
-test("阿里云 Base URL 和 Anthropic 地址会转换为 Chat Completions 请求地址", async () => {
-  await import(`../ai-permissions.js?normalize=${Date.now()}`);
-  const { normalizeAliyunApiEndpoint } = globalThis.OfferAiPermissions;
-  assert.deepEqual(
-    normalizeAliyunApiEndpoint("https://dashscope.aliyuncs.com/compatible-mode/v1"),
-    { endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
-  );
-  assert.deepEqual(
-    normalizeAliyunApiEndpoint("https://dashscope.aliyuncs.com/apps/anthropic"),
-    { endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
-  );
-  assert.deepEqual(
-    normalizeAliyunApiEndpoint("https://llm-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"),
-    { endpoint: "https://llm-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions", error: "" }
-  );
-});
-
-test("后台支持携带本地保存的 API Key 直连阿里云百炼", async () => {
   const background = await readFile(new URL("../background.js", import.meta.url), "utf8");
-  assert.match(background, /requestAliyunMappings/);
-  assert.match(background, /Authorization.*Bearer/);
-  assert.match(background, /response_format:\s*\{ type: "json_object" \}/);
-  assert.match(background, /enable_thinking:\s*false/);
+  const ui = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  assert.match(html, /Jev API Key/);
+  assert.match(html, /id="test-ai-settings"/);
+  assert.doesNotMatch(html, /id="ai-provider"|id="ai-model"|id="ai-endpoint"/);
+  assert.match(background, /importScripts\("jev-mapping.js"/);
+  assert.doesNotMatch(background, /requestAliyunMappings|requestProxyMappings|qwen-plus|gpt-5-mini/);
+  assert.match(ui, /使用 Jev 识别网页字段（不发送简历内容）/);
+  assert.doesNotMatch(ui, /data-ai-feature hidden/);
+});
+
+test("Jev 权限限定官方地址，不接受旧服务商或任意地址", async () => {
+  await import('../ai-permissions.js');
+  const { endpointToPermissionPattern, JEV_ENDPOINT } = globalThis.OfferAiPermissions;
+  assert.deepEqual(endpointToPermissionPattern(JEV_ENDPOINT), { pattern: "https://api.typesafe.ai/*", error: "" });
+  for (const url of ['https://example.com/api', 'http://api.typesafe.ai/v1/systemone',
+    'https://api.typesafe.ai.evil.test/v1/systemone', 'https://user:secret@api.typesafe.ai/v1/systemone',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1', 'https://api.typesafe.ai/v1/systemone?key=secret']) {
+    assert.ok(endpointToPermissionPattern(url).error);
+  }
+});
+
+test("1.14.0日志说明只接入Jev和结构隐私，并保留累计内容", () => {
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.14.0');
+  assert.match(log.items.join(' '), /Jev API Key/);
+  assert.match(log.items.join(' '), /固定候选/);
+  assert.match(log.items.join(' '), /本地引擎/);
+  assert.match(log.items.join(' '), /1.2.0/);
 });
 
 test('1.10.7日志说明通用结构和日期格式修复并保留累计内容', () => {
