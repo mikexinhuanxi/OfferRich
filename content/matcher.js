@@ -36,6 +36,7 @@ const FIELD_ALIASES = Object.freeze({
   "basicInfo.isFreshGraduate": ["是否为应届毕业生", "是否应届毕业生", "应届毕业生", "应届生", "fresh graduate"],
   "basicInfo.workExperience": ["工作年限", "工作经验", "是否为应届毕业生", "是否应届毕业生", "应届毕业生", "应届生", "years of experience", "experience"],
   "basicInfo.hobbies": ["爱好", "兴趣特长", "兴趣爱好", "hobbies", "interests"],
+  "basicInfo.specialties": ["个人特长", "个人专长", "专长", "special skills", "special talents"],
   "jobExpectation.expectedPosition": ["意向职位", "求职岗位", "目标岗位", "desired position", "position applied"],
   "jobExpectation.expectedIndustry": ["意向行业", "目标行业", "desired industry"],
   "jobExpectation.expectedCity": ["意向城市", "工作城市", "期望工作地点", "desired city", "preferred location"],

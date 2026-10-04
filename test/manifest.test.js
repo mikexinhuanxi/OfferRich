@@ -37,7 +37,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.12.2");
+  assert.equal(manifest.version, "1.13.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);

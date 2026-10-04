@@ -17,7 +17,7 @@ Chrome / Edge 对 `manifest.json` 的 `version` 字段有格式限制：只能�
 
 ## 版本来源
 
-当前 `package.json` 和 `manifest.json` 都是 `1.12.2`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。打包必须包含根目录 `message-protocol.js`、`floating-ball-settings.js` 和 `content/floating-ball.js`，并保留后台和旧 popup 注入清单中的先后顺序。
+当前 `package.json` 和 `manifest.json` 都是 `1.13.0`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。打包必须包含根目录 `message-protocol.js`、`floating-ball-settings.js` 和 `content/floating-ball.js`，并保留后台和旧 popup 注入清单中的先后顺序。
 
 ## 每次提交的固定流程
 

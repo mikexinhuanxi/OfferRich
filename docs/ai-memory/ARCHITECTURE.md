@@ -26,6 +26,8 @@
 
 ## 关键数据流
 
+1.13.0按用户明确要求在基本信息增加独立`specialties`（特长）文本字段，位于兴趣爱好之后，共115个可匹配字段。Schema驱动编辑、保存及手动/自动条目，无单独字段列表；旧资料由makeItem/mergeStoredItem补为空值。Matcher以明确名称区分特长、兴趣爱好及自我介绍，规则、AI与旧映射共用反向含义约束。
+
 1. 设置页从 `RESUME_EDITOR_SCHEMA` 生成编辑控件；它包含 `RESUME_SCHEMA` 的在线字段和唯一的 `CUSTOM_RESUME_SECTION` 本地分区。简历、附件、AI 配置和投递记录保存到 `chrome.storage.local`。
 2. 多份简历保存在 `offerResumeProfiles`（`{ activeResumeId, defaultResumeId, items: [{ id, name, locked, createdAt, updatedAt, profile }] }`），由 `resume-library.js` 负责读写。`defaultResumeId` 决定网页填写使用哪一份，`activeResumeId` 只是设置页正在查看/编辑的一份；`offerResumeProfile` 始终保存默认简历的资料快照，设置页保存、设为默认或删除默认简历后立即同步，因此内容脚本和弹窗不需要改动。升级时若只有旧的单份快照，`ensureLibrary()` 会把它迁移成清单中的“我的简历”，并同时作为默认简历。
 2a. 编辑简历页的“导出当前”从 `activeResumeId` 对应项构造 `offerrich-resume` / 版本 1 JSON 包，通过浏览器 Blob 下载到本地；“导入 JSON”先校验格式、版本和名称，再用 `mergeStoredState()` 投影到当前 schema，按 JSON 名称导入为新增未上锁简历并切换 `activeResumeId`。导入不会覆盖原清单项，不调用默认快照同步，也不读取或写入附件、AI 配置和投递记录。

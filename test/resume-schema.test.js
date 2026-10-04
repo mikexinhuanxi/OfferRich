@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
+import { readFile } from "node:fs/promises";
 import "../resume-schema.js";
 
 const {
@@ -21,8 +23,25 @@ test("包含 OfferLink 的 14 个在线简历信息分区", () => {
   assert.deepEqual(RESUME_SCHEMA.map((section) => section.title), EXPECTED_SECTIONS);
 });
 
-test("字段总数包含邮编、教育形式和颁发单位字段", () => {
-  assert.equal(FIELD_COUNT, 114);
+test("字段总数包含邮编、教育形式、颁发单位和特长字段", () => {
+  assert.equal(FIELD_COUNT, 115);
+});
+
+test("旧简历补空特长，新字段经保存格式往返保留且不覆盖兴趣爱好", async () => {
+  const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
+  const context = vm.createContext({ RESUME_SCHEMA, CUSTOM_RESUME_SECTION,
+    sortRepeatableItems: globalThis.OfferResumeSchema.sortRepeatableItems });
+  vm.runInContext(app.slice(app.indexOf("function createInitialState()"), app.indexOf("function escapeHtml(")), context);
+  vm.runInContext(app.slice(app.indexOf("function mergeStoredItem("), app.indexOf("function loadProfile(")), context);
+  const oldProfile = { basicInfo: { name: "测试姓名", hobbies: "摄影" } };
+  const restored = context.mergeStoredState(oldProfile);
+  assert.equal(restored.basicInfo.specialties, "");
+  assert.equal(restored.basicInfo.hobbies, "摄影");
+  assert.equal(oldProfile.basicInfo.specialties, undefined);
+  restored.basicInfo.specialties = "钢琴演奏";
+  const roundTrip = context.mergeStoredState(JSON.parse(JSON.stringify(restored)));
+  assert.equal(roundTrip.basicInfo.specialties, "钢琴演奏");
+  assert.equal(roundTrip.basicInfo.hobbies, "摄影");
 });
 
 test("简历目录只增加一个仅支持手动使用的自定义信息分区", () => {

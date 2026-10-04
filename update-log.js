@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.0": Object.freeze({
+    title: "基本信息新增特长", date: "2026-10-04",
+    summary: "在基本信息的兴趣爱好下方增加独立特长字段。",
+    items: Object.freeze([
+      "特长可单独编辑和保存，旧简历默认为空；同步支持浮窗预览、复制、双击填写以及自动和半自动匹配。",
+      "网页特长、个人特长和专长等名称使用特长资料；兴趣爱好和自我介绍不能代填明确的特长字段，AI与旧映射也遵守该边界。"
+    ])
+  }),
   "1.12.2": Object.freeze({
     title: "标题下方显示当前版本", date: "2026-10-04",
     summary: "左上角 OfferRich 标题下方常驻显示当前扩展版本，方便确认更新。",
@@ -301,6 +309,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.0') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.12.2').items]
+  };
   if (normalizedVersion === '1.12.2') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.12.1').items]

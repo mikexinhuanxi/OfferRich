@@ -320,3 +320,12 @@ test('旧映射不能绕过明确含义，把自我介绍代填为兴趣爱好',
   const rule = mappings.makeRule('https://example.test/apply', [field], field, source[0]);
   assert.equal(matcher.matchEntriesToTargets(source, [field], 70, { localRules: [rule] }).length, 0);
 });
+
+test('旧映射不能绕过特长与兴趣爱好的独立字段边界', () => {
+  for (const [profile, label] of [[{ hobbies: '摄影' }, '特长'], [{ specialties: '钢琴演奏' }, '兴趣爱好']]) {
+    const source = entries(profile);
+    const field = target(label);
+    const rule = mappings.makeRule('https://example.test/apply', [field], field, source[0]);
+    assert.equal(matcher.matchEntriesToTargets(source, [field], 70, { localRules: [rule] }).length, 0);
+  }
+});

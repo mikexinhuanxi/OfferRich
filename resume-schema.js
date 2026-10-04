@@ -108,7 +108,8 @@ const RESUME_SCHEMA = Object.freeze([
       select("recruitmentSource", "了解招聘信息的渠道", "recruitmentSource", "请选择了解招聘信息的渠道"),
       radio("isFreshGraduate", "是否为应届毕业生", "yesNo"),
       select("workExperience", "工作经验", "workExperience", "请选择工作经验", { defaultValue: "应届生" }),
-      text("hobbies", "兴趣爱好", "请输入兴趣爱好", { fullWidth: true })
+      text("hobbies", "兴趣爱好", "请输入兴趣爱好", { fullWidth: true }),
+      text("specialties", "特长", "请输入特长", { fullWidth: true })
     ]
   },
   {

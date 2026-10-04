@@ -14,6 +14,33 @@ function target(top, metadata) {
   return { top, left: 0, metadata: { controlType: "input", inputType: "text", ...metadata } };
 }
 
+test("特长与兴趣爱好独立匹配，手动预览与标题定位使用同一份字段", () => {
+  const profile = { basicInfo: { hobbies: "摄影", specialties: "钢琴演奏" } };
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+  const manual = buildProfileEntries(profile, RESUME_EDITOR_SCHEMA, { includeEditorOnly: true });
+  assert.equal(manual.find(entry => entry.fieldId === "specialties")?.value, "钢琴演奏");
+  assert.equal(matchEntryForTitle(manual, "个人特长")?.entry.fieldId, "specialties");
+  for (const label of ["特长", "个人特长", "个人专长", "专长", "special skills", "special talents"]) {
+    const matches = matchEntriesToTargets(entries, [
+      target(100, { label: "兴趣爱好" }), target(200, { label, controlType: "textarea" })
+    ]);
+    assert.deepEqual(matches.map(match => [match.entry.fieldId, match.entry.value]), [["hobbies", "摄影"], ["specialties", "钢琴演奏"]]);
+  }
+});
+
+test("没有特长资料时规则和AI不以兴趣爱好或自我介绍代填，特长也不代填爱好", () => {
+  const source = buildProfileEntries({ basicInfo: { hobbies: "摄影" }, selfIntroduction: { content: "自我介绍" } }, RESUME_SCHEMA);
+  const fields = [target(100, { label: "特长" })];
+  assert.equal(matchEntriesToTargets(source, fields).length, 0);
+  for (const entry of source) {
+    assert.equal(mergeAiMappings(source, fields, [], [{ targetIndex: 0, entryKey: entry.key, confidence: 0.99 }]).length, 0);
+  }
+  const specialties = buildProfileEntries({ basicInfo: { specialties: "钢琴演奏" } }, RESUME_SCHEMA);
+  const hobbiesTarget = [target(100, { label: "兴趣爱好" })];
+  assert.equal(matchEntriesToTargets(specialties, hobbiesTarget).length, 0);
+  assert.equal(mergeAiMappings(specialties, hobbiesTarget, [], [{ targetIndex: 0, entryKey: specialties[0].key, confidence: 0.99 }]).length, 0);
+});
+
 test("简历条目保持 schema 从上到下的顺序", () => {
   const profile = blankProfile();
   profile.basicInfo = { name: "张三", phone: "13800000000", email: "a@example.com" };
