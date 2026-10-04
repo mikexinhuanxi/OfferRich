@@ -528,7 +528,7 @@ test("尝试编辑不自动滚动，右上角提醒可直接点击解锁", async
   assert.match(app, /async function toggleActiveResumeLock\(\)/);
   assert.match(app, /await toggleResumeLock\(resume\.id\)/);
   assert.match(app, /const wasLocked = resume\.locked === true;/);
-  assert.match(app, /lockAlert\?\.addEventListener\("click", \(\) => \{\s*void toggleActiveResumeLock\(\);\s*\}\)/);
+  assert.match(app, /lockAlert\?\.addEventListener\("click", \(\) => \{\s*void toggleActiveResumeLock\(\)\.catch\(reportResumeActionError\);\s*\}\)/);
   assert.match(app, /lockAlert\.classList\.toggle\("is-locked", locked\)/);
   // 文案与胶囊标签随锁定状态切换
   assert.match(app, /lockAlertText\.textContent = locked \? `已锁定「\$\{name\}」` : `未锁定「\$\{name\}」`/);

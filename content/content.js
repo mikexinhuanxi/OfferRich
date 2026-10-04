@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.13.4";
+const CONTENT_RUNTIME_VERSION = "1.13.5";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -455,7 +455,7 @@ function getFieldContainer(element) {
   ].join(","));
 }
 
-const fieldLabelSources = new WeakMap();
+let fieldLabelSources = new WeakMap();
 function getLabelText(element, container) {
   const sources = new Set(element.labels || []);
   fieldLabelSources.set(element, sources);
@@ -630,7 +630,7 @@ function collectVisualLabelCandidates(queryAll = pageQueryAll) {
   return candidates;
 }
 
-const visualLabelSources = new WeakMap();
+let visualLabelSources = new WeakMap();
 function findVisualLabel(element, candidates) {
   visualLabelSources.delete(element);
   const target = pageRect(element);
@@ -2268,6 +2268,28 @@ function analyze(profile, options = {}, partial = null) {
   return analysis;
 }
 
+// 手动定位只读取页面：独立候选不发布到任务缓存、不重建监听或记录历史。
+function manualMatches(profile) {
+  const previous = { pageScan, visualLabelSnapshot, fieldLabelSources, visualLabelSources,
+    collectedTargets: runtime.timing.collectedTargets };
+  fieldLabelSources = new WeakMap();
+  visualLabelSources = new WeakMap();
+  try {
+    const entries = buildProfileEntries(profile, RESUME_SCHEMA);
+    const targets = collectTargets();
+    const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
+    return matchEntriesToTargets(entries, targets, 70, { localRules,
+      recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined,
+      confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined });
+  } finally {
+    pageScan = previous.pageScan;
+    visualLabelSnapshot = previous.visualLabelSnapshot;
+    fieldLabelSources = previous.fieldLabelSources;
+    visualLabelSources = previous.visualLabelSources;
+    runtime.timing.collectedTargets = previous.collectedTargets;
+  }
+}
+
 function refreshCurrentAnalysis() {
   if (runtime.options.sectionScope) validateSectionScope(runtime.options.sectionScope);
   if (analysisIsCurrent()) return runtime.latestAnalysis;
@@ -3192,6 +3214,7 @@ globalThis.OfferAutofillRuntime = Object.freeze({
   selectSection,
   startSection,
   analyze,
+  manualMatches,
   focusField,
   rememberField,
   clearSiteMappings,

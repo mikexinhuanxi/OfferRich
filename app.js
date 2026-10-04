@@ -170,6 +170,7 @@ const updateLogSummary = document.querySelector("#update-log-summary");
 const updateLogList = document.querySelector("#update-log-list");
 let storedAiAccessToken = "";
 let saveTimer;
+let saveStatusResetTimer;
 let bookmarks = [];
 let editingBookmarkId = "";
 let bookmarkPhase = "active";
@@ -494,14 +495,15 @@ function loadProfile() {
 // 内容脚本和弹窗只读 `offerResumeProfile`，因此“当前使用简历”的资料始终同步写回这个键。
 function writeActiveProfileSnapshot(profile) {
   if (globalThis.chrome?.storage?.local) {
-    return new Promise((resolve) => {
-      chrome.storage.local.set({ [ACTIVE_PROFILE_KEY]: profile ?? {} }, resolve);
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set({ [ACTIVE_PROFILE_KEY]: profile ?? {} }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      });
     });
   }
-  try {
-    localStorage.setItem(ACTIVE_PROFILE_KEY, JSON.stringify(profile ?? {}));
-  } catch {}
-  return Promise.resolve();
+  return Promise.resolve().then(() => localStorage.setItem(ACTIVE_PROFILE_KEY, JSON.stringify(profile ?? {})));
 }
 
 function loadPendingUpdateLog() {
@@ -739,6 +741,7 @@ async function saveAiConfig() {
 
 function persistProfile({ silent = false } = {}) {
   window.clearTimeout(saveTimer);
+  window.clearTimeout(saveStatusResetTimer);
   if (!activeResumeId) return Promise.resolve();
   if (!silent) saveStatus.textContent = "正在保存…";
   return (async () => {
@@ -751,17 +754,23 @@ function persistProfile({ silent = false } = {}) {
     // 快照键只跟随“默认简历”：设置页临时查看其他简历不会改变网页填写使用的资料。
     await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
     renderResumeLibrary();
-    if (silent) return;
+    saveStatus.classList.remove("error");
+    if (silent) { syncSaveStatusIdle(); return; }
     saveStatus.textContent = "已保存到本地";
     saveStatus.classList.remove("is-locked");
-    window.setTimeout(syncSaveStatusIdle, 1600);
-  })();
+    saveStatusResetTimer = window.setTimeout(syncSaveStatusIdle, 1600);
+  })().catch((error) => {
+    saveStatus.textContent = `保存失败：${error.message || "请重试"}；修改仍在当前页面，请勿关闭。`;
+    saveStatus.classList.add("error");
+    throw error;
+  });
 }
 
 function scheduleSave() {
   saveStatus.textContent = "有未保存的修改";
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(persistProfile, 450);
+  window.clearTimeout(saveStatusResetTimer);
+  saveTimer = window.setTimeout(() => { void persistProfile().catch(() => {}); }, 450);
 }
 
 function setResumeMessage(text, error = false) {
@@ -857,6 +866,7 @@ function applyLockState() {
 
 // 保存状态文案集中在一处：锁定后不能再声称“修改会自动保存”，锁定信息由右上角的动态提醒承担。
 function syncSaveStatusIdle() {
+  if (saveStatus.classList.contains("error")) return;
   const locked = isActiveResumeLocked();
   saveStatus.textContent = locked ? "资料只读" : "修改会自动保存";
   saveStatus.classList.toggle("is-locked", locked);
@@ -920,7 +930,7 @@ function flashUnlockedAlert(name) {
 }
 
 lockAlert?.addEventListener("click", () => {
-  void toggleActiveResumeLock();
+  void toggleActiveResumeLock().catch(reportResumeActionError);
 });
 
 // 提示块里的“去简历管理解锁”仍是显式的导航入口，滚到“简历管理”卡片并高亮。
@@ -1071,11 +1081,14 @@ async function deleteResume(id) {
   if (!window.confirm(`确定删除简历「${resume.name}」吗？这份简历的资料会一并删除，且无法恢复。`)) return;
   const wasActive = id === activeResumeId;
   const wasDefault = id === resumeLibrary.defaultResumeId;
+  // 删除另一份简历前先保存当前编辑，不能直接取消它的防抖保存。
+  if (!wasActive) await persistProfile({ silent: true });
   window.clearTimeout(saveTimer);
-  resumeLibrary = removeStoredResume(resumeLibrary, id);
+  const nextLibrary = removeStoredResume(resumeLibrary, id);
+  await saveResumeLibrary(nextLibrary);
+  if (wasDefault) await writeActiveProfileSnapshot(getDefaultResume(nextLibrary)?.profile ?? {});
+  resumeLibrary = nextLibrary;
   activeResumeId = resumeLibrary.activeResumeId;
-  await saveResumeLibrary(resumeLibrary);
-  if (wasDefault) await writeActiveProfileSnapshot(getDefaultResume(resumeLibrary)?.profile ?? {});
   if (wasActive) {
     state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
     render();
@@ -1221,7 +1234,7 @@ resumeImportInput?.addEventListener("change", () => void handleResumeImportChang
 
 resumeNameForm?.addEventListener("submit", (event) => {
   event.preventDefault();
-  void submitResumeName();
+  void submitResumeName().catch(error => setResumeModalMessage(`操作失败：${error.message || "请重试"}`, true));
 });
 document.querySelectorAll("[data-resume-modal-close]").forEach((element) => {
   element.addEventListener("click", closeResumeModal);
@@ -1236,13 +1249,17 @@ viewResume.addEventListener("click", (event) => {
   if (!actionButton || !row) return;
   const id = row.dataset.resumeId;
   const action = actionButton.dataset.resumeAction;
-  if (action === "default") void makeDefaultResume(id);
-  else if (action === "edit") void editResume(id);
+  if (action === "default") void makeDefaultResume(id).catch(reportResumeActionError);
+  else if (action === "edit") void editResume(id).catch(reportResumeActionError);
   else if (action === "rename") openResumeModal("rename", id);
   else if (action === "duplicate") openResumeModal("duplicate", id);
-  else if (action === "lock") void toggleResumeLock(id);
-  else if (action === "delete") void deleteResume(id);
+  else if (action === "lock") void toggleResumeLock(id).catch(reportResumeActionError);
+  else if (action === "delete") void deleteResume(id).catch(reportResumeActionError);
 });
+
+function reportResumeActionError(error) {
+  setResumeMessage(`操作失败：${error.message || "请重试"}`, true);
+}
 
 form.addEventListener("input", (event) => {
   const control = event.target.closest("[data-field]");
@@ -1358,7 +1375,7 @@ form.addEventListener("click", (event) => {
   }
 });
 
-saveButton.addEventListener("click", () => void persistProfile());
+saveButton.addEventListener("click", () => void persistProfile().catch(() => {}));
 aiSaveButton.addEventListener("click", () => void saveAiConfig());
 aiProvider.addEventListener("change", () => {
   const nextProvider = aiProvider.value === "aliyun" ? "aliyun" : "openai";
@@ -2876,4 +2893,4 @@ backToTopButton?.addEventListener("click", () => {
 });
 window.addEventListener("scroll", syncBackToTop, { passive: true });
 
-boot();
+boot().catch(reportResumeActionError);

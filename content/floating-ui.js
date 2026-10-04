@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.13.4";
+const FLOATING_UI_VERSION = "1.13.5";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -498,7 +498,7 @@ function chooseTitleMatch(titleMatches, selectionElement) {
   const candidates = titleMatches.filter((match) => match.score === bestScore);
   const directTarget = directTargetNearTitle(selectionElement);
   if (!profile || !selectionElement) return { entry: candidates[0].entry, target: directTarget };
-  const analysisMatches = engine.analyze(profile, {}).matches;
+  const analysisMatches = engine.manualMatches(profile);
   const selectedRect = globalThis.OfferPageDom.rect(selectionElement);
   const centerX = selectedRect.left + selectedRect.width / 2;
   const centerY = selectedRect.top + selectedRect.height / 2;

@@ -300,12 +300,13 @@ function loadResumeLibrary() {
 function saveResumeLibrary(library) {
   const normalized = normalizeLibrary(library);
   if (globalThis.chrome?.storage?.local) {
-    return new Promise((resolve) => globalThis.chrome.storage.local.set({ [STORAGE_KEY]: normalized }, resolve));
+    return new Promise((resolve, reject) => globalThis.chrome.storage.local.set({ [STORAGE_KEY]: normalized }, () => {
+      const error = globalThis.chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    }));
   }
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  } catch {}
-  return Promise.resolve();
+  return Promise.resolve().then(() => globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized)));
 }
 
 globalThis.OfferResumeLibrary = Object.freeze({

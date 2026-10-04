@@ -1716,6 +1716,60 @@ function sectionHarness() {
   }
   return { ...h, block, finish };
 }
+test('半自动暂停时手动标题定位不改变任务缓存、范围或监听，继续后仍填完', async () => {
+  const source = await readFile(new URL('../content/floating-ui.js', import.meta.url), 'utf8');
+  const h = sectionHarness(); const mutate = observePage(h);
+  const a = h.block('基本信息', ['姓名', '手机号']);
+  const selected = h.api.selectSection(a.heading);
+  const profile = { basicInfo: { name: '测试姓名', phone: '13800000000' } };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'basicInfo', delay: 300 });
+  h.api.pause();
+  const before = h.api.runtime.latestAnalysis;
+  const history = h.api.runtime.recordHistory;
+  const timing = JSON.stringify(h.api.runtime.timing);
+  const watchers = mutate.active();
+  h.context.profile = profile;
+  h.context.engine = h.context.OfferAutofillRuntime;
+  h.context.directTargetNearTitle = () => a.inputs[0];
+  vm.runInContext(source.slice(source.indexOf('function chooseTitleMatch('), source.indexOf('function focusMatchedEntry(')), h.context);
+  const chosen = h.context.chooseTitleMatch([{ entry: before.entries[0], score: 100 }], a.heading);
+  assert.equal(chosen.target, a.inputs[0]);
+  assert.equal(h.api.runtime.latestAnalysis, before);
+  assert.equal(h.api.runtime.recordHistory, history);
+  assert.equal(JSON.stringify(h.api.runtime.timing), timing);
+  assert.deepEqual(mutate.active(), watchers);
+  assert.ok(before.matches.every(match => match.target.sectionStableKey === selected.id));
+  h.api.resume(); await h.finish();
+  assert.deepEqual(a.inputs.map(input => input.value), ['测试姓名', '13800000000']);
+  assert.equal(h.api.publicStatus().failedCount, 0);
+});
+
+test('手动定位扫描失败也恢复自动任务的采集上下文和监听', async () => {
+  const h = sectionHarness(); const mutate = observePage(h);
+  const a = h.block('基本信息', ['姓名']);
+  h.api.runtime.profile = { basicInfo: { name: '测试姓名' } };
+  const before = h.api.analyze(h.api.runtime.profile);
+  const watchers = mutate.active(); const query = h.context.document.querySelectorAll;
+  h.context.document.querySelectorAll = () => { throw new Error('扫描失败'); };
+  assert.throws(() => h.context.OfferAutofillRuntime.manualMatches(h.api.runtime.profile), /扫描失败/);
+  h.context.document.querySelectorAll = query;
+  assert.equal(h.api.runtime.latestAnalysis, before);
+  assert.deepEqual(mutate.active(), watchers);
+  assert.equal(h.api.resolveCurrentTaskTarget(before.tasks[0]).element, a.inputs[0]);
+  a.inputs[0].attrs['aria-label'] = '未知含义';
+  mutate({ type: 'attributes', attributeName: 'aria-label', target: a.inputs[0] });
+  assert.throws(() => h.api.resolveCurrentTaskTarget(before.tasks[0]), /无法唯一确认/);
+});
+
+test('未开始自动任务也能独立匹配手动资料，不发布分析缓存', () => {
+  const h = sectionHarness(); const a = h.block('基本信息', ['姓名']);
+  const matches = h.context.OfferAutofillRuntime.manualMatches({ basicInfo: { name: '测试姓名' } });
+  assert.equal(matches[0].target.element, a.inputs[0]);
+  assert.equal(matches[0].entry.value, '测试姓名');
+  assert.equal(h.api.runtime.latestAnalysis, null);
+  assert.equal(h.api.runtime.timing.collectedTargets, 0);
+});
+
 test('半自动仅填写选中的网页实例和简历分区，诊断与未使用资料也受限', async () => {
   const h = sectionHarness();
   const a = h.block('基本信息', ['姓名', '手机号', '不支持的说明']);

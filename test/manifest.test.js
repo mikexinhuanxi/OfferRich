@@ -3,6 +3,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import '../update-log.js';
 
+test('1.13.5日志覆盖三项审查修复并保留累计更新', () => {
+  const log = globalThis.OfferUpdateLog.getUpdateLog('1.13.5');
+  assert.equal(log.version, '1.13.5');
+  assert.ok(log.items.some(item => item.includes('本地保存失败')));
+  assert.ok(log.items.some(item => item.includes('删除其他简历前')));
+  assert.ok(log.items.some(item => item.includes('手动字段标题定位')));
+  assert.ok(log.items.some(item => item.includes('1.2.0')));
+});
+
 test('1.10.5日志说明局部采集及全局冲突检查，并保留累计更新', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.5');
   assert.equal(log.version, '1.10.5');
@@ -37,7 +46,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.13.4");
+  assert.equal(manifest.version, "1.13.5");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);

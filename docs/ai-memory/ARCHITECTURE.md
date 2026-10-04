@@ -78,3 +78,9 @@ content.js 扫描网页记录键与分区实例；matcher.js 的 repeatTargetGro
 - 浮窗通过 `selectSection(element)` 获取仅在当前内容脚本内有效的选择ID；标题节点、最小容器、父链、根、下一标题边界及页面执行范围只保存在引擎内存，不经过消息、存储或AI。
 - `startSection(profile, { selectionId, sectionId, recordIndex?, overwrite, delay })` 验证双端选择后复用顺序引擎。`scopedEntries`收窄来源，`scopedTargets/scopedMetadata`收窄目标与标签证据；运行检查点和写入前持续验证原范围，纠正/定位/重试也沿用同一范围。
 - 半自动绕过重复记录补足与附件准备，只执行当前可读取控件。保存、展开下一部分、新增下一条由用户操作；范围失效要求重新选择，不持久化待执行动作。两处进度和暂停停止共享一个运行任务。
+
+## 1.13.5 审查修复
+
+- resume-library.saveResumeLibrary与app.writeActiveProfileSnapshot检查chrome.runtime.lastError，localStorage错误也返回拒绝；persistProfile显示失败并继续向依赖流程传播，定时/按钮入口接住错误，旧成功状态定时器不能掩盖失败。
+- deleteResume删除非当前简历前await当前资料保存，失败即退出；删除结果保存后才切换内存清单，默认快照同步保留。
+- content.manualMatches独立采集并匹配，仅返回候选；finally恢复pageScan、视觉标签快照及两份标签来源WeakMap和采集计数。floating-ui标题定位调用此接口，不改latestAnalysis、分析监听及recordHistory。

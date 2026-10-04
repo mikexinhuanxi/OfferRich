@@ -47,6 +47,7 @@ button, input, select, textarea { font: inherit; }
 .topbar-actions { display: flex; align-items: center; justify-self: end; gap: 10px; }
 .save-status { color: var(--muted); font-size: 13px; }
 .save-status.is-locked { color: #8a6116; font-weight: 700; }
+.save-status.error { color: var(--danger); }
 /* 未锁定：中性灰，但仍然是可点击的“上锁”入口，不是装饰。 */
 .lock-alert { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 7px; max-width: var(--lock-alert-max-w); min-width: 0; padding: 8px 13px; color: #475467; background: #f2f4f7; border: 1px solid #d9e0e9; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 750; }
 .lock-alert:hover { background: #e9edf3; border-color: #c3ccd9; }
@@ -826,6 +827,7 @@ body.update-log-open { overflow: hidden; }
   .topbar h1 { font-size: 21px; }
   .scope-badge { display: none; }
   .save-status { display: none; }
+  .save-status.error { display: block; }
   .lock-alert { padding: 7px 10px; font-size: 12px; }
   .lock-alert #lock-alert-text { max-width: 86px; }
   .lock-alert-action { padding: 3px 7px; }

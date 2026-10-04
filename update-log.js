@@ -3,6 +3,15 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.5": Object.freeze({
+    title: "保存与半自动填写修复", date: "2026-10-04",
+    summary: "修复保存失败误报成功、删除其他简历丢失修改，以及手动定位干扰半自动任务的问题。",
+    items: Object.freeze([
+      "本地保存失败会明确提示并保留当前编辑，可重新保存；不会显示虚假的保存成功。",
+      "删除其他简历前先保存当前修改，保存失败时取消删除；取消删除和删除当前简历保留原有行为。",
+      "手动字段标题定位采用独立分析，不改变自动任务缓存与分区范围，半自动暂停后仍可继续填写。"
+    ])
+  }),
   "1.13.4": Object.freeze({
     title: "隐藏待处理字段区域", date: "2026-10-04",
     summary: "自动与半自动面板不再展示待处理字段，未填成功时可转到手动填写。",
@@ -341,6 +350,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.5') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.4').items]
+  };
   if (normalizedVersion === '1.13.4') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.3').items]
