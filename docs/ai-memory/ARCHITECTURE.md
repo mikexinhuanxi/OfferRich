@@ -8,7 +8,7 @@
 | `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除；本地 JSON 导入导出包络、校验和名称安全化 | `app.js`、`index.html`、简历管理测试、README |
 | `attachment-schema.js` | 三类附件的存储迁移、格式限制和上传控件标识 | `app.js`、`content/content.js`、附件测试 |
 | `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
-| `update-log.js` | 当前版本累计弹窗、逐版本历史getReleaseHistory及待展示日志存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
+| `update-log.js` | 当前版本弹窗getUpdateLog、逐版本历史getReleaseHistory及待展示日志存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
 | `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
 | `background.js` | 小球可选脚本注册、点击入口后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
 | `content/floating-ball.js` / `floating-ball-settings.js` | 不读简历的轻量入口、拖动贴边与位置存储、设置页用户手势授权 | background、manifest、floating-ui、小球回归 |
@@ -49,7 +49,7 @@
 12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
 13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。有投递链接的卡牌标题用原生链接在新标签页打开页面；点击卡片其他主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
 14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
-15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，展示更新日志弹窗，用户确认后删除待展示记录。
+15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，按当前manifest版本重新获取单版本内容后展示弹窗，兼容旧累计记录；用户确认后删除待展示记录。全部历史保留在更新日志页。
 
 ## 不可破坏的契约
 

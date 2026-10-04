@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.15.1": Object.freeze({
+    title: "升级弹窗只显示本次更新", date: "2026-10-05",
+    summary: "更新后的弹窗只展示当前最新版本，历史内容移到更新日志页查看。",
+    items: Object.freeze([
+      "升级提示不再累计之前版本的更新条目，只显示当前安装版本的内容。",
+      "完整版本历史继续保留在顶部更新日志页签；旧的待展示弹窗记录也按当前版本重新读取。"
+    ])
+  }),
   "1.15.0": Object.freeze({
     title: "新增更新日志页面", date: "2026-10-05",
     summary: "顶部增加更新日志页签，随时查看每个版本的变化。",
@@ -419,90 +427,8 @@ const UPDATE_LOGS = Object.freeze({
 
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
-  const known = UPDATE_LOGS[normalizedVersion];
-  if (normalizedVersion === '1.15.0') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.14.0').items]
-  };
-  if (normalizedVersion === '1.14.0') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.5').items]
-  };
-  if (normalizedVersion === '1.13.5') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.4').items]
-  };
-  if (normalizedVersion === '1.13.4') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.3').items]
-  };
-  if (normalizedVersion === '1.13.3') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.2').items]
-  };
-  if (normalizedVersion === '1.13.2') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.1').items]
-  };
-  if (normalizedVersion === '1.13.1') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.13.0').items]
-  };
-  if (normalizedVersion === '1.13.0') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.12.2').items]
-  };
-  if (normalizedVersion === '1.12.2') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.12.1').items]
-  };
-  if (normalizedVersion === '1.12.1') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.12.0').items]
-  };
-  if (normalizedVersion === '1.12.0') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.11.0').items]
-  };
-  if (normalizedVersion === '1.11.0') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.7').items]
-  };
-  if (normalizedVersion === '1.10.7') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.6').items]
-  };
-  if (normalizedVersion === '1.10.6') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.5').items]
-  };
-  if (normalizedVersion === '1.10.5') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.4').items]
-  };
-  if (normalizedVersion === '1.10.4') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.3').items]
-  };
-  if (normalizedVersion === '1.10.3') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.2').items]
-  };
-  if (normalizedVersion === '1.10.2') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.1').items]
-  };
-  if (normalizedVersion === '1.10.1') return {
-    version: normalizedVersion, ...known,
-    items: [...known.items, ...getUpdateLog('1.10.0').items]
-  };
-  if (normalizedVersion === '1.10.0') return {
-    version: normalizedVersion, ...known,
-    title: '1.1.0 以来的累计更新',
-    summary: '本次从 1.1.0 升级到 1.10.0，包含映射记忆、启动恢复和此前版本的累计改进。',
-    items: [...known.items.map(item => '1.10.0 · ' + item), ...UPDATE_LOGS['1.9.0'].items]
-  };
-  if (known) return { version: normalizedVersion, ...known, items: [...known.items] };
+  const known = getReleaseHistory().find(log => log.version === normalizedVersion);
+  if (known) return known;
   return {
     version: normalizedVersion || "当前版本",
     title: "OfferRich 更新完成",
@@ -512,7 +438,7 @@ function getUpdateLog(version) {
   };
 }
 
-// 历史页使用单版本内容，升级弹窗仍使用原来的累计日志。
+// 弹窗和历史页共用独立版本记录。
 function getReleaseHistory() {
   return Object.entries(UPDATE_LOGS).map(([version, log]) => {
     if (version === "1.9.0") return {

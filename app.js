@@ -8,7 +8,7 @@ const {
   sortProfileRepeatableSections,
   sortRepeatableItems
 } = globalThis.OfferResumeSchema;
-const { UPDATE_LOG_STORAGE_KEY, getReleaseHistory } = globalThis.OfferUpdateLog;
+const { UPDATE_LOG_STORAGE_KEY, getReleaseHistory, getUpdateLog } = globalThis.OfferUpdateLog;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { endpointToPermissionPattern, JEV_ENDPOINT } = globalThis.OfferAiPermissions;
 const {
@@ -535,6 +535,7 @@ function dismissUpdateLog() {
 
 function showUpdateLog(updateLog) {
   if (!updateLogModal || !updateLog) return;
+  updateLog = getUpdateLog(extensionVersion || updateLog.version);
   updateLogVersion.textContent = updateLog.version ? `v${updateLog.version}` : "";
   updateLogDate.textContent = updateLog.date ? `更新日期：${updateLog.date}` : "";
   updateLogTitle.textContent = updateLog.title || "更新日志";

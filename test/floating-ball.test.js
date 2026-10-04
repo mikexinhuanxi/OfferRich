@@ -163,10 +163,10 @@ test('开启设置在用户操作中先请求权限；拒绝授权不保存开�
   assert.equal(toggle.checked, true);
 });
 
-test('1.12.0更新日志说明授权和小球功能并保留半自动及历史内容', () => {
+test('1.12.0更新日志只说明本版授权和小球功能', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.12.0');
   assert.ok(log.items.some(item => item.includes('小球')));
   assert.ok(log.items.some(item => item.includes('授权网站访问')));
-  assert.ok(log.items.some(item => item.includes('半自动')));
-  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(!log.items.some(item => item.includes('半自动')));
+  assert.ok(!log.items.some(item => item.includes('1.2.0')));
 });

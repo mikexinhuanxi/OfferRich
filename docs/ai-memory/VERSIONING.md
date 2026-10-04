@@ -12,12 +12,12 @@ Chrome / Edge 对 `manifest.json` 的 `version` 字段有格式限制：只能�
 
 发布时除两处版本号外，还要同步：
 
-- `update-log.js` 的 `UPDATE_LOGS` 弹窗键必须与发布版本一致；弹窗内容按“用户从上一个对外发布版本升级能看到什么”来写，而不是只写本次 diff。
+- `update-log.js` 的 `UPDATE_LOGS` 版本键必须与发布版本一致；每条记录只写该版本的更新，升级弹窗只显示当前安装版本，全部历史保留在更新日志页签。
 - `docs/edge-store-submission.md` 里的版本引用与预期上传包文件名。
 
 ## 版本来源
 
-当前 `package.json` 和 `manifest.json` 都是 `1.15.0`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。打包必须包含根目录 `jev-mapping.js`、`message-protocol.js`、`floating-ball-settings.js` 和 `content/floating-ball.js`，并保留后台和旧 popup 注入清单中的先后顺序。
+当前 `package.json` 和 `manifest.json` 都是 `1.15.1`。发布或功能版本变化时，两处必须保持一致；只改其中一处会造成仓库版本与 Chrome 扩展版本不一致。打包必须包含根目录 `jev-mapping.js`、`message-protocol.js`、`floating-ball-settings.js` 和 `content/floating-ball.js`，并保留后台和旧 popup 注入清单中的先后顺序。
 
 ## 每次提交的固定流程
 

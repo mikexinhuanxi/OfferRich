@@ -3,39 +3,39 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import '../update-log.js';
 
-test('1.13.5日志覆盖三项审查修复并保留累计更新', () => {
+test('1.13.5日志覆盖三项审查修复且仅含本版更新', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.13.5');
   assert.equal(log.version, '1.13.5');
   assert.ok(log.items.some(item => item.includes('本地保存失败')));
   assert.ok(log.items.some(item => item.includes('删除其他简历前')));
   assert.ok(log.items.some(item => item.includes('手动字段标题定位')));
-  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(!log.items.some(item => item.includes('1.2.0')));
 });
 
-test('1.10.5日志说明局部采集及全局冲突检查，并保留累计更新', () => {
+test('1.10.5日志说明局部采集及全局冲突检查，且仅含本版更新', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.5');
   assert.equal(log.version, '1.10.5');
   assert.ok(log.items.some(item => item.includes('合并全页候选')));
   assert.ok(log.items.some(item => item.includes('标签依赖')));
   assert.ok(log.items.some(item => item.includes('160毫秒')));
-  assert.ok(log.items.some(item => item.includes('纯值写入成功')));
-  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(!log.items.some(item => item.includes('纯值写入成功')));
+  assert.ok(!log.items.some(item => item.includes('1.2.0')));
 });
 
-test('1.10.4更新日志包含连续填写提速、保留验证及历史累计内容', () => {
+test('1.10.4更新日志包含连续填写提速、保留验证且不混入历史内容', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.4');
   assert.equal(log.version, '1.10.4');
   assert.ok(log.items.some(item => item.includes('纯值写入成功')));
   assert.ok(log.items.some(item => item.includes('视口')));
   assert.ok(log.items.some(item => item.includes('160毫秒')));
-  assert.ok(log.items.some(item => item.includes('0毫秒')));
-  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(!log.items.some(item => item.includes('新增0毫秒')));
+  assert.ok(!log.items.some(item => item.includes('1.2.0')));
 });
 
-test('当前版本更新弹窗保留历史累计内容并包含三项新改进', () => {
+test('1.10.0更新弹窗只含本版通信、映射与恢复改进', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.0');
   assert.equal(log.version, '1.10.0');
-  assert.ok(log.items.some(item => item.includes('1.2.0')));
+  assert.ok(!log.items.some(item => item.includes('1.2.0')));
   assert.ok(log.items.some(item => item.includes('通信')));
   assert.ok(log.items.some(item => item.includes('本地映射保存')));
   assert.ok(log.items.some(item => item.includes('重试只打开面板')));
@@ -46,7 +46,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.15.0");
+  assert.equal(manifest.version, "1.15.1");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -358,21 +358,21 @@ test("Jev 权限限定官方地址，不接受旧服务商或任意地址", asyn
   }
 });
 
-test("1.14.0日志说明只接入Jev和结构隐私，并保留累计内容", () => {
+test("1.14.0日志说明只接入Jev和结构隐私，且只含本版内容", () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.14.0');
   assert.match(log.items.join(' '), /Jev API Key/);
   assert.match(log.items.join(' '), /固定候选/);
   assert.match(log.items.join(' '), /本地引擎/);
-  assert.match(log.items.join(' '), /1.2.0/);
+  assert.doesNotMatch(log.items.join(' '), /1\.2\.0/);
 });
 
-test('1.10.7日志说明通用结构和日期格式修复并保留累计内容', () => {
+test('1.10.7日志说明通用结构和日期格式修复且只含本版内容', () => {
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.10.7');
   assert.equal(log.version, '1.10.7');
   assert.match(log.items.join(' '), /隐藏|编码/);
   assert.match(log.items.join(' '), /日期|格式/);
   assert.match(log.items.join(' '), /局部/);
-  assert.match(log.items.join(' '), /投递记录/);
+  assert.doesNotMatch(log.items.join(' '), /投递记录/);
 });
 
 
@@ -390,5 +390,5 @@ test('1.11.0半自动页面保留手动双击、分区选择和共同控制状�
   const log = globalThis.OfferUpdateLog.getUpdateLog('1.11.0');
   assert.ok(log.items.some(item => item.includes('半自动')));
   assert.ok(log.items.some(item => item.includes('自行保存')));
-  assert.ok(log.items.some(item => item.includes('日期输入')));
+  assert.ok(!log.items.some(item => item.includes('日期输入')));
 });
