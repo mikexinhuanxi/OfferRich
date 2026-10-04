@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.15.0": Object.freeze({
+    title: "新增更新日志页面", date: "2026-10-05",
+    summary: "顶部增加更新日志页签，随时查看每个版本的变化。",
+    items: Object.freeze([
+      "按版本从新到旧展示日期、更新摘要和具体内容，并标出当前安装版本。",
+      "补齐早期版本记录，逐版本内容独立展示；原有升级累计日志弹窗继续保留。"
+    ])
+  }),
   "1.14.0": Object.freeze({
     title: "Jev 智能识别", date: "2026-10-05",
     summary: "AI 只接入 Jev，配置自己的 API Key 后识别规则未确定的字段与分区。",
@@ -353,12 +361,69 @@ const UPDATE_LOGS = Object.freeze({
       "设置页支持按企业类型和投递类型筛选，卡片、列表和网页浮窗都会展示已选择的分类。",
       "旧投递记录保持不变，未设置分类的记录可以继续使用并随时补充；简历管理、日历弹层和自定义信息等已有功能继续保留。"
     ])
+  }),
+  "1.1.0": Object.freeze({
+    title: "简历管理与日历弹层", date: "2026-09-13",
+    summary: "新增多份简历管理，统一日期选择，并补充自定义信息。",
+    items: Object.freeze([
+      "支持新建、复制、重命名、删除、设为默认以及简历上锁；编辑中的简历与网页填写使用的默认简历独立。",
+      "起止日期使用双月历，单个日期使用单月历，支持跨年、跨月以及直达年和月。",
+      "新增自定义信息分区，仅用于手动复制和双击填写；新增升级更新日志弹窗与返回顶部入口。",
+      "将内部版本号1.0.2修正为功能版本1.1.0；本次功能以1.1.0对外发布。"
+    ])
+  }),
+  "1.0.2": Object.freeze({
+    title: "简历管理功能内部版本", date: "2026-09-13",
+    summary: "内部提交版本，随后更正为1.1.0，未以此版本号对外发布。",
+    items: Object.freeze([
+      "集成自定义信息、手动标题定位、多份简历管理及日期弹层。",
+      "新增升级日志弹窗；完整功能归入后续1.1.0发布记录。"
+    ])
+  }),
+  "1.0.1": Object.freeze({
+    title: "OfferRich 命名与手动复制", date: "2026-09-06",
+    summary: "产品名称统一为OfferRich，手动资料支持单击复制。",
+    items: Object.freeze([
+      "同步设置页、浮窗、弹窗和发布说明中的产品名称，原资料与存储键保持兼容。",
+      "手动资料值单击复制、双击填写当前已选择网页控件；保留选中状态和剪贴板回退。"
+    ])
+  }),
+  "1.0.0": Object.freeze({
+    title: "正式版综合更新", date: "2026-09-05",
+    summary: "以OfferMate名称发布正式版，整合简历填写、上传复核与投递管理。",
+    items: Object.freeze([
+      "附件简历上传后先检查网站识别结果，再重新扫描并继续填写。",
+      "重复经历按分区和记录归属匹配，支持AI结构语义辅助及未使用资料标记。",
+      "投递记录支持看板拖动和编辑，新增独立可视化与介绍页面，改善公司识别。",
+      "保持本地优先、默认跳过已有值和按页面顺序填写，不自动提交申请。"
+    ])
+  }),
+  "0.6.0": Object.freeze({
+    title: "上传后识别复核", date: "2026-09-02",
+    summary: "优化简历上传后的网站识别结果检测与检查流程。",
+    items: Object.freeze([
+      "只将有实际内容的新增或变化控件作为识别结果，避免页面重绘与空控件误报。",
+      "支持定位检查区域，用户确认后再继续填写。"
+    ])
+  }),
+  "0.5.0": Object.freeze({
+    title: "初始代码基线", date: "2026-09-02",
+    summary: "仓库中可追溯的最早版本，记录已有能力。",
+    items: Object.freeze([
+      "包含14个简历分区、规则匹配、顺序填写、暂停/继续/停止和手动双击填写。",
+      "提供三类附件本地管理、投递看板与列表、筛选和数据洞察。",
+      "资料默认本地保存，AI辅助仅使用字段与控件结构。"
+    ])
   })
 });
 
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.15.0') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.14.0').items]
+  };
   if (normalizedVersion === '1.14.0') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.5').items]
@@ -447,8 +512,29 @@ function getUpdateLog(version) {
   };
 }
 
+// 历史页使用单版本内容，升级弹窗仍使用原来的累计日志。
+function getReleaseHistory() {
+  return Object.entries(UPDATE_LOGS).map(([version, log]) => {
+    if (version === "1.9.0") return {
+      version, date: log.date, title: "初高中教育与经历排序",
+      summary: "教育经历新增初中和高中，资料按起始日期排序。",
+      items: log.items.filter(item => item.startsWith("1.9.0 · ")).map(item => item.slice("1.9.0 · ".length))
+    };
+    return { version, ...log, items: [...log.items] };
+  }).sort((a, b) => {
+    const left = a.version.split(".").map(Number);
+    const right = b.version.split(".").map(Number);
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+      const difference = (right[i] || 0) - (left[i] || 0);
+      if (difference) return difference;
+    }
+    return 0;
+  });
+}
+
 globalThis.OfferUpdateLog = Object.freeze({
   UPDATE_LOG_STORAGE_KEY,
-  getUpdateLog
+  getUpdateLog,
+  getReleaseHistory
 });
 })();

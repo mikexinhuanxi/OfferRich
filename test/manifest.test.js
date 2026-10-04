@@ -46,7 +46,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.14.0");
+  assert.equal(manifest.version, "1.15.0");
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
   assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
@@ -98,8 +98,8 @@ test("扩展更新后会保存并弹出当前版本更新日志", async () => {
   assert.match(updateLog, /"1\.3\.1"/);
   assert.match(updateLog, /"1\.3\.0"/);
   assert.match(updateLog, /"1\.2\.0"/);
-  assert.doesNotMatch(updateLog, /"1\.1\.0"/);
-  assert.doesNotMatch(updateLog, /"1\.0\.2"/);
+  assert.match(updateLog, /"1\.1\.0"/);
+  assert.match(updateLog, /"1\.0\.2"/);
   assert.match(updateLog, /自定义信息/);
   assert.match(updateLog, /简历 JSON 导入\/导出/);
   assert.match(updateLog, /导出当前简历/);

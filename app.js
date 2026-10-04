@@ -8,7 +8,7 @@ const {
   sortProfileRepeatableSections,
   sortRepeatableItems
 } = globalThis.OfferResumeSchema;
-const { UPDATE_LOG_STORAGE_KEY } = globalThis.OfferUpdateLog;
+const { UPDATE_LOG_STORAGE_KEY, getReleaseHistory } = globalThis.OfferUpdateLog;
 const { ATTACHMENT_DEFINITIONS, isAllowedAttachmentFile, normalizeAttachments } = globalThis.OfferAttachmentSchema;
 const { endpointToPermissionPattern, JEV_ENDPOINT } = globalThis.OfferAiPermissions;
 const {
@@ -149,6 +149,9 @@ const viewTabs = document.querySelectorAll("[data-view-tab]");
 const viewResume = document.querySelector("#view-resume");
 const viewBookmarks = document.querySelector("#view-bookmarks");
 const viewVisualization = document.querySelector("#view-visualization");
+const viewUpdates = document.querySelector("#view-updates");
+const releaseHistoryList = document.querySelector("#release-history-list");
+const releaseCurrentVersion = document.querySelector("#release-current-version");
 const viewAbout = document.querySelector("#view-about");
 const pageTitle = document.querySelector("#page-title");
 const pageEyebrow = document.querySelector("#page-eyebrow");
@@ -391,12 +394,13 @@ const VIEW_META = {
   resume: { title: "OfferRich", eyebrow: "RESUME PROFILE" },
   bookmarks: { title: "OfferRich", eyebrow: "APPLICATION TRACKER" },
   visualization: { title: "offer可视化", eyebrow: "OFFER VISUALIZATION" },
+  updates: { title: "OfferRich", eyebrow: "RELEASE NOTES" },
   about: { title: "OfferRich", eyebrow: "ABOUT OFFERRICH" }
 };
 const VIEW_STORAGE_KEY = "offerOptionsView";
 
 function showView(view) {
-  const current = ["bookmarks", "visualization", "about"].includes(view) ? view : "resume";
+  const current = ["bookmarks", "visualization", "updates", "about"].includes(view) ? view : "resume";
   const meta = VIEW_META[current];
   document.body.classList.toggle("about-view-active", current === "about");
   document.body.classList.toggle("resume-view-active", current === "resume");
@@ -404,6 +408,7 @@ function showView(view) {
   viewResume.hidden = current !== "resume";
   viewBookmarks.hidden = current !== "bookmarks";
   viewVisualization.hidden = current !== "visualization";
+  viewUpdates.hidden = current !== "updates";
   viewAbout.hidden = current !== "about";
   pageTitle.textContent = meta.title;
   pageEyebrow.textContent = meta.eyebrow;
@@ -423,6 +428,19 @@ function showView(view) {
   } catch {}
   if (current === "bookmarks") renderBookmarks();
   if (current === "visualization") renderInsights(bookmarks);
+  if (current === "updates") renderReleaseHistory();
+}
+
+function releaseHistoryMarkup(logs, installedVersion) {
+  return logs.map(log => `<article class="release-entry${log.version === installedVersion ? " is-current" : ""}" aria-labelledby="release-${escapeHtml(log.version)}">
+    <div class="release-version-column"><span class="release-version">v${escapeHtml(log.version)}</span><time datetime="${escapeHtml(log.date)}">${escapeHtml(log.date)}</time>${log.version === installedVersion ? '<span class="release-current-badge">当前版本</span>' : ''}</div>
+    <div class="release-content"><h3 id="release-${escapeHtml(log.version)}">${escapeHtml(log.title)}</h3><p>${escapeHtml(log.summary)}</p><ul>${log.items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>
+  </article>`).join("");
+}
+
+function renderReleaseHistory() {
+  releaseCurrentVersion.textContent = extensionVersion ? `当前安装 v${extensionVersion}` : "版本历史";
+  releaseHistoryList.innerHTML = releaseHistoryMarkup(getReleaseHistory(), extensionVersion);
 }
 
 viewTabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.viewTab)));
@@ -2820,7 +2838,7 @@ async function boot() {
     savedView = localStorage.getItem(VIEW_STORAGE_KEY) || "resume";
   } catch {}
   const hashView = window.location.hash.replace(/^#/, "");
-  showView(["bookmarks", "resume", "visualization", "about"].includes(hashView) ? hashView : savedView);
+  showView(["bookmarks", "resume", "visualization", "updates", "about"].includes(hashView) ? hashView : savedView);
   syncSaveStatusIdle();
   syncBackToTop();
   if (pendingUpdateLog) showUpdateLog(pendingUpdateLog);

@@ -8,7 +8,7 @@
 | `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除；本地 JSON 导入导出包络、校验和名称安全化 | `app.js`、`index.html`、简历管理测试、README |
 | `attachment-schema.js` | 三类附件的存储迁移、格式限制和上传控件标识 | `app.js`、`content/content.js`、附件测试 |
 | `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
-| `update-log.js` | 当前版本更新内容和待展示更新日志的存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
+| `update-log.js` | 当前版本累计弹窗、逐版本历史getReleaseHistory及待展示日志存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
 | `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
 | `background.js` | 小球可选脚本注册、点击入口后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
 | `content/floating-ball.js` / `floating-ball-settings.js` | 不读简历的轻量入口、拖动贴边与位置存储、设置页用户手势授权 | background、manifest、floating-ui、小球回归 |
@@ -26,6 +26,8 @@
 设置页共用顶栏在OfferRich标题下方显示版本；app.js直接读取chrome.runtime.getManifest().version，HTML不维护第二份版本号。
 
 1.14.0恢复为Jev专用设置与浮窗开关。配置固定provider=jev、model=jev-latest、官方endpoint，仅API Key与启用状态由用户保存。旧配置不迁移、不外发旧凭据。后台importScripts加载jev-mapping.js，不向页面注入密钥或模型执行逻辑。
+
+1.15.0增加顶部updates视图，沿用VIEW_META/showView、offerOptionsView及#updates恢复；getReleaseHistory提供按数字版本倒序排列的独立版本记录，1.9.0提取本版条目，原getUpdateLog累计弹窗逻辑保留。历史内容来自静态日志，早期版本补录依据仓库CHANGELOG与Git；页面渲染统一转义，不请求网络或读取简历。
 
 ## 关键数据流
 
