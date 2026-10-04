@@ -695,7 +695,7 @@ body.update-log-open { overflow: hidden; }
 .legend-progress { background: #3ca8c4; }
 .legend-loss { background: #cbd5e1; }
 .sankey-scroll { overflow-x: auto; }
-.sankey-canvas { min-width: 960px; }
+.sankey-canvas { width: 960px; min-width: 960px; margin-inline: auto; }
 .sankey-chart { display: block; width: 960px; height: 360px; }
 .sankey-link { opacity: .45; }
 .sankey-node { stroke: #fff; stroke-width: 2; }
