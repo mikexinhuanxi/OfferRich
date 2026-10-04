@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.13.3";
+const FLOATING_UI_VERSION = "1.13.4";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -279,7 +279,7 @@ function applyStatus(status) {
   root.querySelector("[data-source-record]").disabled = workflowActive;
   root.querySelector("[data-section-run]").textContent = status.sectionRun ? `${status.sectionRun.pageTitle} → ${status.sectionRun.resumeTitle}` : "";
   const unused = status.sectionRun ? (status.unusedEntries || []) : [];
-  root.querySelector("[data-section-unused]").textContent = unused.length ? `本分区未使用 ${unused.length} 项：` + unused.map(entry => `第 ${entry.itemIndex + 1} 条 · ${entry.label}`).join("、") + "。可能缺少网页控件、保留了已有值或尚未打开下一条；可查看待处理原因或切换手动填写。" : "";
+  root.querySelector("[data-section-unused]").textContent = unused.length ? `本分区未使用 ${unused.length} 项：` + unused.map(entry => `第 ${entry.itemIndex + 1} 条 · ${entry.label}`).join("、") + "。可能缺少网页控件、保留了已有值或尚未打开下一条；可切换到手动填写补充。" : "";
   root.querySelectorAll("[data-pause]").forEach(node => { node.disabled = !fillingActive; });
   root.querySelectorAll("[data-stop]").forEach(node => { node.disabled = !workflowActive; });
   root.querySelectorAll("[data-pause]").forEach(node => { node.textContent = status.status === "paused" ? "继续" : "暂停"; });
@@ -1104,7 +1104,7 @@ function create() {
     '<div class="attachment-state"><span>附件</span><b data-attachment-state>读取中</b></div>',
     '<div class="ai-state" data-ai-feature hidden><span>AI 语义补全</span><b data-ai-state>读取中</b></div></section>',
     '<div class="actions"><button class="primary" type="button" data-start>开始顺序填写</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div>',
-    '<section class="settings diagnostics" data-diagnostics aria-label="待处理字段"></section>',
+    '<section class="settings diagnostics" data-diagnostics hidden aria-label="待处理字段"></section>',
     "</div>",
     '<div class="panel manual-panel" data-panel="manual" hidden>',
     '<div class="manual-modes"><button type="button" data-manual-mode="semi" aria-pressed="false">半自动</button><button class="active" type="button" data-manual-mode="manual" aria-pressed="true">手动</button></div>',
@@ -1121,7 +1121,7 @@ function create() {
     '<label class="semi-overwrite"><input type="checkbox" data-section-overwrite><span>覆盖所选分区的已有内容</span></label></div></section>',
     '<section class="status-card semi-status-card" aria-labelledby="offer-semi-status-title"><div class="semi-card-heading"><span class="semi-step-number" aria-hidden="true">3</span><div><h3 id="offer-semi-status-title">填写进度</h3><p>完成后检查网页，并自行保存</p></div></div><div class="status-line"><span class="status-dot" data-status-dot></span><strong data-status>等待开始</strong><span data-progress>0 / 0</span></div><div class="progress"><span data-progress-bar></span></div><small data-section-run></small><p class="current" data-current></p><p class="result" data-result></p></section>',
     '<p class="semi-save-note">只填写所选区域；不会自动新增记录、上传附件或切换步骤。</p>',
-    '<p class="section-unused" data-section-unused></p><section class="settings diagnostics" data-diagnostics aria-label="分区待处理字段"></section>',
+    '<p class="section-unused" data-section-unused></p><section class="settings diagnostics" data-diagnostics hidden aria-label="分区待处理字段"></section>',
     '<div class="actions semi-actions"><button class="primary" type="button" data-section-start disabled>填写所选分区</button><button type="button" data-pause disabled>暂停</button><button type="button" data-stop disabled>停止</button></div></div>',
     '<div class="manual-content" data-manual-view="manual">',
     '<div class="manual-tip"><span data-selected-target>尚未选择网页输入框</span><small>先点击要填写的输入框，再直接点击前面的字段标题定位资料；单击资料值复制，双击资料即可填入</small></div>',
@@ -1165,7 +1165,7 @@ function bindPageRoots() {
 
 function styles() {
   return [
-    "[data-ai-feature][hidden]{display:none!important}",
+    "[data-ai-feature][hidden],[data-diagnostics][hidden]{display:none!important}",
     ".diagnostic-field{padding:10px 0;border-top:1px solid #e0e6ef}.diagnostic-field p{margin:6px 0;color:#a23d23}.diagnostic-field label{display:grid;margin:8px 0;gap:5px}.diagnostic-field select{max-width:100%}.diagnostics small{color:#667085}",
     ":host{--blue:#3157d5;--ink:#172033;--muted:#667085;--line:#e0e6ef;--bg:#f5f7fb;color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}",
     "*{box-sizing:border-box}button,select,input{font:inherit}.window{display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-width:340px;min-height:420px;overflow:hidden;background:#fff;border:1px solid #d8e0ec;border-radius:16px;box-shadow:0 24px 70px rgba(17,28,51,.26);resize:both}",

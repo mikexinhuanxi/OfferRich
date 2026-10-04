@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.4": Object.freeze({
+    title: "隐藏待处理字段区域", date: "2026-10-04",
+    summary: "自动与半自动面板不再展示待处理字段，未填成功时可转到手动填写。",
+    items: Object.freeze([
+      "隐藏两种模式的整个待处理字段区域，包括定位、重试、映射选择与清除入口；相关代码保留。",
+      "保留填写进度、结果提示和手动填写入口，半自动未使用资料的提示改为引导手动补充。"
+    ])
+  }),
   "1.13.3": Object.freeze({
     title: "半自动面板焕新", date: "2026-10-04",
     summary: "半自动填写采用分步骤卡片布局，选择与填写操作更清楚。",
@@ -333,6 +341,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.4') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.3').items]
+  };
   if (normalizedVersion === '1.13.3') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.2').items]
