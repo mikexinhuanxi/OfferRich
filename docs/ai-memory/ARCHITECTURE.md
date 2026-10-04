@@ -24,6 +24,8 @@
 
 设置页共用顶栏在OfferRich标题下方显示版本；app.js直接读取chrome.runtime.getManifest().version，HTML不维护第二份版本号。
 
+1.13.1按用户要求暂时隐藏AI设置及浮窗开关/状态栏，保留实现与存储。data-ai-feature hidden配合定向样式控制显示，loadAiStatus不启用隐藏开关，requestAiSemantics检查hidden后返回纯规则选项，不发起AI补全；历史AI数据流保留供恢复使用。
+
 ## 关键数据流
 
 1.13.0按用户明确要求在基本信息增加独立`specialties`（特长）文本字段，位于兴趣爱好之后，共115个可匹配字段。Schema驱动编辑、保存及手动/自动条目，无单独字段列表；旧资料由makeItem/mergeStoredItem补为空值。Matcher以明确名称区分特长、兴趣爱好及自我介绍，规则、AI与旧映射共用反向含义约束。

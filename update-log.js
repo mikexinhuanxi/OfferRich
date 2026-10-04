@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.1": Object.freeze({
+    title: "隐藏 AI 语义补全入口", date: "2026-10-04",
+    summary: "暂时隐藏 AI 设置和浮窗入口，相关代码及已保存配置保留。",
+    items: Object.freeze([
+      "编辑简历页不再显示 AI 语义补全设置；浮窗中的 AI 开关与状态栏同时隐藏。",
+      "隐藏期间采用规则匹配，旧的已启用配置不会自动触发 AI 补全；相关实现及配置保留，便于后续恢复。"
+    ])
+  }),
   "1.13.0": Object.freeze({
     title: "基本信息新增特长", date: "2026-10-04",
     summary: "在基本信息的兴趣爱好下方增加独立特长字段。",
@@ -309,6 +317,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.1') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.0').items]
+  };
   if (normalizedVersion === '1.13.0') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.12.2').items]

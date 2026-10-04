@@ -55,6 +55,33 @@ function statusHarness() {
   return { context, messages, nodes };
 }
 
+test('隐藏AI入口后，已启用的旧配置不自动勾选或发起语义请求', async () => {
+  const messages = [];
+  const choice = { checked: true, disabled: false, dataset: {}, closest() { return { hidden: true }; } };
+  const badge = { classList: { toggle() {} } };
+  const context = vm.createContext({
+    root: { querySelector(selector) { return selector === '[data-use-ai]' ? choice : badge; } },
+    aiStatus: {},
+    async runtimeMessage(message) {
+      messages.push(message.type);
+      return { enabled: true, configured: true, provider: 'aliyun', model: 'qwen-plus' };
+    },
+    engine: { buildAiContext() { assert.fail('隐藏入口不应构建AI上下文'); } },
+    setMessage() { assert.fail('隐藏入口不应显示AI进度'); }
+  });
+  const source = sources['content/floating-ui.js'];
+  vm.runInContext(source.slice(source.indexOf('async function loadAiStatus()'), source.indexOf('function sectionMarkup(')), context);
+  vm.runInContext(source.slice(source.indexOf('async function requestAiSemantics('), source.indexOf('async function fillManualValue(')), context);
+  await context.loadAiStatus();
+  assert.equal(choice.checked, false);
+  assert.equal(choice.disabled, true);
+  choice.checked = true;
+  const options = await context.requestAiSemantics({ basicInfo: { name: '测试资料' } });
+  assert.equal(options.useAiSemantics, false);
+  assert.deepEqual(Array.from(options.aiMappings), []);
+  assert.deepEqual(messages, ['OFFER_AI_STATUS']);
+});
+
 test('准备失败后底部展示错误原因并恢复开始按钮，不残留识别中提示', () => {
   const h = statusHarness();
   h.context.applyStatus({ status: 'stopped', currentLabel: '填写准备失败', failedFields: ['控件扫描失败'] });

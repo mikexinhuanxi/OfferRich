@@ -244,6 +244,7 @@ body.about-view-active .back-to-top { display: none !important; }
   border: 1px solid #dce5fb;
   border-radius: 18px;
 }
+[data-ai-feature][hidden] { display: none !important; }
 .ai-settings-heading, .ai-settings-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ai-settings-heading h2 { margin: 4px 0 0; font-size: 20px; }
 .ai-switch { display: flex; align-items: center; gap: 8px; color: var(--primary); font-weight: 750; }
