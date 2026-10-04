@@ -35,6 +35,8 @@ button, input, select, textarea { font: inherit; }
 
 .topbar-title { min-width: 0; }
 .topbar h1 { margin: 2px 0 0; font-size: 25px; }
+.app-version { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; white-space: nowrap; }
+.app-version:empty { display: none; }
 .eyebrow, .section-kicker { margin: 0; color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .12em; }
 /* 提醒放在左列、与标题同一行并靠右对齐，紧贴 tab 栏左侧；它不占中列宽度，
    中列只放 tab 栏，所以 tab 栏在顶栏里真正居中，右侧操作区也不会被挤。 */

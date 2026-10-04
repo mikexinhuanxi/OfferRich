@@ -3,6 +3,13 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.12.2": Object.freeze({
+    title: "标题下方显示当前版本", date: "2026-10-04",
+    summary: "左上角 OfferRich 标题下方常驻显示当前扩展版本，方便确认更新。",
+    items: Object.freeze([
+      "设置页左上角标题下方以小字显示当前版本号，编辑简历、投递记录、可视化和关于页面共用；版本直接读取扩展清单。"
+    ])
+  }),
   "1.12.1": Object.freeze({
     title: "投递卡牌标题直达页面", date: "2026-10-03",
     summary: "将已有的打开页面操作接到投递记录卡牌标题，点击即可打开投递链接。",
@@ -294,6 +301,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.12.2') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.12.1').items]
+  };
   if (normalizedVersion === '1.12.1') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.12.0').items]

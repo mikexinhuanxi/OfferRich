@@ -22,6 +22,8 @@
 | `content/floating-ui.js` | Shadow DOM 浮窗、拖拽缩放、自动填写控制、上传后识别复核、半自动分区/记录选择、手动简历预览和双击填写 | matcher、content、样式/静态测试 |
 | `popup/*` | 不支持页面的引导弹窗和设置页入口 | manifest、静态测试 |
 
+设置页共用顶栏在OfferRich标题下方显示版本；app.js直接读取chrome.runtime.getManifest().version，HTML不维护第二份版本号。
+
 ## 关键数据流
 
 1. 设置页从 `RESUME_EDITOR_SCHEMA` 生成编辑控件；它包含 `RESUME_SCHEMA` 的在线字段和唯一的 `CUSTOM_RESUME_SECTION` 本地分区。简历、附件、AI 配置和投递记录保存到 `chrome.storage.local`。
