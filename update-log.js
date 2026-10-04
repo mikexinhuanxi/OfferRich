@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.3": Object.freeze({
+    title: "半自动面板焕新", date: "2026-10-04",
+    summary: "半自动填写采用分步骤卡片布局，选择与填写操作更清楚。",
+    items: Object.freeze([
+      "网页区域、简历资料和填写进度分为三张步骤卡片，统一下拉框、按钮、状态与提示样式。",
+      "半自动与手动切换采用分段按钮，开始、暂停和停止操作固定在滚动区底部，保留原有填写及自行保存流程。"
+    ])
+  }),
   "1.13.2": Object.freeze({
     title: "附件材料布局更紧凑", date: "2026-10-04",
     summary: "缩小附件材料板块，三类材料根据可用宽度并排展示。",
@@ -325,6 +333,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.3') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.2').items]
+  };
   if (normalizedVersion === '1.13.2') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.1').items]
