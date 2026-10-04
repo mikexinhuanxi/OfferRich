@@ -218,25 +218,30 @@ body.about-view-active .back-to-top { display: none !important; }
 .resume-modal-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .resume-modal-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .attachment-card {
-  margin-bottom: 20px;
-  padding: 22px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
   background: #fff;
   border: 1px solid #dce5fb;
-  border-radius: 18px;
+  border-radius: 14px;
 }
 .attachment-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.attachment-heading h2 { margin: 4px 0 0; font-size: 20px; }
-.attachment-description { margin: 12px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.55; }
-.attachment-list { display: grid; gap: 10px; }
-.attachment-row { padding: 13px 14px; background: #f8faff; border: 1px solid #e4eaf7; border-radius: 12px; }
-.attachment-row-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; color: #26354f; }
-.attachment-picker-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.attachment-heading > div { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.attachment-heading h2 { margin: 0; font-size: 16px; }
+.attachment-heading .section-kicker { font-size: 10px; }
+.attachment-description { margin: 7px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.attachment-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.attachment-row { min-width: 0; padding: 9px 10px; background: #f8faff; border: 1px solid #e4eaf7; border-radius: 10px; }
+.attachment-row-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-bottom: 5px; color: #26354f; font-size: 13px; }
+.attachment-row-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.attachment-picker-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
 .file-picker { display: inline-flex; align-items: center; gap: 9px; padding: 9px 13px; color: #fff; background: var(--primary); border-radius: 9px; cursor: pointer; font-weight: 750; }
 .file-picker input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-.attachment-status { color: #344054; font-size: 13px; overflow-wrap: anywhere; }
-.attachment-format { display: block; margin-top: 7px; color: #7a8496; font-size: 12px; }
-.attachment-hint { margin: 12px 0 0; color: #8a6116; font-size: 12px; line-height: 1.5; }
-.attachment-card .ghost-button { padding: 8px 11px; }
+.attachment-card .file-picker { min-height: 32px; padding: 6px 9px; border-radius: 7px; font-size: 12px; white-space: nowrap; }
+.attachment-card .file-picker:focus-within { outline: 3px solid rgba(48, 86, 211, .35); outline-offset: 2px; }
+.attachment-status { min-width: 0; color: #344054; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.attachment-format { display: block; margin-top: 5px; color: #7a8496; font-size: 11px; }
+.attachment-hint { margin: 8px 0 0; color: #8a6116; font-size: 11px; line-height: 1.5; }
+.attachment-card .ghost-button { flex: 0 0 auto; min-height: 28px; padding: 4px 8px; font-size: 12px; }
 .ai-settings-card {
   margin-bottom: 20px;
   padding: 22px;
@@ -816,6 +821,7 @@ body.update-log-open { overflow: hidden; }
 }
 
 @media (max-width: 520px) {
+  .attachment-list { grid-template-columns: minmax(0, 1fr); }
   .topbar { min-height: 72px; padding: 12px 16px; }
   .topbar h1 { font-size: 21px; }
   .scope-badge { display: none; }

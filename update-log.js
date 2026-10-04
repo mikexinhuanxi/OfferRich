@@ -3,6 +3,14 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.13.2": Object.freeze({
+    title: "附件材料布局更紧凑", date: "2026-10-04",
+    summary: "缩小附件材料板块，三类材料根据可用宽度并排展示。",
+    items: Object.freeze([
+      "附件简历、四六级证书和学籍报告在宽屏并排、窄屏自动换行，减少纵向占用。",
+      "缩小标题、按钮和留白，保留文件名、格式说明、选择与移除入口，附件保存和上传方式不变。"
+    ])
+  }),
   "1.13.1": Object.freeze({
     title: "隐藏 AI 语义补全入口", date: "2026-10-04",
     summary: "暂时隐藏 AI 设置和浮窗入口，相关代码及已保存配置保留。",
@@ -317,6 +325,10 @@ const UPDATE_LOGS = Object.freeze({
 function getUpdateLog(version) {
   const normalizedVersion = String(version || "").trim();
   const known = UPDATE_LOGS[normalizedVersion];
+  if (normalizedVersion === '1.13.2') return {
+    version: normalizedVersion, ...known,
+    items: [...known.items, ...getUpdateLog('1.13.1').items]
+  };
   if (normalizedVersion === '1.13.1') return {
     version: normalizedVersion, ...known,
     items: [...known.items, ...getUpdateLog('1.13.0').items]

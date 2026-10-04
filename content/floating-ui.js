@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.13.1";
+const FLOATING_UI_VERSION = "1.13.2";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
