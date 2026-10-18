@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import * as core from '../workbench-core.js';
+import '../workbench-word-core.js';
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-const source = (await readFile(new URL('../workbench.js', import.meta.url), 'utf8')).replace(/^import[^\n]+\n/, '').replaceAll("await import('./workbench-pdf.js')", 'await loadPdfModule()');
+const source = (await readFile(new URL('../workbench.js', import.meta.url), 'utf8')).replace(/^import[^\n]+\n/, '').replaceAll("await import('./workbench-pdf.js')", 'await loadPdfModule()').replaceAll("await import('./workbench-word.js')", 'await loadWordModule()');
 class Element {
   constructor() { this.children = []; this.events = {}; this.dataset = {}; this.attributes = {}; this.classList = { toggle() {}, add() {}, remove() {} }; this.value = ''; }
   addEventListener(name, listener) { this.events[name] = listener; }
@@ -17,13 +18,13 @@ class Element {
   focus() { this.focused = true; }
   click() {} remove() {}
 }
-function harness(compressImage = async () => ({ blob: new Blob(['result'], { type: 'image/jpeg' }), width: 80, height: 60 }), pdfModule = {}) {
+function harness(compressImage = async () => ({ blob: new Blob(['result'], { type: 'image/jpeg' }), width: 80, height: 60 }), pdfModule = {}, wordModule = {}) {
   const elements = Object.fromEntries([...html.matchAll(/<[^>]*\bid="(wb-[^"]+)"[^>]*>/g)].map(match => [match[1], Object.assign(new Element(), { hidden: /\shidden(?:\s|>)/.test(match[0]) })]));
   elements['view-workbench'] = new Element();
   for (const [id, value] of Object.entries({ 'image-format': 'image/jpeg', quality: '80', 'max-edge': '8192', 'pdf-format': 'image/jpeg', dpi: '150', 'pdf-page-size': 'a4', 'pdf-image-quality': '0.9', 'pdf-compression': 'balanced' })) elements[`wb-${id}`].value = value;
-  const tools = ['pdf', 'compress', 'image-pdf'].map(tool => Object.assign(new Element(), { dataset: { wbTool: tool } }));
+  const tools = ['pdf', 'compress', 'image-pdf', 'word-pdf'].map(tool => Object.assign(new Element(), { dataset: { wbTool: tool } }));
   let liveUrls = 0, nextUrl = 0;
-  const context = vm.createContext({ ...core, loadPdfModule: async () => pdfModule, compressImage, makeImagePdf: (files, options) => core.makeImagePdf(files, options, compressImage), document: { getElementById: id => elements[id], querySelectorAll: () => tools, createElement: () => new Element(), body: new Element() }, window: new Element(), AbortController,
+  const context = vm.createContext({ ...core, OfferWordCore: globalThis.OfferWordCore, loadWordModule: async () => wordModule, loadPdfModule: async () => pdfModule, compressImage, makeImagePdf: (files, options) => core.makeImagePdf(files, options, compressImage), document: { getElementById: id => elements[id], querySelectorAll: () => tools, createElement: () => new Element(), body: new Element() }, window: new Element(), AbortController,
     URL: { createObjectURL() { liveUrls++; return `blob:${++nextUrl}`; }, revokeObjectURL() { liveUrls--; } },
     setTimeout(fn, ms) { return ms >= 60000 ? (fn(), 0) : setTimeout(fn, ms); } });
   vm.runInContext(source, context);
@@ -146,11 +147,51 @@ test('统一压缩拒绝混选、多个PDF和不支持文件，保留当前有�
     assert.equal(h.get('image-options').hidden, false);
   }
 });
-test('工作台只提供一个压缩卡片并保留两个格式转换工具', () => {
+test('工作台提供一个压缩卡片与包含Word转PDF的三个格式转换工具', () => {
   const entries = [...html.matchAll(/data-wb-tool="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(entries, ['compress', 'pdf', 'image-pdf']);
+  assert.deepEqual(entries, ['compress', 'pdf', 'image-pdf', 'word-pdf']);
   assert.match(html, /id="wb-compress-group-title">文件压缩/);
   assert.match(html, /id="wb-convert-group-title">格式转换/);
+});
+
+function word(name = '简历.docx') { return Object.assign(new Blob(['DOCX']), { name }); }
+test('Word预览保持本地任务，导出只请求打印，重选和切换释放隔离预览', async () => {
+  let disposed = 0, printed = 0, received;
+  const h = harness(undefined, {}, { async previewWord(file, container, options) { received = [file.name, options.name]; return { dispose() { disposed++; }, print() { printed++; } }; } });
+  h.tools[3].events.click();
+  assert.equal(h.get('detail-title').textContent, 'Word 转 PDF');
+  assert.equal(h.get('files').multiple, false); assert.match(h.get('files').accept, /\.docx/);
+  assert.equal(h.get('word-options').hidden, false); assert.equal(h.get('pdf-options').hidden, true);
+  assert.equal(h.get('image-options').hidden, true); assert.equal(h.get('zip').hidden, true);
+  assert.equal(h.get('start').textContent, '生成预览'); assert.equal(h.get('word-print').disabled, true);
+  h.context.setFiles([word()]); await submit(h);
+  assert.deepEqual(received, ['简历.docx', '简历']); assert.equal(h.get('word-print').disabled, false);
+  assert.equal(h.get('word-preview').hidden, false); assert.equal(h.run('results.length'), 0);
+  h.get('word-print').events.click(); h.get('word-print').events.click(); assert.equal(printed, 2);
+  assert.match(h.get('status').textContent, /请求打开打印窗口.*另存为 PDF/);
+  h.get('back').events.click(); h.tools[3].events.click(); assert.equal(disposed, 0);
+  for (const input of [[word('旧版.doc')], [word('宏.docm')], [word(), word()]]) {
+    h.context.setFiles(input); assert.equal(h.get('word-print').disabled, false); assert.equal(disposed, 0);
+  }
+  h.context.setFiles([word('替换.docx')]); assert.equal(disposed, 1); assert.equal(h.get('word-print').disabled, true);
+  await submit(h); h.get('clear').events.click(); assert.equal(disposed, 2); assert.equal(h.get('word-preview').hidden, true);
+  h.context.setFiles([word()]); await submit(h); h.get('back').events.click(); h.tools[0].events.click(); assert.equal(disposed, 3);
+  assert.equal(h.get('word-options').hidden, true); assert.equal(h.get('word-print').hidden, true);
+});
+test('Word处理取消不接收迟到预览，失败可重试，页面关闭释放内容', async () => {
+  let finish, disposed = 0;
+  const h = harness(undefined, {}, { previewWord() { return new Promise(resolve => { finish = resolve; }); } });
+  h.tools[3].events.click(); h.context.setFiles([word()]); const running = submit(h);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  h.get('back').events.click(); h.tools[0].events.click(); assert.equal(h.run('tool'), 'word-pdf'); h.tools[3].events.click();
+  h.get('cancel').events.click(); finish({ dispose() { disposed++; }, print() {} }); await running;
+  assert.equal(disposed, 1); assert.equal(h.get('word-print').disabled, true); assert.match(h.get('status').textContent, /已取消/);
+  const retry = submit(h); await new Promise(resolve => setTimeout(resolve, 0));
+  finish({ dispose() { disposed++; }, print() {} }); await retry;
+  h.context.window.events.pagehide(); assert.equal(disposed, 2);
+  const bad = harness(undefined, {}, { async previewWord() { throw new Error('文档损坏'); } });
+  bad.tools[3].events.click(); bad.context.setFiles([word()]); await submit(bad);
+  assert.match(bad.get('status').textContent, /处理失败.*文档损坏/); assert.equal(bad.get('word-print').disabled, true); assert.equal(bad.get('settings').disabled, false);
 });
 test('PDF压缩入口校验PDF、传递密码和强度、显示大小对比并清理加载任务', async () => {
   const original = pdfFile(); let destroyed = 0, received;

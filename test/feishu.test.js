@@ -10,6 +10,17 @@ const F = globalThis.OfferFeishu;
 const S = globalThis.OfferFeishuService;
 const config = () => ({ appId: 'cli_abcdef123', secret: 'not-a-real-secret', name: '小明', owner: 'owner-123456', base: 'baseabcdef123',
   table: 'tblabcdef123', url: 'https://test.feishu.cn/base/baseabcdef123', enabled: true });
+// Legacy fixture is intentionally plaintext to exercise v1/v2 import compatibility.
+const legacyInvitation = c => 'offerrich-feishu:' + encodeURIComponent(JSON.stringify({ v: 2,
+  base: c.base, table: c.table, url: c.url, appId: c.appId, secret: c.secret }));
+const settleCrypto = async h => {
+  for (let i = 0; i < 400; i++) {
+    await h.flush();
+    if (!h.nodes.get('#invite').disabled && !h.nodes.get('#target-hint').textContent.includes('正在本机解密')) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.fail('crypto UI operation did not settle');
+};
 const bookmark = (id = 'bm1', company = '腾讯', stage = 'submitted') => ({ id, company, stage, position: '工程师', phase: 'active', updatedAt: 1234,
   note: '不应上传的备注', url: 'https://jobs.example/?token=private', password: '不应上传的密码' });
 const record = (row = bookmark(), c = config(), id = 'recabcdef') => ({ record_id: id, fields: F.projection(row, c) });
@@ -254,7 +265,7 @@ test('后台所有飞书消息仅接受扩展好友页，网页伪装popup也被
   let handlers;
   const noop = () => {};
   const context = vm.createContext({ setTimeout, clearTimeout,
-    OfferFeishu: F, OfferFeishuJobs: { createJobs: () => ({ state: async () => ({ safe: true }), start: async () => ({}) }) }, OfferFeishuVault: { createVault: noop }, OfferFeishuService: { createService: () => ({ state: async () => ({ safe: true }), invite: async () => ({ invitation: F.connectionInvitation(config()) }) }) },
+    OfferFeishu: F, OfferFeishuJobs: { createJobs: () => ({ state: async () => ({ safe: true }), start: async () => ({}) }) }, OfferFeishuVault: { createVault: noop }, OfferFeishuService: { createService: () => ({ state: async () => ({ safe: true }), invite: async () => ({ invitation: await F.connectionInvitation(config()) }) }) },
     OfferMessages: { listen: value => { handlers = value; } },
     chrome: { runtime: { id: 'extension-id', getURL: file => 'chrome-extension://extension-id/' + file, onStartup: { addListener: noop } },
       storage: { onChanged: { addListener: noop } }, permissions: { onRemoved: { addListener: noop } } }
@@ -264,7 +275,7 @@ test('后台所有飞书消息仅接受扩展好友页，网页伪装popup也被
   for (const handler of Object.values(handlers)) assert.throws(() => handler({}, { id: 'extension-id', url: 'https://jobs.test' }), /好友共享页/);
   assert.deepEqual(await handlers.OFFER_FEISHU_STATE({}, { id: 'extension-id', url: 'chrome-extension://extension-id/feishu.html' }), { safe: true });
   const exported = await handlers.OFFER_FEISHU_INVITE({}, { id: 'extension-id', url: 'chrome-extension://extension-id/feishu.html' });
-  assert.equal(F.parseConnection(exported.invitation).secret, config().secret);
+  assert.equal((await F.decryptInvitation(exported.invitation)).secret, config().secret);
   for (const sender of [{ id: 'extension-id', url: 'chrome-extension://extension-id/index.html' },
     { id: 'other-extension', url: 'chrome-extension://extension-id/feishu.html' }]) assert.throws(() => handlers.OFFER_FEISHU_INVITE({}, sender), /好友共享页/);
 });
@@ -321,7 +332,7 @@ class Element {
   removeAttribute(name) { delete this[name]; }
   querySelector(selector) { return selector === 'img' ? this.image : null; }
 }
-async function uiHarness(initial, respond) {
+async function uiHarness(initial, respond, feishu = F) {
   const html = await readFile(new URL('../feishu.html', import.meta.url), 'utf8');
   const source = await readFile(new URL('../feishu-ui.js', import.meta.url), 'utf8');
   const nodes = new Map();
@@ -338,12 +349,12 @@ async function uiHarness(initial, respond) {
   let current = structuredClone(initial), failure = '', permission = true, clipboardFailure = false;
   const local = [bookmark()];
   const context = vm.createContext({
-    OfferFeishu: F, OfferCompanyBookmarks: { STORAGE_KEY: 'offerCompanyBookmarks', normalizeBookmark: value => value,
+    OfferFeishu: feishu, OfferCompanyBookmarks: { STORAGE_KEY: 'offerCompanyBookmarks', normalizeBookmark: value => value,
       STAGE_OPTIONS: F.STAGES.map(value => ({ value, label: value })) },
     OfferMessages: { request: async (_source, type, payload) => {
       calls.push({ type, payload });
       if (respond) return respond(type, payload, current);
-      if (type.endsWith('INVITE')) return { invitation: F.connectionInvitation(config()) };
+      if (type.endsWith('INVITE')) return { invitation: await F.connectionInvitation(config()) };
       if (type.endsWith('CONNECT')) {
         if (failure === 'CONNECT') throw new Error('权限不足，请发布应用');
         current = { ...current, config: { ...config(), name: payload.name } };
@@ -431,8 +442,8 @@ test('已连接页从缓存比较，刷新失败保留结果，远端名称按�
   assert.equal(h.nodes.get('#friend-list').children[0].children[0].textContent, shared.company);
   h.fail('SYNC'); await h.click('sync');
   assert.equal(h.nodes.get('#friend-count').textContent, '1'); assert.match(h.nodes.get('#notice').textContent, /刷新失败/);
-  await h.click('invite'); const invite = h.calls.find(call => call.type === 'COPY').value;
-  assert.equal(F.parseConnection(invite).secret, config().secret);
+  await h.click('invite'); await settleCrypto(h); const invite = h.calls.find(call => call.type === 'COPY').value;
+  assert.equal((await F.decryptInvitation(invite)).secret, config().secret);
 });
 test('公司共享页只显示和搜索公司，旧缓存岗位不显示也不参与搜索', async () => {
   const shared = { ...F.remoteRow(record(bookmark('f1'), { ...config(), owner: 'friend' })), position: '旧岗位', stage: 'interview' };
@@ -713,7 +724,7 @@ test('共用应用邀请码兼容旧码，校验App ID且忽略注入的Secret�
   assert.deepEqual(F.parseTarget(invite({ ...data, secret: 'injected-secret', owner: 'initiator-owner' })),
     { base: data.base, table: data.table, url: data.url, appId: data.appId });
 });
-test('受邀页兼容旧邀请码自动填App ID；显式复制新版连接配置包含Secret', async () => {
+test('受邀页兼容旧邀请码自动填App ID；显式复制新版密文可由插件解密', async () => {
   const h = await uiHarness({ config: null });
   h.nodes.get('#member-name').value = '我的昵称';
   h.nodes.get('#app-id').value = 'cli_previous123'; h.nodes.get('#app-secret').value = 'old-entered-secret';
@@ -727,9 +738,9 @@ test('受邀页兼容旧邀请码自动填App ID；显式复制新版连接配�
   await h.click('connect-form', 'submit');
   const payload = h.calls.find(call => call.type.endsWith('CONNECT')).payload;
   assert.equal(payload.appId, config().appId); assert.equal(payload.secret, config().secret); assert.equal(payload.name, '我的昵称');
-  await h.click('invite');
+  await h.click('invite'); await settleCrypto(h);
   const copied = h.calls.find(call => call.type === 'COPY').value;
-  assert.equal(F.parseConnection(copied).appId, config().appId); assert.equal(F.parseConnection(copied).secret, config().secret);
+  assert.equal((await F.decryptInvitation(copied)).appId, config().appId); assert.equal((await F.decryptInvitation(copied)).secret, config().secret);
   assert.doesNotMatch(copied, /owner/);
 });
 test('同一应用双端各自产生成员，重叠本地记录ID不互覆盖，改名和撤回仅影响自己', async () => {
@@ -774,30 +785,27 @@ test('已连接成员换为共用应用后保留同表身份，不把旧Secret�
   assert.equal(h.config().owner, 'new-owner', '换共享表不继承另一张表的身份');
 });
 
-test('完整连接配置白名单含Secret但不含成员身份；普通邀请码和地址解析始终不带Secret', () => {
-  const value = F.connectionInvitation({ ...config(), privateField: 'private-field', token: 'token-value' });
-  const data = JSON.parse(decodeURIComponent(value.split(':')[1]));
-  assert.deepEqual(Object.keys(data).sort(), ['appId', 'base', 'secret', 'table', 'url', 'v']);
-  assert.equal(data.v, 2); assert.equal(data.secret, config().secret);
+test('旧v2解析只采纳位置与凭证白名单；普通地址解析始终不带Secret', () => {
+  const value = 'offerrich-feishu:' + encodeURIComponent(JSON.stringify({ ...config(), v: 2, privateField: 'private-field', token: 'token-value' }));
+  assert.deepEqual(Object.keys(F.parseConnection(value)).sort(), ['appId', 'base', 'secret', 'table', 'url']);
   assert.equal(F.parseConnection(value).secret, config().secret);
-  assert.doesNotMatch(JSON.stringify(F.parseTarget(value)), /secret|not-a-real/);
-  assert.doesNotMatch(value, /owner|private-field|token-value/);
+  assert.doesNotMatch(JSON.stringify(F.parseTarget(value)), /secret|not-a-real|owner|private-field|token-value/);
   assert.equal(F.parseConnection(F.invitation(config())).secret, undefined);
   assert.equal(F.parseConnection(config().url).secret, undefined);
 });
 test('含密钥的连接配置校验完整字段与长度，拒绝缺失/非法值且错误不回显密钥', () => {
-  const data = JSON.parse(decodeURIComponent(F.connectionInvitation(config()).split(':')[1]));
+  const data = JSON.parse(decodeURIComponent(legacyInvitation(config()).split(':')[1]));
   for (const change of [{ secret: null }, { secret: ['sensitive-value'] }, { secret: 'short' }, { secret: 'a'.repeat(513) },
-    { appId: undefined }, { url: F.connectionInvitation(config()) }]) {
+    { appId: undefined }, { url: legacyInvitation(config()) }]) {
     const value = 'offerrich-feishu:' + encodeURIComponent(JSON.stringify({ ...data, ...change }));
     for (const parse of [F.parseTarget, F.parseConnection]) assert.throws(() => parse(value), error => !error.message.includes(config().secret));
   }
   assert.throws(() => F.parseConnection('x'.repeat(8193)), /过长/);
 });
-test('只有专用复制调用返回Secret，普通状态/缓存无Secret，复制不写任务或存储、不调用网络', async () => {
+test('只有专用复制调用返回可解密密文，普通状态/缓存无Secret，复制不写任务或存储、不调用网络', async () => {
   const h = serviceHarness(), before = structuredClone(h.stored);
   const result = await h.service.invite();
-  assert.equal(F.parseConnection(result.invitation).secret, config().secret);
+  assert.equal((await F.decryptInvitation(result.invitation)).secret, config().secret);
   assert.deepEqual(h.stored, before); assert.equal(h.applied.length, 0);
   assert.doesNotMatch(JSON.stringify(await h.service.state()), /not-a-real/);
   await h.service.forget(); await assert.rejects(h.service.invite(), /先连接/);
@@ -806,7 +814,7 @@ test('完整配置粘贴后密钥移入密码框、位置文本去密钥，只�
   const h = await uiHarness({ config: null });
   assert.equal(h.calls.filter(call => call.type.endsWith('INVITE')).length, 0, '页面打开不自动读取含密钥配置');
   h.nodes.get('#member-name').value = '受邀成员';
-  h.nodes.get('#target').value = F.connectionInvitation(config()); await h.click('target', 'input');
+  h.nodes.get('#target').value = legacyInvitation(config()); await h.click('target', 'input');
   assert.equal(h.nodes.get('#app-id').value, config().appId); assert.equal(h.nodes.get('#app-secret').value, config().secret);
   assert.doesNotMatch(h.nodes.get('#target').value, /not-a-real|secret/);
   assert.match(h.nodes.get('#target-hint').textContent, /填写自己的昵称即可连接/);
@@ -815,9 +823,89 @@ test('完整配置粘贴后密钥移入密码框、位置文本去密钥，只�
   assert.equal(payload.secret, config().secret); assert.equal(payload.name, '受邀成员');
   assert.doesNotMatch(payload.target, /not-a-real|secret/);
   assert.equal(h.nodes.get('#app-secret').value, '');
-  h.setClipboardFailure(true); await h.click('invite');
+  h.setClipboardFailure(true); await h.click('invite'); await settleCrypto(h);
   assert.equal(h.calls.filter(call => call.type.endsWith('INVITE')).length, 1);
   assert.match(h.nodes.get('#notice').textContent, /未复制/);
   assert.doesNotMatch(h.nodes.get('#notice').textContent, /not-a-real/);
   assert.equal(h.nodes.get('#notice').children.length, 0);
+});
+
+
+test('v3默认复制密文且每次随机IV；插件无密码解密，白名单不含成员身份与令牌', async () => {
+  const c = { ...config(), secret: '测试 Secret with unicode 🔒', privateField: 'private-field', token: 'private-token' };
+  const first = await F.connectionInvitation(c), second = await F.connectionInvitation(c);
+  assert.notEqual(first, second);
+  assert.ok(F.isEncryptedInvitation(first));
+  assert.doesNotMatch(first, /测试 Secret with unicode|cli_abcdef123|baseabcdef123|owner-123456|private-field|private-token/);
+  const envelope = JSON.parse(first.slice(first.indexOf(':') + 1));
+  assert.deepEqual(Object.keys(envelope).sort(), ['data', 'iv', 'v']);
+  assert.equal(envelope.v, 3);
+  assert.equal(Buffer.from(envelope.iv, 'base64').length, 12);
+  const decoded = await F.decryptInvitation('  ' + first + '\n');
+  assert.deepEqual(decoded, { base: c.base, table: c.table, url: c.url, appId: c.appId, secret: c.secret });
+  assert.throws(() => F.parseConnection(first), '普通同步解析器不解密或接纳密文');
+  assert.equal(F.parseConnection(legacyInvitation(config())).secret, config().secret);
+});
+
+test('密文被篡改或格式/版本/长度异常时拒绝且不回显内容', async () => {
+  const value = await F.connectionInvitation(config()), prefix = value.slice(0, value.indexOf(':') + 1);
+  const data = JSON.parse(value.slice(prefix.length));
+  for (const field of ['iv', 'data']) {
+    const bytes = Buffer.from(data[field], 'base64'); bytes[0] ^= 1;
+    await assert.rejects(F.decryptInvitation(prefix + JSON.stringify({ ...data, [field]: bytes.toString('base64') })), /解密失败/);
+  }
+  for (const altered of [null, [], { ...data, v: 4 }, { ...data, extra: 'private-value' }, { ...data, iv: 'AA==' },
+    { ...data, data: '!!!' }, { ...data, data: 'AAAA' }, { ...data, data: null }]) {
+    await assert.rejects(F.decryptInvitation(prefix + JSON.stringify(altered)), /格式无效或版本不支持/);
+  }
+  for (const invalid of ['', 'https://example.com', prefix + 'not-json', prefix + 'a'.repeat(16384)]) {
+    await assert.rejects(F.decryptInvitation(invalid), error => !error.message.includes(config().secret) && /格式无效/.test(error.message));
+  }
+});
+
+test('粘贴密文自动解密到遮罩框，转为无密钥位置码，保留昵称并可连接', async () => {
+  const h = await uiHarness({ config: null });
+  h.nodes.get('#member-name').value = '受邀成员';
+  h.nodes.get('#target').value = await F.connectionInvitation(config());
+  await h.click('target', 'input'); await settleCrypto(h);
+  assert.equal(h.nodes.get('#app-id').value, config().appId);
+  assert.equal(h.nodes.get('#app-secret').value, config().secret);
+  assert.equal(h.nodes.get('#member-name').value, '受邀成员');
+  assert.equal(F.parseConnection(h.nodes.get('#target').value).secret, undefined);
+  assert.match(h.nodes.get('#target-hint').textContent, /已自动解密/);
+  assert.ok(!h.calls.some(c => c.type === 'PERMISSION' || c.type.endsWith('CONNECT')));
+  await h.click('connect-form', 'submit');
+  assert.equal(h.calls.find(c => c.type.endsWith('CONNECT')).payload.secret, config().secret);
+});
+
+test('解密期间更改输入不应用旧结果；失败及连接未解密配置不触发授权或写入', async () => {
+  const ciphertext = await F.connectionInvitation(config());
+  const decoded = await F.decryptInvitation(ciphertext);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const h = await uiHarness({ config: null }, undefined, { ...F, decryptInvitation: source => source === ciphertext ? pending : F.decryptInvitation(source) });
+  h.nodes.get('#target').value = ciphertext;
+  // Dispatch both edits synchronously before the asynchronous crypto reply.
+  h.nodes.get('#target').events.input();
+  h.nodes.get('#target').value = 'https://other.feishu.cn/base/baseother123';
+  h.nodes.get('#target').events.input();
+  release(decoded); await h.flush();
+  assert.equal(h.nodes.get('#app-secret').value, '');
+  assert.match(h.nodes.get('#target').value, /baseother123/);
+  h.nodes.get('#target').value = 'offerrich-feishu-encrypted:broken';
+  await h.click('target', 'input'); await settleCrypto(h);
+  assert.equal(h.nodes.get('#app-secret').value, '');
+  assert.match(h.nodes.get('#target-hint').textContent, /无法解密/);
+  assert.equal(h.nodes.get('#target-open').hidden, true);
+  await h.click('connect-form', 'submit');
+  assert.ok(!h.calls.some(c => c.type === 'PERMISSION' || c.type.endsWith('CONNECT')));
+});
+
+
+test('后台仍返回旧明文时拒绝复制，提示重载，不回显Secret', async () => {
+  const h = await uiHarness({ config: null }, type => type.endsWith('INVITE') ? { invitation: legacyInvitation(config()) } : { config: null });
+  await h.click('invite');
+  assert.ok(!h.calls.some(c => c.type === 'COPY'));
+  assert.match(h.nodes.get('#notice').textContent, /未返回加密配置/);
+  assert.doesNotMatch(h.nodes.get('#notice').textContent, /not-a-real/);
 });

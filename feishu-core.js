@@ -47,10 +47,52 @@ function invitation(config) {
   return 'offerrich-feishu:' + encodeURIComponent(JSON.stringify({ v: 1, base: config.base, table: config.table, url: config.url,
     ...(/^cli_[A-Za-z0-9_-]{6,100}$/.test(config.appId) ? { appId: config.appId } : {}) }));
 }
-function connectionInvitation(config) {
+function legacyConnectionInvitation(config) {
   const location = parseTarget(invitation(config));
   const { appId, secret } = credentials(config);
   return 'offerrich-feishu:' + encodeURIComponent(JSON.stringify({ v: 2, ...location, appId, secret }));
+}
+// v3 hides credentials in copied text. The shared format key is bundled with
+// the extension so recipients need no password; it is NOT an access boundary.
+const ENCRYPTED_PREFIX = 'offerrich-feishu-encrypted:';
+const inviteEncoder = new TextEncoder();
+const inviteAAD = inviteEncoder.encode('OfferRich Feishu invitation v3');
+function isEncryptedInvitation(value) { return typeof value === 'string' && value.trim().startsWith(ENCRYPTED_PREFIX); }
+const toBase64 = bytes => btoa(String.fromCharCode(...bytes));
+function fromBase64(value, length) {
+  if (typeof value !== 'string' || value.length > 12000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error('invalid');
+  const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  if (toBase64(bytes) !== value || (length && bytes.length !== length)) throw new Error('invalid');
+  return bytes;
+}
+async function invitationKey(usage) {
+  // Public format material, deliberately reproducible by every installed copy.
+  const bytes = await crypto.subtle.digest('SHA-256', inviteEncoder.encode('OfferRich shared invitation format key v3'));
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [usage]);
+}
+async function connectionInvitation(config) {
+  const plaintext = legacyConnectionInvitation(config);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await invitationKey('encrypt');
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: inviteAAD, tagLength: 128 }, key, inviteEncoder.encode(plaintext));
+  return ENCRYPTED_PREFIX + JSON.stringify({ v: 3, iv: toBase64(iv), data: toBase64(new Uint8Array(data)) });
+}
+async function decryptInvitation(value) {
+  let iv, data;
+  try {
+    if (!isEncryptedInvitation(value) || value.length > 16384) throw new Error('invalid');
+    const envelope = JSON.parse(value.trim().slice(ENCRYPTED_PREFIX.length));
+    if (envelope.v !== 3 || Object.keys(envelope).sort().join(',') !== 'data,iv,v') throw new Error('invalid');
+    iv = fromBase64(envelope.iv, 12); data = fromBase64(envelope.data);
+    if (data.length < 17 || data.length > 8192) throw new Error('invalid');
+  } catch { throw new Error('加密配置格式无效或版本不支持，请发起人重新复制。'); }
+  try {
+    const key = await invitationKey('decrypt');
+    const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: inviteAAD, tagLength: 128 }, key, data);
+    const target = parseConnection(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+    if (!target.secret) throw new Error('invalid');
+    return target;
+  } catch { throw new Error('解密失败：配置已损坏，请发起人重新复制。'); }
 }
 function credentials(raw) {
   const appId = text(raw.appId, 120), secret = text(raw.secret, 512), name = text(raw.name, 32);
@@ -238,6 +280,6 @@ function createClient(config, { fetcher = globalThis.fetch, signal } = {}) {
     }
   };
 }
-globalThis.OfferFeishu = Object.freeze({ API, PERMISSION, TABLE_NAME, MARKER, FIELDS, STAGES, text, parseTarget, parseConnection, invitation, connectionInvitation, credentials, cell,
+globalThis.OfferFeishu = Object.freeze({ API, PERMISSION, TABLE_NAME, MARKER, FIELDS, STAGES, text, parseTarget, parseConnection, invitation, connectionInvitation, isEncryptedInvitation, decryptInvitation, credentials, cell,
   projection, remoteRow, planSync, compare, companyKey, apiError, createClient });
 })();

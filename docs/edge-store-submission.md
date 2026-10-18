@@ -11,12 +11,19 @@
 - 蓝白品牌配色，展示简历自动填写、投递进度管理和资料本地保存；表单、看板为功能示意图，未使用真实简历资料。
 - 原图及内置image_gen完整提示词保留在 `assets/store/`。当前尚未上传；此素材生成不确认商店搜索不可见的原因。
 
-当前源码为 `1.25.0`，投递看板和列表改用网址标签页小图标（新增favicon权限）；所有页面共用固定64px桌面单行/100px窄屏双行顶栏，中间导航独立居中，页面按钮显隐不移动Tab；登录账号入口仅放在投递记录页工具栏；本地工作台按文件压缩（PDF/图片/证件照自动识别）与格式转换（PDF转图片、图片转PDF）展示；新增用户自配飞书共享与公司对比；新增本地加密登录账号与按HTTPS网站自动填写；保留简体中文默认语言与名称 / 描述消息引用；保留投递记录工作邮箱快捷入口；保留浮窗投递记录分组选择；家庭称谓支持父亲 / 父子、母亲 / 母子双向对应；保留半自动保存后继续下一条的修复，自动弹窗模式仍由用户检查保存并关闭后继续下一条。manifest、package、网页内容脚本、浮窗和更新日志版本已同步。升级弹窗只展示当前版本内容，全部历史保留在顶部更新日志页；AI仅接入Jev，用户配置自己的API Key，模型与官方API固定，支持保存并测试。
+当前源码为 `1.27.3`，修复拖动公司换组后页面跳顶，工作台格式转换三卡宽屏同排/窄屏单列、工具标题在图标右侧紧凑对齐，更新日志顶部补充 X.Y.Z 数字增长说明；工作台新增Word转PDF（DOCX本地预览、浏览器打印另存为PDF），飞书连接配置一键复制密文、粘贴自动解密且无需密码，投递看板和列表改用网址标签页小图标（新增favicon权限）；所有页面共用固定64px桌面单行/100px窄屏双行顶栏，中间导航独立居中，页面按钮显隐不移动Tab；登录账号入口仅放在投递记录页工具栏；本地工作台按文件压缩（PDF/图片/证件照自动识别）与格式转换（PDF转图片、图片转PDF、Word转PDF）展示；新增用户自配飞书共享与公司对比；新增本地加密登录账号与按HTTPS网站自动填写；保留简体中文默认语言与名称 / 描述消息引用；保留投递记录工作邮箱快捷入口；保留浮窗投递记录分组选择；家庭称谓支持父亲 / 父子、母亲 / 母子双向对应；保留半自动保存后继续下一条的修复，自动弹窗模式仍由用户检查保存并关闭后继续下一条。manifest、package、网页内容脚本、浮窗和更新日志版本已同步。升级弹窗只展示当前版本内容，全部历史保留在顶部更新日志页；AI仅接入Jev，用户配置自己的API Key，模型与官方API固定，支持保存并测试。
 
-## 当前源码：1.25.0（未打包）
+## 当前源码1.27.3与既有更新包1.26.0（2026-10-18）
+
+1.27.3尚未打包，预期包名为`dist/OfferRich-Edge-1.27.3.zip`。下列1.26.0包不含Word转PDF，本次未重新打包或上传。
+
+- 飞书配置复制为密文，粘贴自动解密且无需密码；兼容旧码，Secret遮罩及共用权限边界保持。
 
 - PDF与图片压缩统一为「文件压缩」，自动识别并切换参数；一次一个PDF或一批图片，保留原有本地处理与资源边界。
-- 如需打包，预期文件名为`dist/OfferRich-Edge-1.25.0.zip`。最新既有包1.24.0不含本轮修改；尚未上传商店，Git同步状态见docs/ai-memory/CURRENT.md。
+- 更新包：[`OfferRich-Edge-1.26.0.zip`](../dist/OfferRich-Edge-1.26.0.zip)，271个文件、7749934字节（约7.39 MiB），manifest.json位于ZIP根目录，包含当时1.26.0工作区产品改动，不含后续Word工具；当次仅打包，旧包保留。
+- SHA-256：`6088dc4963c42c80f2b71fbd0d93c92380fa485f8d34fe2fb23c64fff0d0ce2c`；校验文件：[`OfferRich-Edge-1.26.0.zip.sha256`](../dist/OfferRich-Edge-1.26.0.zip.sha256)。
+- 验证：npm run check、npm test（664/664）、ZIP CRC完整性、全部文件与源码逐字节一致、56个静态资源引用、版本与中文语言消息引用、常见凭据格式扫描及git diff --check通过。包含完整离线PDF.js及许可证、16张已脱敏教程图和Offer穗冠/授权说明；排除开发测试、项目文档、server、package.json、商店素材、脱敏审计、本机配置及用户数据。
+- 未浏览器或视觉验收，未上传商店、未Git提交、未推送；浏览器功能和双端飞书边界沿用各专题，打包不代表商店审核通过。
 
 ## 历史安装包：1.24.0（2026-10-17）
 
@@ -34,7 +41,7 @@
 - 使用明确文件清单打包，排除.git、测试、项目文档、server、package.json、商店推广图、教程脱敏审计/提示词、本机配置和用户数据；私钥及常见令牌格式扫描未发现。未浏览器/视觉验收、未上传商店、未Git提交、未推送，商店审核与浏览器功能边界沿用下文说明。
 - 工作台需额外包含 `workbench.js`、`workbench-core.js`、`workbench-pdf.js`、`workbench.css` 和完整 `vendor/pdfjs/`（固定 6.4.299、worker、CMaps、标准字体、WASM 与各许可证），缺失资源会影响离线渲染。CSP 仅增加本地 WebAssembly 执行许可，不增加网站权限；PDF 不执行文档脚本，不加载外部转换服务。
 - 在原30个运行时文件基础上，需包含login-vault.js、login-background.js、login-accounts.html / css / js、login-entry.js、content/login-autofill.js共7个新文件。
-- 飞书共享另需包含feishu-core.js、feishu-vault.js、feishu-service.js、feishu-jobs.js、feishu-background.js、feishu-ui.js、feishu.html和feishu.css共8个文件及assets/feishu-guide/中的16张JPEG。飞书凭证、缓存与表格数据不进入包。配置文案需要说明共用应用、发起人配置一次/好友粘贴配置仅填昵称、同等应用权限、显式复制的完整配置包含App Secret且仅发给信任好友，以及免费额度、仅清单字段分享和非秒级推送；已按用户确认将飞书文档应用设为可管理并确认专用表创建；用户反馈连接、首次同步成功。受邀豆包账号在令牌接口被21001访问控制策略拒绝，旧双应用未通过；当前共用应用未真实双端验收，不得宣称所有个人账号可用。撤回与跨浏览器重启持久化尚未完整验收。
+- 飞书共享另需包含feishu-core.js、feishu-vault.js、feishu-service.js、feishu-jobs.js、feishu-background.js、feishu-ui.js、feishu.html和feishu.css共8个文件及assets/feishu-guide/中的16张JPEG。飞书凭证、缓存与表格数据不进入包。配置文案需要说明共用应用、发起人配置一次/好友粘贴配置仅填昵称、同等应用权限、显式复制生成无密码v3密文，粘贴自动解密App Secret；插件内置解密方式，不构成访问控制，仅发给信任好友，以及免费额度、仅清单字段分享和非秒级推送；已按用户确认将飞书文档应用设为可管理并确认专用表创建；用户反馈连接、首次同步成功。受邀豆包账号在令牌接口被21001访问控制策略拒绝，旧双应用未通过；当前共用应用未真实双端验收，不得宣称所有个人账号可用。撤回与跨浏览器重启持久化尚未完整验收。
 - 登录账号为单独的本地IndexedDB数据，不含在安装包中；自动填写按保存网站申请现有可选HTTPS权限，未新增强制全站权限。
 - 真实浏览器授权、持久化、登录框识别与商店审核尚未验证。源码检查及Node回归结果见当前CHANGELOG。
 
@@ -149,3 +156,5 @@ OfferRich 是一款面向招聘网页的浏览器扩展，帮助你把自己维�
 - [发布 Microsoft Edge 扩展](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)
 - [注册 Microsoft Edge 扩展开发者账号](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/create-dev-account)
 - [Microsoft Edge Add-ons 开发者政策](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies)
+
+1.27.0工作台Word工具须额外包含workbench-word-core.js、workbench-word.js、workbench-word-preview.html/js/css与完整vendor/word/。使用manifest隔离沙箱，网络禁止，无新增网站权限；只支持普通DOCX，导出需用户在打印窗口另存为PDF，不能承诺Office精确排版兼容。

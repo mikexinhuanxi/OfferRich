@@ -170,6 +170,10 @@ body:not(.resume-view-active) .lock-alert { display: none !important; }
 .release-history-intro p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .release-installed { flex: 0 0 auto; padding: 8px 12px; color: var(--primary); background: var(--primary-soft); border: 1px solid #dce5fb; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .release-history-list { display: grid; gap: 16px; }
+.release-version-guide { margin-bottom: 24px; padding: 20px; background: var(--primary-soft); border: 1px solid #dce5fb; border-radius: 16px; }
+.release-version-guide h3 { margin: 0 0 12px; color: #26354f; font-size: 15px; }
+.release-version-guide ul { display: grid; gap: 8px; margin: 0; padding-left: 18px; color: #475467; font-size: 13px; line-height: 1.7; }
+.release-version-guide p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .release-entry { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 24px; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
 .release-entry.is-current { border-color: #b9caf2; box-shadow: 0 4px 20px rgba(48, 86, 211, .06); }
 .release-version-column { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; }

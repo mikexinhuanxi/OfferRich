@@ -1821,7 +1821,7 @@ function renderBookmarkGroupRecords() {
   const groups = groupBookmarks(records, bookmarkGroups, { includeEmpty: true });
   const ungrouped = groups.find((group) => !group.id);
   const ordered = [ungrouped, ...groups.filter((group) => group.id)];
-  bookmarkGroupRecords.innerHTML = `${records.length ? "" : '<p class="bookmark-group-hint">没有匹配的投递记录。</p>'}<div class="bookmark-assignment-grid">${ordered.map((group) => `
+  const markup = ordered.map((group) => `
     <section class="bookmark-assignment-group${group.id ? "" : " bookmark-assignment-ungrouped"}"${group.id ? ` draggable="true" data-group-sort="${escapeHtml(group.id)}"` : ""} data-group-target="${escapeHtml(group.id)}" data-group-color="${group.id ? bookmarkGroupColor(group) : "slate"}" aria-label="${escapeHtml(group.name)}分组">
       <div class="bookmark-assignment-heading">
         ${group.id ? '<span class="bookmark-group-drag-handle" title="按住拖动分组，调整顺序" aria-hidden="true">⠿</span>' : '<i class="bookmark-group-swatch" aria-hidden="true"></i>'}
@@ -1830,7 +1830,15 @@ function renderBookmarkGroupRecords() {
       </div>
       <div class="bookmark-company-grid">${group.cards.map((bookmark) => `<button class="bookmark-company-card" type="button" draggable="true" data-group-record="${escapeHtml(bookmark.id)}" title="点击编辑，拖动到分组" aria-haspopup="dialog">${escapeHtml(bookmark.company || "未命名公司")}</button>`).join("")}</div>
       ${group.cards.length ? "" : '<p class="bookmark-assignment-empty">把公司卡片拖到这里</p>'}
-    </section>`).join("")}</div>`;
+    </section>`).join("");
+  const container = bookmarkGroupRecords.querySelector(".bookmark-assignment-grid");
+  if (container) {
+    // 保留瀑布流外壳及其高度，换组重绘期间页面不能先塌陷再撑开。
+    container.innerHTML = markup;
+    bookmarkGroupRecords.querySelector(".bookmark-group-hint").hidden = Boolean(records.length);
+  } else {
+    bookmarkGroupRecords.innerHTML = `<p class="bookmark-group-hint"${records.length ? " hidden" : ""}>没有匹配的投递记录。</p><div class="bookmark-assignment-grid">${markup}</div>`;
+  }
   observeBookmarkGroupMasonry();
 }
 
@@ -1854,7 +1862,6 @@ function layoutBookmarkGroupMasonry() {
   if (!container || !container.clientWidth) return;
   const width = container.clientWidth;
   const cards = [...container.querySelectorAll(".bookmark-assignment-group")];
-  container.classList.add("is-masonry-positioned");
   // 先设置宽度，再测量自然高度，确保公司名换行和内联改名都计入高度。
   const widths = calculateBookmarkGroupMasonry(width, cards.map(() => 0)).positions;
   const setStyle = (element, name, value) => {
@@ -1868,6 +1875,8 @@ function layoutBookmarkGroupMasonry() {
     setStyle(card, "top", layout.positions[index].top);
   });
   setStyle(container, "height", layout.height);
+  // 首次布局也先撑好容器，再让子卡片脱离文档流，避免测量触发布局时滚动被夹到页首。
+  container.classList.add("is-masonry-positioned");
 }
 
 function scheduleBookmarkGroupMasonry() {

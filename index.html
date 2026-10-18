@@ -381,8 +381,8 @@
             <h3 id="wb-compress-group-title">文件压缩</h3>
             <div class="wb-tools">
               <button type="button" class="wb-tool wb-tool-compress" data-wb-tool="compress" aria-controls="wb-detail">
-                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M6 23l5 5-5 5M43 23l-5 5 5 5M19 23h11M19 29h8M19 35h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-                <span class="wb-tool-copy"><strong>文件压缩</strong><span>PDF、图片和证件照共用一个入口，自动识别文件并显示压缩设置。</span></span>
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M6 23l5 5-5 5M43 23l-5 5 5 5M19 23h11M19 29h8M19 35h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>文件压缩</strong></span>
+                <span class="wb-tool-description">PDF、图片和证件照共用一个入口，自动识别文件并显示压缩设置。</span>
                 <span class="wb-tool-tags">自动识别 · PDF / 图片 · 大小对比</span>
                 <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
               </button>
@@ -390,17 +390,23 @@
           </section>
           <section class="wb-tool-group" aria-labelledby="wb-convert-group-title">
             <h3 id="wb-convert-group-title">格式转换</h3>
-            <div class="wb-tools">
+            <div class="wb-tools wb-tools-convert">
               <button type="button" class="wb-tool wb-tool-pdf" data-wb-tool="pdf" aria-controls="wb-detail">
-                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M13 5h15l9 9v27H13z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M28 5v10h9M19 23h12M19 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="32" width="20" height="11" rx="3" fill="currentColor"/><path d="M10 39v-3h2m2 3v-3h2m2 3v-3h3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg></span>
-                <span class="wb-tool-copy"><strong>PDF 转图片</strong><span>把 PDF 页面导出为图片，方便提交简历和证明材料。</span></span>
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M13 5h15l9 9v27H13z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M28 5v10h9M19 23h12M19 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="32" width="20" height="11" rx="3" fill="currentColor"/><path d="M10 39v-3h2m2 3v-3h2m2 3v-3h3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg></span><strong>PDF 转图片</strong></span>
+                <span class="wb-tool-description">把 PDF 页面导出为图片，方便提交简历和证明材料。</span>
                 <span class="wb-tool-tags">自由选页 · 清晰度可调 · JPG / PNG</span>
                 <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
               </button>
               <button type="button" class="wb-tool wb-tool-image-pdf" data-wb-tool="image-pdf" aria-controls="wb-detail">
-                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M16 5h15l9 9v28H16zM31 5v10h9" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="5" y="17" width="24" height="22" rx="3" fill="var(--tool-tint)" stroke="currentColor" stroke-width="2"/><circle cx="22" cy="23" r="2" stroke="currentColor" stroke-width="2"/><path d="m6 34 8-9 8 9 3-3 4 5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
-                <span class="wb-tool-copy"><strong>图片转 PDF</strong><span>把照片和证明材料按顺序合并成一个 PDF，方便统一提交。</span></span>
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M16 5h15l9 9v28H16zM31 5v10h9" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="5" y="17" width="24" height="22" rx="3" fill="var(--tool-tint)" stroke="currentColor" stroke-width="2"/><circle cx="22" cy="23" r="2" stroke="currentColor" stroke-width="2"/><path d="m6 34 8-9 8 9 3-3 4 5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><strong>图片转 PDF</strong></span>
+                <span class="wb-tool-description">把照片和证明材料按顺序合并成一个 PDF，方便统一提交。</span>
                 <span class="wb-tool-tags">多图合并 · 调整顺序 · 每张一页</span>
+                <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="wb-tool wb-tool-word" data-wb-tool="word-pdf" aria-controls="wb-detail">
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M18 22l3 12 4-9 4 9 3-12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Word 转 PDF</strong></span>
+                <span class="wb-tool-description">打开 Word 文档，本地预览后另存为 PDF。</span>
+                <span class="wb-tool-tags">DOCX · 本地预览 · 打印导出 PDF</span>
                 <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
               </button>
             </div>
@@ -438,18 +444,23 @@
                   <p class="wb-note">每张图片一页，按下方顺序合并。A4 页面等比例居中，四周至少留白约 8.5 mm；适应图片比例时无留白。图片以 JPG 编码，透明底转白，不含可搜索文字。重选文件会替换整批。</p>
                   <ol id="wb-image-order" class="wb-image-order" aria-label="PDF 图片顺序"></ol>
                 </div>
+                <div id="wb-word-options" class="wb-options" hidden>
+                  <p class="wb-note">支持普通 .docx，每次一个、最大 25 MB。旧版 .doc 请先在 Word / WPS 中另存为 .docx；不支持加密文档、宏和嵌入对象。</p>
+                  <p class="wb-compression-notice">先生成预览，再点击「导出 PDF」，在打印窗口中选择「另存为 PDF」。请关闭页眉和页脚，检查全部页的文字、图片和分页；复杂表格、公式、文本框、字体、修订或页眉页脚可能与 Word 不同。要求精确排版时，请使用 Word / WPS 的导出功能。</p>
+                </div>
                 <button class="wb-primary" id="wb-start" type="submit">开始转换</button>
               </fieldset>
               <div class="wb-progress"><div><p id="wb-status" role="status" aria-live="polite">选择文件后即可开始。</p><button id="wb-cancel" class="ghost-button" type="button" hidden>取消处理</button></div><progress id="wb-progress" value="0" max="1" aria-label="处理进度"></progress></div>
-              <p class="wb-note">文件与结果仅留在当前页面内存中，刷新或关闭后清除。每张输出最多 1600 万像素、最长边 8192 px，超过时等比例缩小。单批结果最多 160 MB。</p>
+              <p class="wb-note" id="wb-resource-note">文件与结果仅留在当前页面内存中，刷新或关闭后清除。每张输出最多 1600 万像素、最长边 8192 px，超过时等比例缩小。单批结果最多 160 MB。</p>
             </form>
             <section class="wb-card wb-results" aria-labelledby="wb-results-title">
               <div class="wb-results-heading"><h3 id="wb-results-title"><span class="wb-step">02</span> 预览与下载</h3><button id="wb-clear" class="ghost-button" type="button" disabled>清空</button></div>
               <div id="wb-empty" class="wb-empty"><span aria-hidden="true">▧</span><strong>处理后的文件会出现在这里</strong><p>选择一个结果，查看图片预览与文件大小。</p></div>
               <div id="wb-preview" hidden><div class="wb-preview-grid"><figure id="wb-original-wrap" hidden><figcaption>原图</figcaption><img id="wb-original" alt="所选原图预览" /></figure><figure><figcaption id="wb-preview-label">处理后</figcaption><img id="wb-output" alt="所选处理结果预览" /></figure></div><p id="wb-preview-info" class="wb-note"></p></div>
+              <div id="wb-word-preview" hidden></div>
               <ul id="wb-result-list" class="wb-result-list" aria-label="处理结果"></ul>
               <ul id="wb-errors" class="wb-errors" aria-label="处理失败的文件"></ul>
-              <div class="wb-download-bar"><span id="wb-total">还没有处理结果</span><button id="wb-zip" class="wb-primary" type="button" disabled>打包下载 ZIP</button></div>
+              <div class="wb-download-bar"><span id="wb-total">还没有处理结果</span><button id="wb-word-print" class="wb-primary" type="button" hidden disabled>导出 PDF</button><button id="wb-zip" class="wb-primary" type="button" disabled>打包下载 ZIP</button></div>
             </section>
           </div>
         </div>
@@ -460,6 +471,15 @@
           <div><p class="eyebrow">RELEASE NOTES</p><h2 id="release-history-title">更新日志</h2><p>按版本查看新增功能、体验优化和问题修复。</p></div>
           <span class="release-installed" id="release-current-version"></span>
         </header>
+        <section class="release-version-guide" aria-labelledby="release-version-guide-title">
+          <h3 id="release-version-guide-title">版本号 X.Y.Z 如何增长</h3>
+          <ul>
+            <li><strong>X · 主版本</strong>：不兼容的大改版时加 1，例如旧资料无法直接迁移或产品定位改变；Y、Z 归零。</li>
+            <li><strong>Y · 次版本</strong>：新增功能且兼容原有资料和用法时加 1；Z 归零。</li>
+            <li><strong>Z · 修订号</strong>：仅修复问题、调整文案或样式、优化性能时加 1。</li>
+          </ul>
+          <p>例如：1.27.0 → 1.27.1 是修订，1.27.1 → 1.28.0 是新增功能，1.28.0 → 2.0.0 是不兼容的大改版。</p>
+        </section>
         <div class="release-history-list" id="release-history-list"></div>
       </section>
 
@@ -645,6 +665,7 @@
     <script defer src="./floating-ball-settings.js"></script>
     <script defer src="./app.js"></script>
     <script defer src="./login-entry.js"></script>
+    <script src="./workbench-word-core.js"></script>
     <script type="module" src="./workbench.js"></script>
   </body>
 </html>

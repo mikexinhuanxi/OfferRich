@@ -8,7 +8,7 @@ const { getReleaseHistory, getUpdateLog } = globalThis.OfferUpdateLog;
 
 test('逐版本日志按数字倒序、无重复，包含早期与当前记录', () => {
   const logs = getReleaseHistory();
-  assert.equal(logs[0].version, '1.25.0');
+  assert.equal(logs[0].version, '1.27.3');
   assert.ok(logs.some(log => log.version === '1.24.0'));
   assert.ok(!logs.some(log => log.version === '1.16.1'));
   assert.doesNotMatch([logs[0].title, logs[0].summary, ...logs[0].items].join('\n'), /待发布|尚未发布/);

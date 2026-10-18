@@ -54,7 +54,7 @@ function createService({ vault, get, set, remove, hasPermission, clientFactory =
     invite: async () => {
       const config = await vault.get();
       if (!config) throw new Error('请先连接共享表，再复制连接配置。');
-      return { invitation: F.connectionInvitation(config) };
+      return { invitation: await F.connectionInvitation(config) };
     },
     connect: payload => serial(async () => {
       await requirePermission();

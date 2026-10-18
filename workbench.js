@@ -4,6 +4,7 @@ const tools = [...document.querySelectorAll('[data-wb-tool]')];
 let tool = 'pdf', files = [], results = [], outputBytes = 0, controller = null, loadingTask = null, renderTask = null;
 let previewUrls = [], selected = -1;
 let compressionType = null;
+let wordPreview = null;
 const downloadUrls = new Set();
 const isPdfInput = () => tool === 'pdf' || tool === 'compress' && compressionType === 'pdf';
 const isPdfOutput = () => tool === 'image-pdf' || tool === 'compress' && compressionType === 'pdf';
@@ -15,6 +16,7 @@ function busy(active) {
   $('cancel').disabled = false;
   $('clear').disabled = active || (!files.length && !results.length);
   $('zip').disabled = active || !results.length;
+  $('word-print').disabled = active || !wordPreview;
   document.getElementById('view-workbench').setAttribute('aria-busy', String(active));
 }
 function revokePreview() {
@@ -22,6 +24,7 @@ function revokePreview() {
   previewUrls.forEach(url => URL.revokeObjectURL(url)); previewUrls = [];
 }
 function resetResults() {
+  wordPreview?.dispose(); wordPreview = null; $('word-preview').replaceChildren(); $('word-preview').hidden = true; $('word-print').disabled = true;
   revokePreview(); results = []; outputBytes = 0; selected = -1;
   $('result-list').replaceChildren(); $('errors').replaceChildren();
   $('preview').hidden = true; $('empty').hidden = false;
@@ -73,7 +76,8 @@ function setFiles(chosen) {
     else if (isPdfInput()) {
       if (chosen.length !== 1 || !/\.pdf$/i.test(chosen[0].name) && chosen[0].type !== 'application/pdf') throw new Error('请选择一个 PDF 文件。');
       if (!chosen[0].size || chosen[0].size > LIMITS.inputBytes) throw new Error('PDF 文件需大于 0 且不超过 100 MB。');
-    } else validateImages(chosen);
+    } else if (tool === 'word-pdf') globalThis.OfferWordCore.validateFile(chosen);
+    else validateImages(chosen);
     resetResults(); files = chosen; compressionType = detected; $('password').value = '';
     configureOptions();
     const info = chosen.length === 1 ? `${chosen[0].name} · ${formatBytes(chosen[0].size)}` : `${chosen.length} 张图片 · 共 ${formatBytes(chosen.reduce((sum, f) => sum + f.size, 0))}`;
@@ -111,27 +115,29 @@ function renderImageOrder() {
 }
 function configureOptions() {
   const images = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp';
-  $('files').accept = tool === 'compress' ? `.pdf,application/pdf,${images}` : tool === 'pdf' ? '.pdf,application/pdf' : images;
-  $('files').multiple = tool !== 'pdf';
+  $('files').accept = tool === 'word-pdf' ? '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document' : tool === 'compress' ? `.pdf,application/pdf,${images}` : tool === 'pdf' ? '.pdf,application/pdf' : images;
+  $('files').multiple = tool !== 'pdf' && tool !== 'word-pdf';
   $('pdf-options').hidden = tool !== 'pdf'; $('image-options').hidden = tool !== 'compress' || compressionType !== 'image';
   $('pdf-compress-options').hidden = tool !== 'compress' || compressionType !== 'pdf'; $('pdf-password-options').hidden = !isPdfInput();
-  $('image-pdf-options').hidden = tool !== 'image-pdf'; $('zip').hidden = isPdfOutput() || tool === 'compress' && compressionType !== 'image';
-  $('file-hint').textContent = tool === 'compress' ? '自动识别 PDF / JPG / PNG / WebP。每次一个 PDF（100 MB / 200 页）或一批图片（最多 30 张，单张 25 MB、每批 100 MB），请分开处理。' : tool === 'pdf' ? 'PDF 文件，最大 100 MB' : 'JPG / PNG / WebP，最多 30 张，单张 25 MB、每批 100 MB';
-  $('start').textContent = tool === 'compress' ? '开始压缩' : '开始转换';
+  $('image-pdf-options').hidden = tool !== 'image-pdf'; $('zip').hidden = tool === 'word-pdf' || isPdfOutput() || tool === 'compress' && compressionType !== 'image';
+  $('word-options').hidden = tool !== 'word-pdf'; $('word-print').hidden = tool !== 'word-pdf';
+  $('resource-note').textContent = tool === 'word-pdf' ? '文档仅在本地隔离预览中处理，不加载远程图片或链接。刷新或关闭后清除；最多 200 个文档分页段，实际输出页数以打印预览为准。' : '文件与结果仅留在当前页面内存中，刷新或关闭后清除。每张输出最多 1600 万像素、最长边 8192 px，超过时等比例缩小。单批结果最多 160 MB。';
+  $('file-hint').textContent = tool === 'word-pdf' ? 'Word 文档（.docx），每次一个，最大 25 MB' : tool === 'compress' ? '自动识别 PDF / JPG / PNG / WebP。每次一个 PDF（100 MB / 200 页）或一批图片（最多 30 张，单张 25 MB、每批 100 MB），请分开处理。' : tool === 'pdf' ? 'PDF 文件，最大 100 MB' : 'JPG / PNG / WebP，最多 30 张，单张 25 MB、每批 100 MB';
+  $('start').textContent = tool === 'word-pdf' ? '生成预览' : tool === 'compress' ? '开始压缩' : '开始转换';
 }
 function configureTool(next) {
-  if (!['pdf', 'compress', 'image-pdf'].includes(next) || controller || next === tool) return;
+  if (!['pdf', 'compress', 'image-pdf', 'word-pdf'].includes(next) || controller || next === tool) return;
   tool = next; files = []; compressionType = null; resetResults(); $('password').value = ''; $('files').value = '';
   $('file-info').textContent = '尚未选择文件';
   configureOptions(); renderImageOrder();
   status('选择文件后即可开始。'); busy(false);
 }
 function openTool(next) {
-  if (!['pdf', 'compress', 'image-pdf'].includes(next) || controller && next !== tool) return;
+  if (!['pdf', 'compress', 'image-pdf', 'word-pdf'].includes(next) || controller && next !== tool) return;
   configureTool(next);
   $('home').hidden = true; $('detail').hidden = false;
-  $('detail-title').textContent = { pdf: 'PDF 转图片', compress: '文件压缩', 'image-pdf': '图片转 PDF' }[tool];
-  $('detail-description').textContent = { pdf: '选择 PDF，按需导出页面图片。', compress: '选择 PDF、图片或证件照，自动识别类型并显示对应的压缩设置。', 'image-pdf': '调整图片顺序，每张一页，合并为一个 PDF。' }[tool];
+  $('detail-title').textContent = { pdf: 'PDF 转图片', compress: '文件压缩', 'image-pdf': '图片转 PDF', 'word-pdf': 'Word 转 PDF' }[tool];
+  $('detail-description').textContent = { pdf: '选择 PDF，按需导出页面图片。', compress: '选择 PDF、图片或证件照，自动识别类型并显示对应的压缩设置。', 'image-pdf': '调整图片顺序，每张一页，合并为一个 PDF。', 'word-pdf': '本地预览 DOCX，再通过打印窗口另存为 PDF。' }[tool];
   $('detail-title').focus({ preventScroll: true });
 }
 function showToolHome() {
@@ -204,23 +210,36 @@ async function convertImagesToPdf(signal) {
   signal.throwIfAborted();
   addResult({ ...item, name: `${safeStem(files[0].name)}${files.length > 1 ? '_合并' : ''}.pdf` });
 }
+async function convertWord(signal) {
+  status('正在本地排版 Word 文档…'); $('progress').max = 1;
+  const { previewWord } = await import('./workbench-word.js'); signal.throwIfAborted();
+  $('word-preview').hidden = false;
+  const preview = await previewWord(files[0], $('word-preview'), { signal, name: safeStem(files[0].name) });
+  if (signal.aborted) { preview.dispose(); signal.throwIfAborted(); }
+  wordPreview = preview; $('empty').hidden = true; $('progress').value = 1;
+  $('total').textContent = '预览已就绪 · 导出时选择「另存为 PDF」';
+}
 $('form').addEventListener('submit', async event => {
   event.preventDefault(); if (controller) return;
   if (!files.length) { status('请先选择文件。'); return; }
   resetResults(); controller = new AbortController(); const { signal } = controller; busy(true);
   try {
-    const failed = isPdfInput() ? (await convertPdf(signal), 0) : tool === 'image-pdf' ? (await convertImagesToPdf(signal), 0) : await convertImages(signal);
-    signal.throwIfAborted(); status(results[0]?.unchanged ? '未能缩小此 PDF，已保留原文件供下载。可选择更强压缩后重试。' : `处理完成 · ${results.length} 个结果${failed ? `，${failed} 个失败，详见下方提示` : '，可预览或下载'}。`);
+    const failed = tool === 'word-pdf' ? (await convertWord(signal), 0) : isPdfInput() ? (await convertPdf(signal), 0) : tool === 'image-pdf' ? (await convertImagesToPdf(signal), 0) : await convertImages(signal);
+    signal.throwIfAborted(); status(tool === 'word-pdf' ? 'Word 预览已就绪。请检查排版，点击「导出 PDF」并在打印窗口选择「另存为 PDF」。' : results[0]?.unchanged ? '未能缩小此 PDF，已保留原文件供下载。可选择更强压缩后重试。' : `处理完成 · ${results.length} 个结果${failed ? `，${failed} 个失败，详见下方提示` : '，可预览或下载'}。`);
   } catch (error) {
-    if (signal.aborted) status(isPdfOutput() ? '已取消，未生成 PDF；可调整参数后重试。' : `已取消 · 保留 ${results.length} 个已完成结果，可继续下载。`);
+    if (signal.aborted) status(tool === 'word-pdf' || isPdfOutput() ? '已取消，未生成 PDF；可调整参数后重试。' : `已取消 · 保留 ${results.length} 个已完成结果，可继续下载。`);
     else if (error.name === 'PasswordException') status('此 PDF 需要密码，或密码不正确。请输入密码后重试。');
     else if (isPdfInput() && ['InvalidPDFException', 'UnknownErrorException', 'MissingPDFException'].includes(error.name)) status('无法读取此 PDF，请确认文件完整且格式受支持。');
-    else status(`处理失败：${error.message} ${isPdfOutput() ? '未生成 PDF，请调整文件或参数后重试。' : '已完成结果可继续下载。'}`);
+    else status(`处理失败：${error.message} ${tool === 'word-pdf' ? '未生成预览，请重新选择文件或重试。' : isPdfOutput() ? '未生成 PDF，请调整文件或参数后重试。' : '已完成结果可继续下载。'}`);
   } finally {
     $('password').value = ''; renderTask = null;
     if (loadingTask) { try { await loadingTask.destroy(); } catch {} loadingTask = null; }
     controller = null; busy(false);
   }
+});
+$('word-print').addEventListener('click', () => {
+  if (controller || !wordPreview) return;
+  wordPreview.print(); status('已请求打开打印窗口，请选择「另存为 PDF」，检查分页后保存；取消打印可再次导出。');
 });
 $('cancel').addEventListener('click', () => {
   controller?.abort(); renderTask?.cancel();
@@ -256,6 +275,7 @@ $('image-format').addEventListener('change', () => {
   $('format-hint').textContent = png ? 'PNG 为无损编码，质量滑块不生效。可通过缩小尺寸减小文件，结果也可能比原文件更大。' : 'JPG / WebP 为有损压缩。JPG 会把透明背景变为白色；压缩后不一定更小。';
 });
 window.addEventListener('pagehide', () => {
+  wordPreview?.dispose(); wordPreview = null;
   controller?.abort(); renderTask?.cancel(); if (loadingTask) void loadingTask.destroy().catch(() => {});
   revokePreview(); downloadUrls.forEach(url => URL.revokeObjectURL(url)); downloadUrls.clear(); files = []; results = []; $('password').value = '';
 });

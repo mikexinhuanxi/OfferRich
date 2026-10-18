@@ -1,0 +1,17 @@
+html, body { margin: 0; padding: 0; }
+body { font-family: system-ui, sans-serif; background: #e9edf3; color: #25334a; }
+#word-loading { padding: 24px; font-size: 14px; }
+@media screen {
+  #word-document { width: max-content; min-width: 100%; }
+  #word-document .docx-wrapper { background: #e9edf3; padding: 18px; }
+}
+@media print {
+  html, body { background: white; }
+  #word-loading { display: none; }
+  #word-document { width: auto; }
+  #word-document .docx-wrapper { display: block; padding: 0; background: white; }
+  #word-document section.docx { display: block; overflow: visible; box-shadow: none; margin: 0; break-after: page; }
+  #word-document section.docx:last-child { break-after: auto; }
+  #word-document a { text-decoration: none; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

@@ -798,6 +798,80 @@ test("分组瀑布流监听窗口和卡片高度，隐藏页恢复后重排，�
   assert.equal(cards[2].style.left, "358px");
 });
 
+test("公司换组保存重绘保留瀑布流外壳和当前滚动，失败不替换内容", async () => {
+  // 模拟浏览器在布局测量时把滚动位置限制到文档高度以内。
+  let scrollY = 0, container, replacements = 0, release, fail = false;
+  const hint = { hidden: false };
+  const clampScroll = () => {
+    const height = container?.positioned ? Number.parseFloat(container.style.height) || 0 : 200;
+    scrollY = Math.min(scrollY, Math.max(0, height - 600));
+  };
+  function grid() {
+    return {
+      positioned: false, style: {}, markup: "",
+      classList: { add() { container.positioned = true; } },
+      get clientWidth() { clampScroll(); return 1100; },
+      set innerHTML(markup) { this.markup = markup; },
+      querySelectorAll() {
+        return [...this.markup.matchAll(/<section[\s\S]*?<\/section>/g)].map((match, index) => ({
+          style: {}, getBoundingClientRect() {
+            clampScroll();
+            return { height: index ? 1000 + (match[0].match(/data-group-record=/g) || []).length * 80 : 500 };
+          }
+        }));
+      }
+    };
+  }
+  const output = {
+    set innerHTML(markup) { replacements++; container = grid(); container.innerHTML = markup; },
+    querySelector(selector) { return selector === ".bookmark-assignment-grid" ? container : hint; },
+    querySelectorAll() { return []; }
+  };
+  const { context, listeners, card, target, event } = groupingDragContext({
+    filterBookmarks, bookmarkGroupSearch: { value: "" }, bookmarkGroupRecords: output,
+    saveBookmarkGroups: async () => { if (fail) throw new Error("空间不足"); await new Promise(resolve => { release = resolve; }); }
+  });
+  context.renderBookmarks = () => context.renderBookmarkGroupRecords();
+  context.renderBookmarkGroupRecords();
+  const original = container;
+  assert.equal(replacements, 1);
+  scrollY = 900;
+  listeners.get("dragstart")(event(card)); listeners.get("drop")(event(target));
+  await Promise.resolve();
+  scrollY = 600; // 存储等待期间用户仍可滚动；保存后不回滚到拖动开始的位置。
+  release(); await context.bookmarkGroupSaveQueue;
+  assert.equal(context.bookmarkGroupId("a"), "tech");
+  assert.equal(container, original); assert.equal(replacements, 1); assert.equal(scrollY, 600);
+  assert.match(container.markup, /data-group-target="tech"[\s\S]*data-group-record="a"/);
+  assert.equal(hint.hidden, true);
+  const savedMarkup = container.markup;
+  fail = true; target.dataset.groupTarget = "bank";
+  listeners.get("drop")(event(target)); await context.bookmarkGroupSaveQueue;
+  assert.equal(context.bookmarkGroupId("a"), "tech");
+  assert.equal(container.markup, savedMarkup); assert.equal(scrollY, 600);
+  context.bookmarkGroupSearch.value = "没有此公司";
+  context.renderBookmarkGroupRecords();
+  assert.equal(container, original); assert.equal(hint.hidden, false);
+  assert.doesNotMatch(container.markup, /data-group-record=/);
+});
+
+test("首次瀑布流布局先设置最终高度，再绝对定位，测量期间不塌陷跳顶", () => {
+  let positioned = false, scrollY = 800;
+  const container = {
+    clientWidth: 1100, style: {},
+    classList: { add() { assert.ok(Number.parseFloat(container.style.height) > 800); positioned = true; } },
+    querySelectorAll() { return [500, 1500, 900].map(height => ({
+      style: {}, getBoundingClientRect() {
+        if (positioned && !container.style.height) scrollY = 0;
+        return { height };
+      }
+    })); }
+  };
+  const context = groupUiContext(fixtures(), { bookmarkGroupRecords: { querySelector: () => container } });
+  context.layoutBookmarkGroupMasonry();
+  assert.equal(scrollY, 800); assert.equal(positioned, true); assert.equal(container.style.height, "2016px");
+});
+
 test("分组管理与记录归属位于独立页面，看板和投递编辑表单没有换组控件", async () => {
   const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const board = html.slice(html.indexOf('id="view-bookmarks"'), html.indexOf('id="view-bookmark-groups"'));

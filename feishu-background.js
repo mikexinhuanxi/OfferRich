@@ -20,7 +20,7 @@ function trusted(sender) {
 }
 const handlers = {
   OFFER_FEISHU_STATE: (_payload, sender) => { trusted(sender); return jobs.state(); },
-  // Explicit copy action only. Do not put the secret-bearing result into jobs/state.
+  // Encrypt before replying. Never persist invitations in jobs/state.
   OFFER_FEISHU_INVITE: (_payload, sender) => { trusted(sender); return service.invite(); }
 };
 for (const [type, action] of Object.entries({ CONNECT: p => service.connect(p),

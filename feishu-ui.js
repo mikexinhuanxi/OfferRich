@@ -96,7 +96,7 @@ function render() {
   $('#friend').replaceChildren();
   for (const [id, name] of names) { const option = document.createElement('option'); option.value = id; option.textContent = `${name} · ${id.slice(-6)}`; $('#friend').append(option); }
   if (names.has(selected)) $('#friend').value = selected;
-  $('#empty').textContent = names.size ? '' : cache ? '还没有可比较的好友记录。点击「复制连接配置（含 App Secret）」发给好友，好友粘贴后填写自己的昵称并同步后会出现在这里；至少有一条共享记录的成员才会显示。' : '尚未成功获取清单，点击「同步并刷新」重试。';
+  $('#empty').textContent = names.size ? '' : cache ? '还没有可比较的好友记录。点击「复制加密连接配置」发给好友，好友粘贴后自动解密、填写自己的昵称并同步后会出现在这里；至少有一条共享记录的成员才会显示。' : '尚未成功获取清单，点击「同步并刷新」重试。';
   const results = names.size ? F.compare(local, cache.rows, $('#friend').value, { includeCollected: $('#include-collected').checked }) : [];
   const query = $('#search').value.trim().toLowerCase();
   for (const kind of ['friend', 'mine', 'both']) {
@@ -134,7 +134,29 @@ async function copy(value, success, sensitive = false) {
 }
 $('#copy-permissions').addEventListener('click', () => void copy(permissionJSON, '已复制权限配置，在飞书「权限管理 → 批量处理 → 批量导入/导出权限」中粘贴，再发布应用。'));
 $('#app-id').addEventListener('input', () => { const id = $('#app-id').value.trim(); $('#app-console').href = /^cli_[A-Za-z0-9_-]+$/.test(id) ? 'https://open.feishu.cn/app/' + id : 'https://open.feishu.cn/app'; });
+let targetRevision = 0, decryptingTarget = false;
 function targetPreview() {
+  const revision = ++targetRevision, source = $('#target').value;
+  decryptingTarget = false;
+  if (F.isEncryptedInvitation(source)) {
+    decryptingTarget = true;
+    $('#app-secret').value = '';
+    $('#target-open').hidden = true;
+    $('#target-hint').textContent = '正在本机解密连接配置…';
+    void F.decryptInvitation(source).then(target => {
+      // A newer paste or edit must never receive an obsolete async result.
+      if (revision !== targetRevision || $('#target').value !== source) return;
+      $('#app-id').value = target.appId;
+      $('#app-secret').value = target.secret;
+      $('#target').value = F.invitation(target);
+      targetPreview();
+      $('#target-hint').textContent = '已自动解密并填入 App ID 和 App Secret，密钥保持隐藏。填写自己的昵称即可连接。';
+    }).catch(() => {
+      if (revision !== targetRevision || $('#target').value !== source) return;
+      $('#target-hint').textContent = '加密配置无法解密或版本不支持，请好友重新复制，并确认双方已更新插件。';
+    }).finally(() => { if (revision === targetRevision) decryptingTarget = false; });
+    return;
+  }
   try {
     const target = F.parseConnection($('#target').value);
     if (target.appId) {
@@ -151,14 +173,15 @@ function targetPreview() {
     $('#target-open').hidden = false;
     $('#target-hint').textContent = target.table
       ? target.secret ? '已填入 App ID 和 App Secret，密钥保持隐藏。填写自己的昵称即可连接，无需创建或添加应用。'
-        : `已识别共享表${target.appId ? '并填入共用 App ID' : '（旧版邀请码，请向发起人获取共用 App ID）'}。旧版邀请码还需填写共用 Secret；新版连接配置粘贴后只需昵称，无需创建或添加应用。`
-      : '已识别多维表格。发起人先将共用应用设为「可管理」，连接并同步成功后复制完整连接配置（含 Secret）给信任的好友。';
+        : `已识别共享表${target.appId ? '并填入共用 App ID' : '（旧版邀请码，请向发起人获取共用 App ID）'}。旧版邀请码还需填写共用 Secret；新版加密配置解密后只需昵称，无需创建或添加应用。`
+      : '已识别多维表格。发起人先将共用应用设为「可管理」，连接并同步成功后复制加密连接配置给信任的好友，无需设置密码。';
   } catch { $('#target-open').hidden = true; $('#target-hint').textContent = '请粘贴含 /base/ 的飞书链接或完整邀请码。'; }
 }
 $('#target').addEventListener('input', targetPreview);
 $('#connect-form').addEventListener('submit', event => {
   event.preventDefault();
   if (busy) return;
+  if (decryptingTarget || F.isEncryptedInvitation($('#target').value)) { message('请等待配置自动解密成功后再连接；失败时请好友重新复制。', true); return; }
   // Request optional permission directly within the user's submit gesture.
   const permission = call(done => chrome.permissions.request({ origins: [F.PERMISSION] }, done));
   void run(async () => {
@@ -174,8 +197,10 @@ $('#connect-form').addEventListener('submit', event => {
 });
 $('#sync').addEventListener('click', () => void run(() => refresh()));
 $('#invite').addEventListener('click', () => void run(async () => {
+  message('正在加密连接配置…');
   const result = await backgroundRequest('INVITE');
-  await copy(result.invitation, '已复制完整连接配置（含 App Secret），仅发给信任的好友。好友粘贴后填写自己的昵称即可连接。', true);
+  if (!F.isEncryptedInvitation(result?.invitation)) throw new Error('后台未返回加密配置，请重新加载插件后重试。');
+  await copy(result.invitation, '已复制加密连接配置。仅发给信任的好友，好友粘贴后自动解密、填写昵称即可连接，无需密码。', true);
 }));
 $('#withdraw').addEventListener('click', () => {
   if (!confirm('撤回当前成员的全部飞书共享记录并退出共享？本机连接配置与缓存会清除，本地投递记录和好友记录会保留。')) return;
@@ -210,6 +235,6 @@ void run(async () => {
     else await refresh();
   } else if (state.job?.phase === 'interrupted') message(state.job.message, true);
   else if (state.status?.policy) message(state.status.message, true);
-  else message('按角色标记配置一次：发起人创建一个共用应用；好友粘贴完整连接配置、填自己的昵称即可加入。');
+  else message('按角色标记配置一次：发起人创建一个共用应用；好友粘贴加密配置后自动解密、填自己的昵称即可加入。');
 });
 })();

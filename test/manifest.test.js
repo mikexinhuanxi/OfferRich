@@ -55,7 +55,7 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   };
   assert.equal(resolveMessage(manifest.name), "OfferRich");
   assert.equal(resolveMessage(manifest.description), "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。");
-  assert.equal(manifest.version, "1.25.0");
+  assert.equal(manifest.version, "1.27.3");
   assert.equal(packageJson.version, manifest.version);
   const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
   const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
