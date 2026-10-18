@@ -75,7 +75,6 @@
 ### Properties
 
 - Category：`Productivity`
-- Website：`https://offerlink.tech/`
 - Support contact：使用你实际维护的支持邮箱或支持页面；不要保留占位文字。
 - Mature content：不勾选（前提是发布内容和扩展功能保持当前范围）。
 
@@ -107,7 +106,7 @@
 
 ### Privacy policy URL
 
-将 [`edge-privacy-policy.md`](edge-privacy-policy.md) 的内容发布到一个无需登录即可访问的 HTTPS 页面后，把该页面 URL 填入 Partner Center。当前 `https://offerlink.tech/privacy` 路径存在，但发布前仍需确认页面实际展示的是这份扩展隐私政策，而不是只显示产品首页内容。
+将 [`edge-privacy-policy.md`](edge-privacy-policy.md) 的内容发布到一个无需登录即可访问的 HTTPS 页面后，把该页面 URL 填入 Partner Center。发布前确认该地址实际展示本扩展的最新隐私政策。
 
 ## 简体中文商店文案
 
