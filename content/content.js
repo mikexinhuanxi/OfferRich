@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.15.1";
+const CONTENT_RUNTIME_VERSION = "1.25.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -20,6 +20,7 @@ const SiteMappings = globalThis.OfferSiteMappings;
 const ControlAdapters = globalThis.OfferControlAdapters;
 let pageScan;
 let visualLabelSnapshot = [];
+let scannedFormDialog = null;
 let analysisWatch = null;
 const ANALYSIS_HEADING_SELECTOR = 'h1,h2,h3,h4,legend,.section-title';
 const ANALYSIS_DISCOVERY_SELECTOR = 'input,textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"],[role="checkbox"],iframe,frame,style,link,form,[role="form"]';
@@ -269,6 +270,8 @@ function beginOperation() {
 
 function operationFailure(error, operation) {
   if (operation !== runtime.operation) return { status: "stopped", operationId: operation.id };
+  operation.dialogFlow = null;
+  operation.dialogContext = null;
   runtime.status = "stopped";
   runtime.currentLabel = error.name === "AbortError" ? "已停止填写" : `填写准备失败：${error.message || "未知错误"}`;
   if (error.name !== "AbortError") runtime.failedFields.push(error.message || "填写准备失败");
@@ -279,6 +282,10 @@ function operationFailure(error, operation) {
 function checkOperation(operation) {
   if (!operation) return;
   if (operation.sectionScope) validateSectionScope(operation.sectionScope);
+  if (operation.dialogContext && !operation.dialogFlow?.awaitingClose
+    && activeFormDialog() !== operation.dialogContext) {
+    throw Object.assign(new Error("表单弹窗在填写完成前关闭或切换，已停止"), { code: "DIALOG_CHANGED" });
+  }
   if (operation.pageScope && operation.pageScope !== SiteMappings.executionScope(location.href)) {
     operation.controller?.abort();
     throw Object.assign(new Error('页面已切换，填写已停止。请在当前页面重新开始。'), { code: 'PAGE_CHANGED' });
@@ -309,6 +316,9 @@ async function operationSleep(ms, operation) {
 
 async function beforeWrite(target, operation) {
   await checkpoint(operation);
+  if (operation?.dialogContext && (activeFormDialog() !== operation.dialogContext || !operation.dialogContext.contains(target.element))) {
+    throw new Error("表单弹窗已关闭或切换，已停止写入旧弹窗");
+  }
   if (operation?.sectionScope && ![target.element, ...(target.elements || [])].every(element => sectionContains(operation.sectionScope, element))) throw new Error("控件已移出所选分区，已跳过");
   if (operation?.task && resolveCurrentTaskTarget(operation.task).element !== target.element) {
     throw new Error("控件在写入前再次重建，已跳过旧节点");
@@ -327,6 +337,52 @@ async function beforeWrite(target, operation) {
 // 半自动选择只保存在当前页面内；DOM节点不进入存储、消息或AI请求。
 const SECTION_HEADING_SELECTOR = 'h1,h2,h3,h4,h5,h6,legend,[role="heading"],.section-title';
 let selectedSectionScope = null;
+// 连续分区操作共享已填写的记录序号；仅驻留当前页面，不写入存储或AI。
+const sectionRecordSessions = new Map();
+let sectionRecordPage = "";
+function sectionRecordSelection(profile, scope, section, options) {
+  if (!section.repeatable) return {};
+  const entries = scopedEntries(profile, { sectionScope: scope, sectionId: section.id });
+  const targets = scopedTargets(collectTargets(), { sectionScope: scope, sectionId: section.id });
+  matchEntriesToTargets(entries, targets, 70);
+  const records = globalThis.OfferFieldMatcher.formStructure(targets).flatMap(item => item.records);
+  // 多条同时展开时继续按网页记录证据匹配，不能把整区压成一条。
+  if (records.length !== 1 || targets.some(target => target.structure?.origin === "unresolved")) return {};
+  const page = SiteMappings.executionScope(location.href);
+  if (sectionRecordPage !== page) { sectionRecordSessions.clear(); sectionRecordPage = page; }
+  const signature = JSON.stringify(buildProfileEntries(profile, RESUME_SCHEMA).map(entry => [entry.key, entry.value]));
+  let session = sectionRecordSessions.get(section.id);
+  if (!session || session.signature !== signature) {
+    session = { signature, completed: new Set() };
+    sectionRecordSessions.set(section.id, session);
+  }
+  // 部分字段失败时，同一表单仍可重试；关闭后打开下一条才推进这条已写入的资料。
+  const pending = session.pending;
+  if (pending && pending.scope.container !== scope.container
+    && (!pending.scope.container.isConnected || !isVisible(pending.scope.container))) {
+    pending.indexes.forEach(index => session.completed.add(index));
+    session.pending = null;
+  }
+  let recordIndex = options.recordIndex;
+  if (recordIndex === undefined && records[0].binding === "empty-order") {
+    let indexes = [...new Set(entries.filter(entry => !entry.skipAutoFill).map(entry => Number(entry.key.split(".")[1])))];
+    // 刷新/重新加载后也先排除网页已明确保存的同分区资料，不只依赖内存进度。
+    const points = dialogEntryPoints(profile).filter(point => point.section.id === section.id
+      && PageDom.rootOf(point.block) === scope.root);
+    if (points.length === 1 && Array.from(points[0].block.querySelector('.hc-list-detail')?.children || [])
+      .some(node => node.hasAttribute('ng-repeat'))) {
+      const remaining = new Set(dialogRecordIndexes(profile, points[0]));
+      if (!remaining.size) throw new Error("本分区已有记录已填完或无法确认对应资料；请检查网页已保存内容");
+      indexes = indexes.filter(index => remaining.has(index));
+    }
+    recordIndex = indexes.find(index => !session.completed.has(index));
+    if (recordIndex === undefined) throw new Error("本分区的简历记录已逐条填写完毕；如需重填，请手动选择第几条记录");
+  } else if (recordIndex === undefined) {
+    const bound = [...new Set(targets.filter(target => !target.repeatSkip).map(target => target.repeatItemIndex))];
+    if (bound.length === 1 && Number.isInteger(bound[0])) recordIndex = bound[0];
+  }
+  return { recordIndex, sectionRecordSession: session };
+}
 function headingRank(heading) {
   return Number(heading.tagName?.match(/^H([1-6])$/)?.[1] || heading.getAttribute?.("aria-level") || 2);
 }
@@ -340,6 +396,7 @@ function sectionHeadings(container) {
       && !candidate.querySelector(REVIEW_CONTROL_SELECTOR) && !candidate.closest('nav,[role="navigation"],a,button')));
 }
 function scopeBoundary(container, heading) {
+  if (heading.matches?.(".hc-dialog-title") && formDialogForElement(heading) === container) return null;
   return sectionHeadings(container).find(candidate =>
     candidate !== heading && !heading.contains(candidate) && follows(candidate, heading)
     && headingRank(candidate) <= headingRank(heading)) || null;
@@ -353,6 +410,23 @@ function validateSectionScope(scope) {
     || scope.container.parentElement !== scope.containerParent
     || scopeBoundary(scope.container, scope.heading) !== scope.boundary) {
     throw Object.assign(new Error("所选网页分区已变化，请展开当前编辑区并重新选择大标题"), { code: "SECTION_CHANGED" });
+  }
+}
+function currentSectionScope(scope, section) {
+  try { validateSectionScope(scope); return scope; }
+  catch (error) {
+    // 只在用户再次开始时恢复已关闭的整条经历弹窗；运行中仍严格验证旧范围。
+    if (error.code !== "SECTION_CHANGED" || !section.repeatable || !scope.formDialog
+      || scope.container !== scope.formDialog || scope.pageScope !== SiteMappings.executionScope(location.href)
+      || scope.formDialog.isConnected && isVisible(scope.formDialog)) throw error;
+    const dialogs = PageDom.queryAll(FORM_DIALOG_SELECTOR, PageDom.snapshot(document)).filter(isFormDialog);
+    if (dialogs.length !== 1 || PageDom.rootOf(dialogs[0]) !== scope.root) throw error;
+    const heading = dialogs[0].querySelector('.hc-dialog-title,.el-dialog__title,.ant-modal-title,.arco-modal-title,[role="heading"],h1,h2,h3');
+    if (!heading || textOf(heading) !== scope.title || knownSectionTitle(textOf(heading)) !== section.title) throw error;
+    selectSection(heading);
+    // 同一用户选择的后续弹窗保留选择ID，浮窗无需再选一次标题。
+    selectedSectionScope.id = scope.id;
+    return selectedSectionScope;
   }
 }
 function sectionContains(scope, element) {
@@ -372,13 +446,14 @@ function selectSection(element) {
   if (!heading || PageDom.isExtensionNode(heading) || !isVisible(heading) || !title || title.length > 80
     || heading.closest('nav,[role="navigation"],a,button')) throw new Error("请选择编辑区域的大标题；普通字段、导航和按钮不能作为分区");
   const targets = collectTargets();
-  let container = heading.parentElement;
+  let container = heading.matches?.(".hc-dialog-title") ? formDialogForElement(heading) : heading.parentElement;
   while (container && !container.matches('body,html') && !targets.some(target => container.contains(target.element) && follows(target.element, heading))) container = container.parentElement;
   if (!container || container.matches('body,html')) throw new Error("无法确认这个标题的填写边界，请先展开编辑区；也可使用手动填写");
   const path = [];
   for (let node = heading; node && node !== container; node = node.parentElement) path.push(node);
   path.push(container);
   const scope = { heading, container, root: PageDom.rootOf(heading), title, path, containerParent: container.parentElement,
+    formDialog: formDialogForElement(heading),
     pageScope: SiteMappings.executionScope(location.href), boundary: scopeBoundary(container, heading), id: `section-pick:${nodeId(heading)}:${++operationSequence}` };
   validateSectionScope(scope);
   const controls = targets.filter(target => [target.element, ...(target.elements || [])].every(control => sectionContains(scope, control)));
@@ -387,9 +462,10 @@ function selectSection(element) {
   return { id: scope.id, title, controls: controls.length };
 }
 function scopedEntries(profile, options = {}) {
-  return buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => !options.sectionScope
+  const binding = options.dialogBinding;
+  return buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => (!binding || entry.sectionId === binding.sectionId && Number(entry.key.split(".")[1]) === binding.recordIndex) && (!options.sectionScope
     || (entry.sectionId === options.sectionId && (options.recordIndex === undefined
-      || Number(entry.key.split(".")[1]) === options.recordIndex)));
+      || Number(entry.key.split(".")[1]) === options.recordIndex))));
 }
 function scopedMetadata(target, scope, section) {
   const metadata = { ...target.metadata, sectionContext: section.title };
@@ -407,7 +483,12 @@ function scopedMetadata(target, scope, section) {
 }
 function scopedTargets(targets, options) {
   const scope = options.sectionScope;
-  if (!scope) return targets;
+  if (!scope) {
+    if (!options.dialogBinding) return targets;
+    const { dialog, sectionId } = options.dialogBinding;
+    return targets.filter(target => dialog.contains(target.element)).map(target => ({ ...target, aiSectionId: sectionId,
+      metadata: { ...target.metadata, sectionContext: RESUME_SCHEMA.find(item => item.id === sectionId).title } }));
+  }
   validateSectionScope(scope);
   const section = RESUME_SCHEMA.find(item => item.id === options.sectionId);
   const headings = sectionHeadings(scope.container);
@@ -423,29 +504,200 @@ function scopedTargets(targets, options) {
       aiSectionId: section.id, sectionInstanceKey: scope.id, sectionStableKey: scope.id, analysisScope: scope.container }));
 }
 async function startSection(profile, options = {}) {
-  const scope = selectedSectionScope;
+  let scope = selectedSectionScope;
   if (!scope || options.selectionId !== scope.id) throw new Error("请先选择当前网页大标题");
-  validateSectionScope(scope);
   const section = RESUME_SCHEMA.find(item => item.id === options.sectionId);
   if (!section) throw new Error("请选择有效的简历分区，自定义信息请使用手动填写");
+  if (["preparing", "prepared", "reviewing", "running", "paused"].includes(runtime.status)) throw new Error("请先停止当前填写，再开始分区填写");
+  scope = currentSectionScope(scope, section);
   const known = knownSectionTitle(scope.title);
   if (known && known !== section.title) throw new Error("网页大标题与所选简历分区含义冲突，请重新选择");
   if (options.recordIndex !== undefined && (!section.repeatable || !Number.isInteger(options.recordIndex) || options.recordIndex < 0)) throw new Error("请选择有效的简历记录");
-  const scoped = { sectionScope: scope, sectionId: section.id, recordIndex: options.recordIndex,
+  if (!scopedEntries(profile, { sectionScope: scope, sectionId: section.id, recordIndex: options.recordIndex }).some(entry => !entry.skipAutoFill)) throw new Error("所选简历分区或记录没有可自动填写的资料，请先编辑资料");
+  const selection = sectionRecordSelection(profile, scope, section, options);
+  const scoped = { ...selection, sectionScope: scope, sectionId: section.id, recordIndex: selection.recordIndex ?? options.recordIndex,
     delay: options.delay, overwrite: Boolean(options.overwrite), autoUpload: false };
   if (!scopedEntries(profile, scoped).some(entry => !entry.skipAutoFill)) throw new Error("所选简历分区或记录没有可自动填写的资料，请先编辑资料");
   // 每轮仅填写已打开的控件，不点新增、保存、下一步；适用于逐条保存的经历编辑器。
-  if (runtime.status === "prepared") throw new Error("请先停止当前填写，再开始分区填写");
   return start(profile, scoped);
 }
 
 function isVisible(element) { return PageDom.visible(element); }
+
+
+const FORM_DIALOG_SELECTOR = '.hc-dialog,[role="dialog"],dialog[open],.el-dialog,.ant-modal,.arco-modal';
+function isFormDialog(node) {
+  if (!node || !node.matches?.(FORM_DIALOG_SELECTOR) || !isVisible(node) || PageDom.isExtensionNode(node)) return false;
+  if (node.querySelector('.selector-panel') && !node.querySelector('form,.hc-form')
+    || node.matches('.hc-dialog') && !node.querySelector('.hc-form')) return false;
+  return Boolean(node.querySelector('form,.hc-form,textarea,[contenteditable="true"]')
+    || Array.from(node.querySelectorAll('input')).some(input => !['hidden','search','button','submit','password'].includes(input.type)));
+}
+function formDialogForElement(element) {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (node.matches?.(FORM_DIALOG_SELECTOR) && isFormDialog(node)) return node;
+  }
+  return null;
+}
+function formDialogTitle(dialog) {
+  return textOf(dialog?.querySelector('.hc-dialog-title,.el-dialog__title,.ant-modal-title,.arco-modal-title,[role="heading"],h1,h2,h3'));
+}
+function activeFormDialog() {
+  const dialogs = PageDom.queryAll(FORM_DIALOG_SELECTOR, pageScan || PageDom.snapshot(document)).filter(isFormDialog);
+  const outer = dialogs.filter(node => !dialogs.some(other => other !== node && other.contains(node)));
+  return outer.sort((a, b) => {
+    const z = node => Number(PageDom.viewOf(node).getComputedStyle(node).zIndex) || 0;
+    return z(a) - z(b) || ((a.compareDocumentPosition?.(b) || 0) & 4 ? -1 : 1);
+  }).at(-1) || null;
+}
+function dialogEntryPoints(profile) {
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => !entry.skipAutoFill);
+  const points = [];
+  for (const block of PageDom.queryAll('.rec-single-content,.rec-multi-content', pageScan || PageDom.snapshot(document))) {
+    if (!isVisible(block) || formDialogForElement(block)) continue;
+    const title = textOf(block.querySelector('.rec-profile-block-title'));
+    const section = RESUME_SCHEMA.find(item => item.title === knownSectionTitle(title));
+    if (!section || !entries.some(entry => entry.sectionId === section.id)) continue;
+    const controls = Array.from(block.querySelectorAll('.operate-bottom,.rec-profile-block-btn-pc'))
+      .filter(node => isVisible(node) && !isControlDisabled(node) && /^(?:[\s\uE000-\uF8FF]*)(添加|新增|修改|编辑)/.test(textOf(node)));
+    if (controls.length !== 1) continue;
+    const rect = pageRect(block);
+    points.push({ block, control: controls[0], section, title, top: rect.top, left: rect.left });
+  }
+  return points.sort((a, b) => a.top - b.top || a.left - b.left);
+}
+function dialogRecordIndexes(profile, point) {
+  const entries = buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => entry.sectionId === point.section.id && !entry.skipAutoFill);
+  const indexes = [...new Set(entries.map(entry => Number(entry.key.split('.')[1])))];
+  if (!point.section.repeatable) return indexes;
+  const list = point.block.querySelector('.hc-list-detail');
+  const rows = Array.from(list?.children || []).filter(node => node.hasAttribute('ng-repeat'));
+  const found = new Set();
+  for (const row of rows) {
+    const text = normalizeText(textOf(row));
+    const matches = indexes.filter(index => entries.some(entry => Number(entry.key.split('.')[1]) === index
+      && ['schoolName','companyName','name','awardName','projectName'].includes(entry.fieldId)
+      && normalizeText(entry.value).length > 1 && text.includes(normalizeText(entry.value))));
+    // 无法确认既有记录时不猜测空缺条数，也不重复新增。
+    if (matches.length !== 1 || found.has(matches[0])) return [];
+    found.add(matches[0]);
+  }
+  return indexes.filter(index => !found.has(index));
+}
+async function waitForFormDialog(operation, timeout = 4000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    await checkpoint(operation);
+    const dialog = activeFormDialog();
+    if (dialog && formDialogTitle(dialog)) {
+      await waitForPageToSettle(1400, 180, 300, operation);
+      await checkpoint(operation);
+      if (dialog.isConnected && isVisible(dialog) && activeFormDialog() === dialog) return dialog;
+    }
+    await operationSleep(100, operation);
+  }
+  throw new Error('点击后没有确认到表单弹窗，已停止；请手动展开当前编辑区');
+}
+async function waitForDialogClose(dialog, operation) {
+  operation.dialogFlow.awaitingClose = true;
+  runtime.status = runtime.pauseRequested ? 'paused' : 'running';
+  runtime.currentLabel = `${operation.dialogFlow.title}填写完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}。请检查并点击网页确定；关闭此弹窗后继续下一条。`;
+  updateOverlay();
+  while (dialog.isConnected && isVisible(dialog)) {
+    await operationSleep(150, operation);
+    const current = activeFormDialog();
+    if (current && current !== dialog) throw new Error('另一个表单弹窗已打开，请关闭多余弹窗后重新开始');
+  }
+  await checkpoint(operation);
+  operation.dialogFlow.awaitingClose = false;
+  operation.dialogContext = null;
+  await waitForPageToSettle(1000, 220, 300, operation);
+  await checkpoint(operation);
+}
+async function runDialogSequence(profile, options, operation) {
+  const attempted = new Set();
+  const attemptedControls = new Set();
+  let pending = null;
+  try {
+    while (true) {
+      await checkpoint(operation);
+      let dialog = activeFormDialog();
+      if (!dialog) {
+        const points = dialogEntryPoints(profile);
+        pending = points.flatMap(point => dialogRecordIndexes(profile, point).map(recordIndex => ({ point, recordIndex })))
+          .find(({ point, recordIndex }) => !attempted.has(`${point.section.id}:${recordIndex}`) && !attemptedControls.has(point.control));
+        if (!pending) break;
+        // 写入、保存、关闭均完成后才允许下一次打开动作。
+        if (activeFormDialog()) continue;
+        await clickLikeUser(pending.point.control, operation);
+        dialog = await waitForFormDialog(operation);
+        const actual = knownSectionTitle(formDialogTitle(dialog));
+        if (actual !== pending.point.section.title) throw new Error('弹窗标题与所选分区不一致，已停止以避免跨分区填写');
+      }
+      const section = RESUME_SCHEMA.find(item => item.title === knownSectionTitle(formDialogTitle(dialog)));
+      if (!section) throw new Error('无法确认当前表单弹窗对应的简历分区，请使用半自动或手动填写');
+      // 用户已展开的非空记录先由已有值证据绑定；空记录取本轮尚未尝试的第一条。
+      let recordIndex = pending?.recordIndex;
+      if (recordIndex === undefined) {
+        const analysis = analyze(profile, { ...options, aiMappings: [], aiSectionMappings: [] });
+        const matched = [...new Set(analysis.matches.filter(match => match.entry.sectionId === section.id)
+          .map(match => Number((match.sourceKey || match.entry.key).split('.')[1])))];
+        if (matched.length > 1) throw new Error('当前弹窗的记录证据冲突，已停止以避免资料混用');
+        recordIndex = matched[0] ?? 0;
+      }
+      const key = `${section.id}:${recordIndex}`;
+      if (attempted.has(key)) throw new Error('同一条资料的弹窗再次打开，请检查并重新开始');
+      attempted.add(key);
+      if (pending && !section.repeatable) attemptedControls.add(pending.point.control);
+      const binding = { dialog, sectionId: section.id, recordIndex };
+      operation.dialogContext = dialog;
+      operation.dialogFlow = { title: section.title + (section.repeatable ? ` · 第 ${recordIndex + 1} 条 · ` : ' · '), recordIndex, awaitingClose: false };
+      runtime.recordHistory = [];
+      runtime.confirmedBindings = new WeakMap();
+      runtime.options = { ...options, autoUpload: false, dialogBinding: binding, aiMappings: [], aiSectionMappings: [] };
+      if (options.useAiSemantics) {
+        const { context } = buildAiContext(profile, runtime.options);
+        if (context.fields.length && context.targets.length) {
+          runtime.currentLabel = "正在识别当前弹窗的剩余字段…";
+          updateOverlay();
+          try {
+            const result = await globalThis.OfferMessages.request("content", "OFFER_AI_MATCH", { context });
+            await checkpoint(operation);
+            if (result?.ok) {
+              runtime.options.aiMappings = result.mappings || [];
+              runtime.options.aiSectionMappings = result.sectionMappings || [];
+            }
+          } catch (error) {
+            await checkpoint(operation);
+            // 接口失败仍采用当前弹窗的规则结果；不复用其他弹窗的映射。
+          }
+        }
+      }
+      const analysis = analyze(profile, runtime.options);
+      if (!analysis.entries.length) throw new Error('当前分区没有可自动填写的资料，请检查默认简历');
+      configureSequentialRun(analysis, runtime.options);
+      await runSequentially(operation);
+      await checkpoint(operation);
+      if (runtime.status === 'stopped') return;
+      await waitForDialogClose(dialog, operation);
+      pending = null;
+    }
+    runtime.options = { ...options, autoUpload: false };
+    runtime.status = 'completed';
+    runtime.currentLabel = '弹窗逐条填写已结束，请检查网页中实际保存的内容。';
+    operation.dialogFlow = null;
+    stopAnalysisWatch();
+    updateOverlay();
+  } catch (error) { operationFailure(error, operation); }
+}
 
 function textOf(element) {
   return String(element?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 function getFieldContainer(element) {
+  const hcField = element.closest?.(".hc-form-field");
+  if (hcField) return hcField;
   const phoenixField = element.closest?.(".form-item--phoenix");
   if (phoenixField) return phoenixField;
   return element.closest([
@@ -495,6 +747,8 @@ function getAriaLabel(element) {
 function sectionAliases(section) {
   const aliases = {
     englishAbility: ["语言能力", "英语能力"],
+    basicInfo: ["基本信息", "个人信息", "联系方式", "联系信息"],
+    selfIntroduction: ["自我介绍", "自我评价", "个人介绍"],
     ...(repeatableSectionTitles || {})
   };
   return aliases[section.id] ?? [section.title];
@@ -527,6 +781,8 @@ function plainSectionContext(element) {
 }
 
 function getSectionContext(element) {
+  const dialog = formDialogForElement(element);
+  if (dialog) return knownSectionTitle(formDialogTitle(dialog)) || formDialogTitle(dialog);
   let node = element;
   let nearestLocalHeading = "";
   for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
@@ -709,6 +965,8 @@ function metadataFor(element, controlType, container = getFieldContainer(element
 }
 
 function repeatGroupKeyForElement(element, physicalOnly = false) {
+  const dialog = formDialogForElement(element);
+  if (dialog) return dialog;
   const phoenixRecord = element.closest?.('.form');
   if (phoenixRecord?.parentElement?.matches('.ux-standard-form') && phoenixRecord.querySelector('.form-part-body')
     && phoenixRecord.querySelectorAll('.form-item').length > 1) return phoenixRecord;
@@ -749,7 +1007,10 @@ function repeatGroupKeyForElement(element, physicalOnly = false) {
 
 function collectTargets(scopes = null) {
   if (!scopes) pageScan = PageDom.snapshot(document);
-  const queryAll = scopes ? selector => PageDom.queryAll(selector, { roots: scopes.map(root => ({ root })) }) : pageQueryAll;
+  if (!scopes) scannedFormDialog = activeFormDialog();
+  const dialog = scannedFormDialog;
+  const rawQueryAll = scopes ? selector => PageDom.queryAll(selector, { roots: scopes.map(root => ({ root })) }) : pageQueryAll;
+  const queryAll = selector => rawQueryAll(selector).filter(node => !dialog || dialog.contains(node));
   const targets = [];
   const localCandidates = collectVisualLabelCandidates(queryAll);
   const visualCandidates = scopes ? [...visualLabelSnapshot.filter(candidate => candidate.element.isConnected
@@ -822,6 +1083,12 @@ function collectTargets(scopes = null) {
       repeatGroupKey: repeatGroupKeyForElement(element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
   }
 
+  for (const element of queryAll('hc-super-selector,hc-selector')) {
+    if (!isVisible(element) || element.querySelector('input:not([type="hidden"]),select,[role="combobox"]')) continue;
+    const rect = pageRect(element);
+    targets.push({ element, elements: [element], kind: 'combobox', metadata: metadataFor(element, 'combobox', getFieldContainer(element), visualCandidates),
+      repeatGroupKey: repeatGroupKeyForElement(element), top: rect.top + window.scrollY, left: rect.left + window.scrollX });
+  }
   const proxyRoots = new Set();
   for (const candidate of queryAll('[class*="select"],[class*="dropdown"],[class*="radio"]')) {
     const proxy = proxyChoiceControl(candidate);
@@ -869,6 +1136,12 @@ function collectTargets(scopes = null) {
   for (const target of targets) {
     target.rootIdentity = `root:${nodeId(PageDom.rootOf(target.element))}`;
     target.recordContainer = repeatGroupKeyForElement(target.element, true);
+    if (dialog) {
+      target.sectionInstanceKey = `dialog:${nodeId(dialog)}`;
+      target.sectionStableKey = target.sectionInstanceKey;
+      target.analysisScope = dialog;
+      continue;
+    }
     // 同一文档中标题相同的两个独立区域仍是两个 Section 实例。
     for (let node = target.element.parentElement; node && node !== document.body; node = node.parentElement) {
       const heading = node.querySelector?.(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > legend,:scope > .section-title');
@@ -951,6 +1224,7 @@ function addControlMatchesSection(element, section, aiSectionMappings = []) {
 }
 
 function findRepeatableAddControl(section, aiSectionMappings = []) {
+  if (activeFormDialog()) return null;
   const targets = (runtime.latestAnalysis?.targets || []).filter(target => sectionMatchesTarget(section, target));
   const scopes = new Set(targets.map(target => `${target.metadata.rootContext}|${target.sectionInstanceKey || ""}`));
   if (scopes.size > 1) return null;
@@ -1173,6 +1447,8 @@ async function clickLikeUser(element, operation) {
 }
 
 function comboboxSurface(element) {
+  const hc = element.closest?.("hc-super-selector,hc-selector");
+  if (hc) return hc;
   const proxy = proxyChoiceControl(element);
   if (proxy?.kind === 'combobox') return proxy.root;
   const component = element.closest(".phoenix-select,.ant-select,.ant-cascader,.el-select,.el-cascader,.ivu-select,.ivu-cascader,.arco-select,.semi-select,.semi-cascader,.t-select,.vxe-select");
@@ -1196,6 +1472,10 @@ function comboboxSelectedText(element) {
     return selected.length === 1 && valueMatches(textOf(selected[0]), textOf(proxy.trigger)) ? textOf(selected[0]) : '';
   }
   const surface = comboboxSurface(element);
+  if (surface.matches('hc-super-selector,hc-selector')) {
+    const label = surface.querySelector('.component-input-inner');
+    return label && !label.matches('.placeholder') ? textOf(label) : '';
+  }
   const selected = Array.from(surface.querySelectorAll?.([
     ".ant-select-selection-selected-value", ".ant-cascader-picker-label",
     ".ant-select-selection-item", "[class*='selection-item']",
@@ -1216,6 +1496,7 @@ function comboboxSelectedText(element) {
 }
 
 const CUSTOM_OPTION_ROOT_SELECTOR = [
+  ".selector-item",
   '[role="option"]',
   ".el-select-dropdown__item", ".el-cascader-node",
   ".ant-select-item-option", ".ant-select-dropdown-menu-item", ".ant-cascader-menu-item",
@@ -1232,6 +1513,7 @@ const CUSTOM_OPTION_SELECTOR = [
 ].join(",");
 
 const CUSTOM_POPUP_SELECTOR = [
+  ".selector-panel",
   '[role="listbox"]', ".ant-select-dropdown", ".ant-cascader-menus", ".ant-cascader-dropdown",
   ".el-select-dropdown", ".el-cascader__dropdown", ".el-cascader-panel", ".ivu-select-dropdown",
   ".arco-select-popup", ".semi-select-option-list", ".semi-cascader-popover", ".t-select__dropdown", ".vxe-select--panel"
@@ -1416,13 +1698,18 @@ const selectDrivers = ControlAdapters.createSelectDrivers({
     await beforeWrite(target, operation);
     if (operation) operation.written = wasWritten;
     const surface = comboboxSurface(target.element);
+    if (surface.matches("hc-super-selector,hc-selector") && popupRoots(scope.doc).some(panel => panel.matches('.selector-panel'))) {
+      throw Object.assign(new Error('当前选择面板尚未关闭，已停止以避免叠开弹层'), { code: 'CHOICE_PANEL_OPEN' });
+    }
     const proxy = proxyChoiceControl(target.element);
     if (proxy?.kind === 'combobox') {
       if (!isVisible(proxy.panel)) await clickLikeUser(proxy.trigger, operation);
       return;
     }
     if (target.element.getAttribute('aria-expanded') !== 'true' && surface.getAttribute('aria-expanded') !== 'true') {
-      await clickLikeUser(surface, operation);
+      const trigger = surface.matches("hc-super-selector,hc-selector")
+        ? surface.querySelector(".component-container") || surface : surface;
+      await clickLikeUser(trigger, operation);
     }
   },
   locatePopup: async (scope, operation) => {
@@ -1478,6 +1765,20 @@ const selectDrivers = ControlAdapters.createSelectDrivers({
   }
 });
 
+async function closeHcChoicePanel(scope, operation) {
+  const panels = optionScopeRoots(scope).filter(panel => panel.matches('.selector-panel'));
+  if (!panels.length) return;
+  if (panels.length !== 1) throw Object.assign(new Error('选择面板无法唯一确认，已停止'), { code: 'POPUP_NOT_CLOSED' });
+  const dialog = panels[0].closest('.hc-dialog');
+  const mask = dialog && !dialog.querySelector('.hc-form') ? dialog.querySelector('.mask_close') : null;
+  if (!mask || !isVisible(mask)) throw Object.assign(new Error('选择面板没有可确认的关闭入口，已停止'), { code: 'POPUP_NOT_CLOSED' });
+  // 只关闭本次操作拥有的选择面板，不操作表单的取消、确定或关闭按钮。
+  await clickLikeUser(mask, operation);
+  const deadline = Date.now() + 1000;
+  while (panels[0].isConnected && isVisible(panels[0]) && Date.now() < deadline) await operationSleep(60, operation);
+  if (panels[0].isConnected && isVisible(panels[0])) throw Object.assign(new Error('选择面板未关闭，已停止后续填写'), { code: 'POPUP_NOT_CLOSED' });
+}
+
 async function fillCustomCombobox(target, value, operation) {
   const scope = createOptionScope(target.element);
   let driver = selectDrivers.find(item => item.detect(target, scope));
@@ -1513,21 +1814,24 @@ async function fillCustomCombobox(target, value, operation) {
     return success || fail('CLICK_NOT_EFFECTIVE');
   } finally {
     // 取消后不再产生任何页面操作；正常失败仅恢复仍由本次搜索写入的值。
-    if (opened && !success && !operation?.controller?.signal.aborted && !runtime.stopRequested) {
+    if (opened && !operation?.controller?.signal.aborted && !runtime.stopRequested) {
       await checkpoint(operation);
-      if (searchState && searchState.input.isConnected && searchState.input.value === searchState.query) {
+      if (!success && searchState && searchState.input.isConnected && searchState.input.value === searchState.query) {
         setNativeValue(searchState.input, searchState.previous, operation);
         checkOperation(operation);
         searchState.input.dispatchEvent(pageEvent(searchState.input, 'input'));
       }
       checkOperation(operation);
       const surface = comboboxSurface(target.element);
-      if (surface.isConnected) surface.dispatchEvent(pageEvent(surface, 'keydown', 'KeyboardEvent', { key: 'Escape' }));
+      if (surface.matches("hc-super-selector,hc-selector")) await closeHcChoicePanel(scope, operation);
+      else if (!success && surface.isConnected) surface.dispatchEvent(pageEvent(surface, 'keydown', 'KeyboardEvent', { key: 'Escape' }));
     }
   }
 }
 
 async function fillCustomRegionCombobox(target, entry, operation) {
+  // HC平面选择器没有级联路径证据，必须选完整值，不能先写一个省份。
+  if (comboboxSurface(target.element).matches("hc-super-selector,hc-selector")) return fillCustomCombobox(target, entry.regionValue || entry.value, operation);
   const parts = entry.regionParts?.length ? entry.regionParts : splitRegionValue(entry.value);
   if (parts.length <= 1) return fillCustomCombobox(target, parts[0] || entry.value, operation);
   const scope = createOptionScope(target.element);
@@ -2189,7 +2493,8 @@ function publicStatus() {
   const progressIndex = runtime.status === "reviewing" ? (runtime.review?.index || 0) + (progressTotal ? 1 : 0) : Math.min(runtime.index, runtime.tasks.length);
   return {
     runtimeVersion: CONTENT_RUNTIME_VERSION,
-    sectionRun: runtime.options.sectionScope ? { pageTitle: runtime.options.sectionScope.title, resumeTitle: RESUME_SCHEMA.find(section => section.id === runtime.options.sectionId)?.title } : null,
+    dialogRun: runtime.operation?.dialogFlow ? { title: runtime.operation.dialogFlow.title, recordIndex: runtime.operation.dialogFlow.recordIndex, awaitingClose: runtime.operation.dialogFlow.awaitingClose } : null,
+    sectionRun: runtime.options.sectionScope ? { pageTitle: runtime.options.sectionScope.title, resumeTitle: RESUME_SCHEMA.find(section => section.id === runtime.options.sectionId)?.title, recordIndex: runtime.options.recordIndex } : null,
     status: runtime.status,
     operationId: runtime.operation?.id,
     total: progressTotal,
@@ -2222,7 +2527,7 @@ function analyze(profile, options = {}, partial = null) {
   const entries = scopedEntries(profile, options);
   const targets = scopedTargets(applyAiSectionMappings(partial?.targets || collectTargets(), options.aiSectionMappings), options);
   const localRules = SiteMappings.lookup(runtime.mappingRules, location.href, targets);
-  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true, localRules, recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
+  const matchOptions = { strictRepeatBinding: options.rescanAfterReview === true || Boolean(options.dialogBinding), localRules, recordHistory: profile === runtime.profile ? runtime.recordHistory : undefined, confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined };
   const ruleMatches = matchEntriesToTargets(entries, targets, 70, matchOptions);
   const matches = mergeAiMappings(entries, targets, ruleMatches, options.aiMappings, 0.78, matchOptions);
   if (profile === runtime.profile) {
@@ -2270,7 +2575,7 @@ function analyze(profile, options = {}, partial = null) {
 
 // 手动定位只读取页面：独立候选不发布到任务缓存、不重建监听或记录历史。
 function manualMatches(profile) {
-  const previous = { pageScan, visualLabelSnapshot, fieldLabelSources, visualLabelSources,
+  const previous = { pageScan, scannedFormDialog, visualLabelSnapshot, fieldLabelSources, visualLabelSources,
     collectedTargets: runtime.timing.collectedTargets };
   fieldLabelSources = new WeakMap();
   visualLabelSources = new WeakMap();
@@ -2283,6 +2588,7 @@ function manualMatches(profile) {
       confirmedBindings: profile === runtime.profile ? runtime.confirmedBindings : undefined });
   } finally {
     pageScan = previous.pageScan;
+    scannedFormDialog = previous.scannedFormDialog;
     visualLabelSnapshot = previous.visualLabelSnapshot;
     fieldLabelSources = previous.fieldLabelSources;
     visualLabelSources = previous.visualLabelSources;
@@ -2384,7 +2690,7 @@ async function waitForRepeatableRefresh(profile, options, previousAnalysis, oper
 async function ensureRepeatableTargets(profile, options = {}, operation) {
   await checkpoint(operation);
   let analysis = analyze(profile, options);
-  if (options.sectionScope) return analysis;
+  if (options.sectionScope || activeFormDialog() || dialogEntryPoints(profile).length) return analysis;
   const exhaustedSections = new Set();
 
   for (let attempt = 0; attempt < 64; attempt += 1) {
@@ -2404,6 +2710,7 @@ async function ensureRepeatableTargets(profile, options = {}, operation) {
       continue;
     }
 
+    if (activeFormDialog()) return analyze(profile, options);
     analysis = await waitForRepeatableRefresh(profile, options, analysis, operation, sectionId);
     const afterMatched = matchedSourceKeysForSection(analysis, sectionId).size;
     if (afterMatched <= beforeMatched) {
@@ -2425,7 +2732,7 @@ async function prepare(profile, options = {}) {
     runtime.mappingRules = await SiteMappings.load();
     await checkpoint(operation);
     const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
-    const uploadSummary = options.preflight || !options.autoUpload
+    const uploadSummary = options.preflight || !options.autoUpload || activeFormDialog() || dialogEntryPoints(profile).length
       ? { resumeUploaded: false }
       : await uploadStoredAttachments(attachments, operation);
     const effectiveOptions = { ...options, overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded) };
@@ -2495,8 +2802,8 @@ function aiTargetDescriptor(target, targetIndex) {
   };
 }
 
-function buildAiContext(profile) {
-  const analysis = analyze(profile, {});
+function buildAiContext(profile, options = {}) {
+  const analysis = analyze(profile, options);
   const matchedTargets = new Set(analysis.matches.map((match) => match.target));
   const usedEntryKeys = new Set(analysis.matches.map((match) => match.sourceKey || match.entry.key));
   const pageSections = [...new Set(analysis.targets
@@ -2930,7 +3237,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
         recordTaskResult(task, "filled");
         acknowledgeVerifiedWrite(task.target);
       } catch (error) {
-        if (error.name === "AbortError") throw error;
+        if (error.name === "AbortError" || ["CHOICE_PANEL_OPEN", "POPUP_NOT_CLOSED"].includes(error.code)) throw error;
         runtime.skipped += 1;
         if (error.name === "ExistingValueError") {
           runtime.skippedExisting += 1;
@@ -2951,6 +3258,14 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
     checkOperation(operation);
     runtime.status = "completed";
     stopAnalysisWatch();
+    if (operation.sectionRecordSession && runtime.filled > 0) {
+      const indexes = [...new Set([...runtime.usedEntryKeys].map(key => Number(key.split(".")[1])))];
+      if (runtime.failedFields.length) operation.sectionRecordSession.pending = { scope: operation.sectionScope, indexes };
+      else {
+        indexes.forEach(index => operation.sectionRecordSession.completed.add(index));
+        operation.sectionRecordSession.pending = null;
+      }
+    }
     runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}` + (operation.sectionScope ? "。请检查并自行保存当前部分，再选择下一部分" : "");
   } catch (error) {
     if (operation.controller && operation.controller !== runtime.operation?.controller) return;
@@ -3042,9 +3357,7 @@ function waitForPageToSettle(timeout = 2200, quietWindow = 320, minimumWait = 90
   });
 }
 
-async function beginSequentialRun(profile, effectiveOptions, operation = runtime.operation) {
-  const analysis = await ensureRepeatableTargets(profile, effectiveOptions, operation);
-  await checkpoint(operation);
+function configureSequentialRun(analysis, effectiveOptions) {
   runtime.detected = analysis.targets.length;
   runtime.profileEntries = analysis.entries.length;
   runtime.matched = analysis.matches.length;
@@ -3065,6 +3378,22 @@ async function beginSequentialRun(profile, effectiveOptions, operation = runtime
     ? "已匹配字段，准备从顶部开始"
     : diagnosticMessage(runtime.profileEntries, runtime.detected, runtime.matched, runtime.tasks.length);
   updateOverlay();
+  return publicStatus();
+}
+
+async function beginSequentialRun(profile, effectiveOptions, operation = runtime.operation) {
+  if (!operation.sectionScope && (activeFormDialog() || dialogEntryPoints(profile).length)) {
+    runtime.status = "running";
+    void runDialogSequence(profile, effectiveOptions, operation);
+    return publicStatus();
+  }
+  const analysis = await ensureRepeatableTargets(profile, effectiveOptions, operation);
+  await checkpoint(operation);
+  if (!operation.sectionScope && activeFormDialog()) {
+    void runDialogSequence(profile, effectiveOptions, operation);
+    return publicStatus();
+  }
+  configureSequentialRun(analysis, effectiveOptions);
   void runSequentially(operation);
   return publicStatus();
 }
@@ -3076,6 +3405,7 @@ async function start(profile, options = {}) {
   if (["running", "paused", "reviewing", "preparing"].includes(runtime.status)) return publicStatus();
   const operation = runtime.status === "prepared" && !runtime.operation?.controller.signal.aborted ? runtime.operation : beginOperation();
   operation.sectionScope = options.sectionScope;
+  operation.sectionRecordSession = options.sectionRecordSession;
   runtime.options = options;
   runtime.usedEntryKeys = new Set();
   runtime.profile = profile;
@@ -3087,7 +3417,8 @@ async function start(profile, options = {}) {
     await checkpoint(operation);
     const attachments = normalizeAttachments(options.attachments || (options.attachment ? { resume: options.attachment } : {}));
     runtime.attachments = Object.fromEntries(Object.keys(attachments).map((kind) => [kind, runtime.attachments[kind]]));
-    const uploadSummary = options.autoUpload ? await uploadStoredAttachments(attachments, operation) : { resumeUploaded: false };
+    const popupWorkflow = !options.sectionScope && Boolean(activeFormDialog() || dialogEntryPoints(profile).length);
+    const uploadSummary = options.autoUpload && !popupWorkflow ? await uploadStoredAttachments(attachments, operation) : { resumeUploaded: false };
     await checkpoint(operation);
     const effectiveOptions = { ...options, overwrite: Boolean(options.overwrite || uploadSummary.resumeUploaded) };
     runtime.options = {
@@ -3197,6 +3528,7 @@ function stop() {
   runtime.stopRequested = true;
   runtime.pauseRequested = false;
   runtime.operation?.controller.abort();
+  if (runtime.operation) { runtime.operation.dialogFlow = null; runtime.operation.dialogContext = null; }
   runtime.preparePromise = null;
   if (runtime.status === "reviewing") {
     clearReviewHighlight();

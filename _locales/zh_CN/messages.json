@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "OfferRich"
+  },
+  "extensionDescription": {
+    "message": "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。"
+  }
+}

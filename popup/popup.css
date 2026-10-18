@@ -59,3 +59,16 @@ h1 { margin: 0; font-size: 21px; }
 .gate-actions button:hover { border-color: #9db1f2; color: #3157d5; }
 .gate-actions .primary { color: #fff; background: #3157d5; border-color: #3157d5; }
 .gate-actions .primary:hover { background: #2446b7; color: #fff; }
+
+/* 统一单选下拉箭头的内边距，保留原生选择与键盘操作。 */
+select:not([multiple]):not([size]), select:not([multiple])[size="1"] {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%20viewBox%3D%270%200%2016%2016%27%3E%3Cpath%20d%3D%27m4%206%204%204%204-4%27%20fill%3D%27none%27%20stroke%3D%27%23667085%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  padding-right: 40px;
+}
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]), select:not([multiple])[size="1"] { appearance: auto; background-image: none; }
+}

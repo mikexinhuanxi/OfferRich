@@ -59,7 +59,7 @@ const FIELD_ALIASES = Object.freeze({
   "internship.companyName": ["单位名称", "实习单位", "公司", "company", "employer"],
   "internship.industry": ["公司行业", "所属行业", "industry"],
   "internship.workLocation": ["实习地点", "工作城市", "location"],
-  "internship.department": ["实习部门", "部门", "department"],
+  "internship.department": ["实习部门", "任职部门", "部门", "department"],
   "internship.position": ["实习职位", "岗位名称", "职位", "job title", "position"],
   "internship.details": ["实习内容", "工作内容", "岗位职责", "responsibilities", "job description"],
   "internship.achievements": ["实习业绩", "工作成果", "achievements"],
@@ -69,7 +69,7 @@ const FIELD_ALIASES = Object.freeze({
   "project.details": ["项目描述", "项目简介", "project description"],
   "project.responsibilities": ["项目职责", "本人职责", "职责与业绩", "project responsibilities"],
   "project.achievements": ["项目成果", "项目业绩", "职责与业绩", "project achievements"],
-  "familyMember.relationship": ["关系", "与本人关系", "relationship"],
+  "familyMember.relationship": ["关系", "与本人关系", "亲属关系", "家庭关系", "称谓", "成员称谓", "relationship"],
   "familyMember.employer": ["单位", "工作单位", "employer"],
   "familyMember.location": ["所在地", "家庭所在地", "location"],
   "award.category": ["获奖类别", "奖项类别", "award category"],
@@ -103,6 +103,11 @@ function normalizeValue(value) {
 }
 
 const VALUE_EQUIVALENTS = [
+  ["父亲", "爸爸", "父子"],
+  ["母亲", "妈妈", "母子"],
+  ["身份证", "居民身份证"],
+  ["中共党员", "中国共产党党员"],
+  ["共青团员", "中国共产主义青年团团员"],
   ["硕士", "硕士研究生"],
   ["博士", "博士研究生"],
   ["大专", "专科", "大学专科"],
@@ -138,6 +143,8 @@ function aliasesFor(section, field, subfield) {
   aliases.push(...(FIELD_ALIASES[overrideKey] ?? []));
   if (subfield === "startDate") aliases.push("开始日期", "起始日期", "开始时间", "start date", "from");
   if (subfield === "endDate") aliases.push("结束日期", "截止日期", "结束时间", "end date", "to");
+  if (section.id === "education" && subfield === "startDate") aliases.push("入学时间", "入学日期");
+  if (section.id === "education" && subfield === "endDate") aliases.push("毕业时间", "毕业日期", "毕业（肄业）时间", "毕业（肆业）时间");
   return [...new Set(aliases.map(normalizeText).filter((item) => item.length >= 2))];
 }
 

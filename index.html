@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin data-page-node-id="K0NLvNkwiKWxYlx8PO9FYX" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Serif+SC:wght@400;500&display=swap" data-page-node-id="xufIPkNsOJrXOsoA6Rqfpt" />
     <link rel="stylesheet" href="./styles.css" data-page-node-id="MpunAA8BHj92kp0BMv2VBU" />
+    <link rel="stylesheet" href="./workbench.css" />
   </head>
   <body data-page-node-id="c5EPishesip7hAcPro882f">
     <header class="topbar" data-page-node-id="QqjeIztGweDF38EzQiGBlc">
@@ -29,12 +30,20 @@
         <button class="view-tab active" type="button" data-view-tab="resume" data-page-node-id="J5JpTnBRvuv7GK0sLPJXlf">编辑简历</button>
         <button class="view-tab" type="button" data-view-tab="bookmarks" data-page-node-id="VdAKVgvALwC7obFErWyeZp">投递记录</button>
         <button class="view-tab" type="button" data-view-tab="visualization" data-page-node-id="TGRiCCoQYaodQeGeunbBSO">offer可视化</button>
+        <button class="view-tab" type="button" data-view-tab="workbench">工作台</button>
         <button class="view-tab" type="button" data-view-tab="updates">更新日志</button>
         <button class="view-tab" type="button" data-view-tab="about" data-page-node-id="xJIu5UjcCVa69QpJ0FUZbD">关于</button>
       </nav>
       <div class="topbar-actions" data-page-node-id="ITQNoGmKqcpiDkLu8bERbu">
-        <span id="save-status" class="save-status" data-page-node-id="tHQcgLyzt0EgOrI4M6gE8g">正在载入…</span>
-        <button id="save-profile" class="save-button" type="button" data-page-node-id="25d3HtTMvuS57xqI4vtDJ9">保存资料</button>
+        <button id="work-mailbox" class="work-mailbox-button" type="button" hidden title="打开已设置的工作邮箱">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          工作邮箱<span aria-hidden="true">↗</span>
+        </button>
+        <button id="work-mailbox-settings" class="work-mailbox-settings" type="button" hidden aria-label="设置工作邮箱" title="设置工作邮箱">⚙</button>
+        <div class="profile-save-stack">
+          <button id="save-profile" class="save-button" type="button" aria-describedby="save-status" data-page-node-id="25d3HtTMvuS57xqI4vtDJ9">保存资料</button>
+          <span id="save-status" class="save-status" role="status" aria-live="polite" data-page-node-id="tHQcgLyzt0EgOrI4M6gE8g">正在载入…</span>
+        </div>
         <span class="scope-badge" data-page-node-id="dMJG3O7QXLUlDBx8t999TS">顺序自动填写插件</span>
       </div>
     </header>
@@ -149,17 +158,24 @@
         <div class="tracker-toolbar" data-page-node-id="YbZST4okd5yw0BQL0LfWvo">
           <div class="tracker-toolbar-left" id="tracker-toolbar-left" data-page-node-id="Y7pEQMjbRN907aha45Hblt">
             <span class="tracker-count-pill" data-page-node-id="dWE1FC0ORBR7SiR9X9vsaB"><b id="bookmark-count" data-page-node-id="rc13Q6YHXbl4HgoTaSvWUT">0</b><span data-page-node-id="NWeCabctOyzxYCa1PczBIZ">个职位</span></span>
-            <nav class="tracker-tabs" aria-label="投递阶段" data-page-node-id="RRXPfYEhtnEaHGJ9qaSmWy">
-              <button class="tracker-tab active" type="button" data-phase-tab="active" data-page-node-id="k78MES59Hp8qzPCBVliQjr">进行中</button>
-              <button class="tracker-tab" type="button" data-phase-tab="ended" data-page-node-id="2OcdsQeHRgowFtYGu81XEP">已结束</button>
-              <button class="tracker-tab" type="button" data-phase-tab="archived" data-page-node-id="Uj6DCqbPsU0xiyhJ40rLc7">已归档</button>
+            <nav class="tracker-tabs" aria-label="投递记录分类" data-page-node-id="RRXPfYEhtnEaHGJ9qaSmWy">
+              <button class="tracker-tab active" type="button" data-phase-tab="active" aria-pressed="true" data-page-node-id="k78MES59Hp8qzPCBVliQjr">进行中</button>
+              <button class="tracker-tab" type="button" data-phase-tab="ended" aria-pressed="false" data-page-node-id="2OcdsQeHRgowFtYGu81XEP">已结束</button>
+              <button class="tracker-tab" type="button" data-phase-tab="archived" aria-pressed="false" data-page-node-id="Uj6DCqbPsU0xiyhJ40rLc7">已归档</button>
+              <button class="tracker-tab tracker-offer-tab" type="button" data-phase-tab="offer" aria-pressed="false" data-drop-stage="offer">Offer <span id="bookmark-offer-count">0</span></button>
             </nav>
           </div>
           <div class="tracker-toolbar-right" data-page-node-id="6EM37yYu8dh3ljSb9FwUaA">
+            <button id="login-accounts" class="tracker-export" type="button">登录账号</button>
+            <a href="feishu.html" target="_blank" rel="noopener" class="tracker-export">好友共享</a>
+            <button id="bookmark-manage-groups" class="tracker-export" type="button">设置分组</button>
             <button id="bookmark-export" class="tracker-export" type="button" title="导出当前筛选结果为 CSV 表格" data-page-node-id="u3k6Sx4h3tR8pJ2mN9vQeL"><span aria-hidden="true">↓</span>导出表格</button>
             <button id="bookmark-add" class="tracker-add" type="button" data-page-node-id="PnpAnVXQbBlhAEcVQ8vXs6"><span aria-hidden="true" data-page-node-id="F7UZZ5GccHodaCvK1oiDgu">＋</span>添加申请</button>
           </div>
         </div>
+
+        <p id="login-entry-status" class="bookmarks-message" role="status" hidden></p>
+        <p id="bookmark-icon-status" class="bookmarks-message" role="status" hidden></p>
 
         <div class="tracker-filters" id="tracker-filters" data-page-node-id="VosL7X2WfZ8rOrhDxVUxE5">
           <label class="tracker-search" data-page-node-id="flyl03hyX5CUHxAZXetR4H">
@@ -232,7 +248,7 @@
           <span id="bookmark-message" class="bookmarks-message" data-page-node-id="8inDFh3qGKBA7erI1oiTXA"></span>
           <div class="tracker-meta-right" data-page-node-id="rZE7wCxjR6MF1Svj3NHuMD">
             <details class="stage-picker" id="stage-picker" data-page-node-id="M7z45PVI3C3oIQ07bFHEWz">
-              <summary data-page-node-id="PP7O1IWOJKs7iVD59H3IXK">显示阶段（<span id="stage-visible-count" data-page-node-id="YFxOm40yMNljlhy1GnFzNL">6</span>）
+              <summary data-page-node-id="PP7O1IWOJKs7iVD59H3IXK">显示阶段（<span id="stage-visible-count" data-page-node-id="YFxOm40yMNljlhy1GnFzNL">5</span>）
                 <svg viewBox="0 0 24 24" aria-hidden="true" data-page-node-id="iCnGeI8YWenNINDDwefC8e"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="Gr8FroDR7uNyH6UyHZ4YdO" /></svg>
               </summary>
               <div class="stage-picker-menu" id="stage-picker-menu" data-page-node-id="DchGMokDQNKdH8Au7Jq7DX"></div>
@@ -253,26 +269,22 @@
 
         <div class="tracker-drag-hint" id="tracker-drag-hint" role="note" data-page-node-id="IjqrBwPs5N2el8TWewony2">
           <span class="tracker-drag-hint-icon" aria-hidden="true" data-page-node-id="qFIxOAb9LjWtg3Fx2Hvzgf">↔</span>
-          <span data-page-node-id="281vb7wxVyMfvQ3m26stwv"><strong data-page-node-id="yD5sZqO3lDVw3N5XCnCdJN">拖动提示</strong> 在看板视图中按住职位卡片，拖到其他阶段栏后松手即可更新阶段；列表视图仍可通过“编辑”修改。</span>
+          <span data-page-node-id="281vb7wxVyMfvQ3m26stwv"><strong data-page-node-id="yD5sZqO3lDVw3N5XCnCdJN">拖动提示</strong> 拖到其他进度栏可更新进度；拖到窗口右侧的金色弧形区域，松开即可收下 Offer，所属分组保持不变。</span>
         </div>
 
-        <div id="bookmark-board" class="tracker-board" aria-describedby="tracker-drag-hint" data-page-node-id="IQwdTXGsWJsBjDdNbTDvEq"></div>
+        <div id="bookmark-grouping-hint" class="bookmark-grouping-hint" role="status" hidden>
+          <span><strong>温馨提示</strong><span data-grouping-hint-text></span></span>
+          <button class="ghost-button" type="button" data-grouping-hint-action>试试分组</button>
+        </div>
+
+        <div id="bookmark-board-area" class="bookmark-board-area">
+          <div id="bookmark-board" class="tracker-board" aria-describedby="tracker-drag-hint" data-page-node-id="IQwdTXGsWJsBjDdNbTDvEq"></div>
+        </div>
+        <div class="offer-edge-target offer-edge-right" data-offer-edge="right" data-drop-stage="offer" aria-label="右侧：松开卡片，收下 Offer">
+          <div class="offer-edge-label"><span class="offer-edge-symbol" aria-hidden="true">✦</span><strong>收下 Offer</strong><span class="offer-edge-idle">拖到这里</span><span class="offer-edge-ready">松开即可</span></div>
+        </div>
         <div id="bookmark-list" class="tracker-list" hidden data-page-node-id="ntD3jlgB2esxWkTJfymqQW"></div>
-
-        <div class="tracker-drawer" id="bookmark-edit-drawer" hidden data-page-node-id="QHTuHMzj5aoVKKSVKK3abt">
-          <div class="tracker-drawer-mask" data-edit-drawer-close data-page-node-id="g6ESCBpALSwXXL4t2HMBMb"></div>
-          <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-edit-drawer-title" aria-describedby="bookmark-edit-drawer-subtitle" data-page-node-id="87e9962NZC3JEnVnvyV7Cw">
-            <header class="tracker-drawer-head" data-page-node-id="2CgPzle9kwF2VqyBEHxUyp">
-              <div data-page-node-id="mv4BH9bSsUw5ywRYvKbcKa">
-                <span class="section-kicker" data-page-node-id="yTPlavfDW4KiBVugnpDXXZ">APPLICATION DETAIL</span>
-                <h3 id="bookmark-edit-drawer-title" data-page-node-id="p4gUhNAWY7FGdrEqqeJ3ac">编辑投递记录</h3>
-                <p id="bookmark-edit-drawer-subtitle" data-page-node-id="pnrbguzlvchyyM3W9HdL8o"></p>
-              </div>
-              <button class="tracker-drawer-close" type="button" data-edit-drawer-close aria-label="关闭编辑面板" data-page-node-id="QB4EE7RKgOWbcQ6bKjS6NR">×</button>
-            </header>
-            <div class="tracker-drawer-body" id="bookmark-edit-drawer-content" data-page-node-id="unNH7lhnPssbhesmI6mHcQ"></div>
-          </aside>
-        </div>
+        <section id="bookmark-offers" class="offer-showcase" aria-label="已获得的 Offer" hidden></section>
 
         <div class="tracker-modal" id="bookmark-modal" hidden data-page-node-id="69iXFt7PiQtim4fiQlPojU">
           <div class="tracker-modal-mask" data-modal-close data-page-node-id="yI5Br4zqYpWsYhM3EqbgPA"></div>
@@ -300,6 +312,53 @@
         </div>
       </div>
 
+      <div class="tracker-view" id="view-bookmark-groups" hidden>
+        <header class="tracker-toolbar">
+          <div><h2 class="bookmark-groups-page-title">设置分组</h2><p class="bookmark-group-hint">在这里管理分组和记录归属。投递看板中的拖动只改变进度。</p></div>
+          <button class="tracker-export" type="button" data-group-return>← 返回投递记录</button>
+        </header>
+        <p id="bookmark-groups-message" class="bookmarks-message" role="status"></p>
+        <section id="bookmark-group-manager" class="bookmark-group-manager" aria-label="管理投递分组">
+          <form id="bookmark-group-create" class="bookmark-group-create">
+            <label for="bookmark-group-name">新建分组</label>
+            <input id="bookmark-group-name" name="groupName" type="text" maxlength="40" placeholder="例如：银行、运营商、重点关注" autocomplete="off" required />
+            <select id="bookmark-group-color" name="groupColor" aria-label="新分组颜色"></select>
+            <button class="save-button" type="submit">创建分组</button>
+          </form>
+          <details class="bookmark-group-edit-settings">
+            <summary>
+              <span class="bookmark-group-settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="3" fill="currentColor" stroke="none"/></svg></span>
+              <span>修改分组名称与颜色</span>
+              <svg class="bookmark-group-settings-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+            </summary>
+            <div id="bookmark-group-manager-list"></div>
+          </details>
+        </section>
+        <section class="bookmark-group-assignments" aria-labelledby="bookmark-group-assign-title">
+          <header class="tracker-toolbar">
+            <h3 id="bookmark-group-assign-title">拖动公司卡片，整理分组</h3>
+            <label class="bookmark-group-search"><span>搜索记录</span><input id="bookmark-group-search" type="search" placeholder="公司、岗位或地点" autocomplete="off" /></label>
+          </header>
+          <p class="bookmark-group-hint">拖动公司卡片整理归属，点击公司编辑记录。按住分组标题旁的⠿或空白处拖动排序，点击组名改名；删除分组后记录会回到未分组。</p>
+          <div id="bookmark-group-records"></div>
+        </section>
+      </div>
+
+      <div class="tracker-drawer" id="bookmark-edit-drawer" hidden data-page-node-id="QHTuHMzj5aoVKKSVKK3abt">
+        <div class="tracker-drawer-mask" data-edit-drawer-close data-page-node-id="g6ESCBpALSwXXL4t2HMBMb"></div>
+        <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-edit-drawer-title" aria-describedby="bookmark-edit-drawer-subtitle" data-page-node-id="87e9962NZC3JEnVnvyV7Cw">
+          <header class="tracker-drawer-head" data-page-node-id="2CgPzle9kwF2VqyBEHxUyp">
+            <div data-page-node-id="mv4BH9bSsUw5ywRYvKbcKa">
+              <span class="section-kicker" data-page-node-id="yTPlavfDW4KiBVugnpDXXZ">APPLICATION DETAIL</span>
+              <h3 id="bookmark-edit-drawer-title" data-page-node-id="p4gUhNAWY7FGdrEqqeJ3ac">编辑投递记录</h3>
+              <p id="bookmark-edit-drawer-subtitle" data-page-node-id="pnrbguzlvchyyM3W9HdL8o"></p>
+            </div>
+            <button class="tracker-drawer-close" type="button" data-edit-drawer-close aria-label="关闭编辑面板" data-page-node-id="QB4EE7RKgOWbcQ6bKjS6NR">×</button>
+          </header>
+          <div class="tracker-drawer-body" id="bookmark-edit-drawer-content" data-page-node-id="unNH7lhnPssbhesmI6mHcQ"></div>
+        </aside>
+      </div>
+
       <div class="visualization-view" id="view-visualization" hidden data-page-node-id="Qt3rRYbXZgcS7GPj5y4z8T">
         <header class="visualization-intro" data-page-node-id="hKzcAkXnkQ2FBTFBf13sY1">
           <div data-page-node-id="0LWc3FmSNkGqo5FPZd0UZg">
@@ -311,6 +370,90 @@
         </header>
         <section id="bookmark-insights" class="insights-view" data-page-node-id="uEZgD6a7qsiFLXJF6mq5YU"></section>
       </div>
+
+      <section class="workbench-view" id="view-workbench" aria-labelledby="workbench-title" hidden>
+        <div id="wb-home">
+          <header class="wb-intro">
+            <div><p class="eyebrow">LOCAL WORKSPACE</p><h2 id="workbench-title">工作台</h2><p>选择一个工具，开始准备你的文件。</p></div>
+            <span class="wb-local-badge"><span aria-hidden="true">●</span> 本地处理 · 无需上传</span>
+          </header>
+          <section class="wb-tool-group" aria-labelledby="wb-compress-group-title">
+            <h3 id="wb-compress-group-title">文件压缩</h3>
+            <div class="wb-tools">
+              <button type="button" class="wb-tool wb-tool-compress" data-wb-tool="compress" aria-controls="wb-detail">
+                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M6 23l5 5-5 5M43 23l-5 5 5 5M19 23h11M19 29h8M19 35h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <span class="wb-tool-copy"><strong>文件压缩</strong><span>PDF、图片和证件照共用一个入口，自动识别文件并显示压缩设置。</span></span>
+                <span class="wb-tool-tags">自动识别 · PDF / 图片 · 大小对比</span>
+                <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+            </div>
+          </section>
+          <section class="wb-tool-group" aria-labelledby="wb-convert-group-title">
+            <h3 id="wb-convert-group-title">格式转换</h3>
+            <div class="wb-tools">
+              <button type="button" class="wb-tool wb-tool-pdf" data-wb-tool="pdf" aria-controls="wb-detail">
+                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M13 5h15l9 9v27H13z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M28 5v10h9M19 23h12M19 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="32" width="20" height="11" rx="3" fill="currentColor"/><path d="M10 39v-3h2m2 3v-3h2m2 3v-3h3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="wb-tool-copy"><strong>PDF 转图片</strong><span>把 PDF 页面导出为图片，方便提交简历和证明材料。</span></span>
+                <span class="wb-tool-tags">自由选页 · 清晰度可调 · JPG / PNG</span>
+                <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="wb-tool wb-tool-image-pdf" data-wb-tool="image-pdf" aria-controls="wb-detail">
+                <span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M16 5h15l9 9v28H16zM31 5v10h9" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="5" y="17" width="24" height="22" rx="3" fill="var(--tool-tint)" stroke="currentColor" stroke-width="2"/><circle cx="22" cy="23" r="2" stroke="currentColor" stroke-width="2"/><path d="m6 34 8-9 8 9 3-3 4 5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+                <span class="wb-tool-copy"><strong>图片转 PDF</strong><span>把照片和证明材料按顺序合并成一个 PDF，方便统一提交。</span></span>
+                <span class="wb-tool-tags">多图合并 · 调整顺序 · 每张一页</span>
+                <span class="wb-tool-footer"><span>打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+            </div>
+          </section>
+        </div>
+        <div id="wb-detail" hidden>
+          <header class="wb-detail-header">
+            <button id="wb-back" class="wb-back" type="button"><span aria-hidden="true">←</span> 返回工作台</button>
+            <h2 id="wb-detail-title" tabindex="-1">PDF 转图片</h2>
+            <p id="wb-detail-description">选择 PDF，按需导出页面图片。</p>
+          </header>
+          <div class="wb-layout">
+            <form id="wb-form" class="wb-card">
+              <fieldset id="wb-settings">
+                <legend><span class="wb-step">01</span> 导入与设置</legend>
+                <label class="wb-drop" id="wb-drop"><span class="wb-drop-icon" aria-hidden="true">＋</span><strong>点击选择，或拖入文件</strong><span id="wb-file-hint">PDF 文件，最大 100 MB</span><input id="wb-files" type="file" accept=".pdf,application/pdf" aria-label="选择待处理文件" /></label>
+                <p class="wb-file-info" id="wb-file-info">尚未选择文件</p>
+                <div id="wb-pdf-options" class="wb-options">
+                  <label>转换页码<input id="wb-pages" type="text" placeholder="留空转换全部，或填写 1-3,5" maxlength="1000" /><small>每批最多 200 页，按页码顺序导出。</small></label>
+                  <div class="wb-option-row"><label>清晰度<select id="wb-dpi"><option value="96">标准 · 96 DPI</option><option value="150" selected>清晰 · 150 DPI</option><option value="300">高清 · 300 DPI</option></select></label><label>输出格式<select id="wb-pdf-format"><option value="image/jpeg">JPG · 文件较小</option><option value="image/png">PNG · 无损编码</option></select></label></div>
+                </div>
+                <div id="wb-pdf-compress-options" class="wb-options" hidden>
+                  <label>压缩强度<select id="wb-pdf-compression"><option value="small">优先小文件 · 96 DPI / 55% 质量</option><option value="balanced" selected>均衡 · 120 DPI / 70% 质量</option><option value="clear">优先清晰 · 150 DPI / 85% 质量</option></select></label>
+                  <p class="wb-compression-notice">图片化压缩，适合扫描件。压缩版文字将无法复制或搜索，交互链接、表单、书签、附件和数字签名不保留；已填写内容是否完整请下载后检查。加密 PDF 需先输入密码，压缩版不再加密。请保留原件。</p>
+                  <p class="wb-note">保留全部页及显示尺寸，最多 200 页。不保证文件一定变小；未缩小时保留原文件供下载，可调整强度重试。</p>
+                </div>
+                <div id="wb-pdf-password-options" class="wb-options"><label>PDF 密码（如有）<input id="wb-password" type="password" autocomplete="off" placeholder="仅用于本次打开文件" /></label></div>
+                <div id="wb-image-options" class="wb-options" hidden>
+                  <div class="wb-option-row"><label>输出格式<select id="wb-image-format"><option value="image/jpeg">JPG</option><option value="image/webp">WebP</option><option value="image/png">PNG</option></select></label><label>最长边<select id="wb-max-edge"><option value="8192">保留尺寸（安全范围内）</option><option value="2560">最多 2560 px</option><option value="1920">最多 1920 px</option><option value="1280">最多 1280 px</option><option value="800">最多 800 px</option></select></label></div>
+                  <label>图片质量 <output id="wb-quality-value" for="wb-quality">80%</output><input id="wb-quality" type="range" min="10" max="100" value="80" /></label>
+                  <p class="wb-note" id="wb-format-hint">JPG / WebP 为有损压缩。JPG 会把透明背景变为白色；压缩后不一定更小。</p>
+                </div>
+                <div id="wb-image-pdf-options" class="wb-options" hidden>
+                  <div class="wb-option-row"><label>页面尺寸<select id="wb-pdf-page-size"><option value="a4">A4 纵向</option><option value="a4-landscape">A4 横向</option><option value="image">适应图片比例</option></select></label><label>图片质量<select id="wb-pdf-image-quality"><option value="0.8">较小文件 · 80%</option><option value="0.9" selected>清晰 · 90%</option><option value="1">高质量 · 100%</option></select></label></div>
+                  <p class="wb-note">每张图片一页，按下方顺序合并。A4 页面等比例居中，四周至少留白约 8.5 mm；适应图片比例时无留白。图片以 JPG 编码，透明底转白，不含可搜索文字。重选文件会替换整批。</p>
+                  <ol id="wb-image-order" class="wb-image-order" aria-label="PDF 图片顺序"></ol>
+                </div>
+                <button class="wb-primary" id="wb-start" type="submit">开始转换</button>
+              </fieldset>
+              <div class="wb-progress"><div><p id="wb-status" role="status" aria-live="polite">选择文件后即可开始。</p><button id="wb-cancel" class="ghost-button" type="button" hidden>取消处理</button></div><progress id="wb-progress" value="0" max="1" aria-label="处理进度"></progress></div>
+              <p class="wb-note">文件与结果仅留在当前页面内存中，刷新或关闭后清除。每张输出最多 1600 万像素、最长边 8192 px，超过时等比例缩小。单批结果最多 160 MB。</p>
+            </form>
+            <section class="wb-card wb-results" aria-labelledby="wb-results-title">
+              <div class="wb-results-heading"><h3 id="wb-results-title"><span class="wb-step">02</span> 预览与下载</h3><button id="wb-clear" class="ghost-button" type="button" disabled>清空</button></div>
+              <div id="wb-empty" class="wb-empty"><span aria-hidden="true">▧</span><strong>处理后的文件会出现在这里</strong><p>选择一个结果，查看图片预览与文件大小。</p></div>
+              <div id="wb-preview" hidden><div class="wb-preview-grid"><figure id="wb-original-wrap" hidden><figcaption>原图</figcaption><img id="wb-original" alt="所选原图预览" /></figure><figure><figcaption id="wb-preview-label">处理后</figcaption><img id="wb-output" alt="所选处理结果预览" /></figure></div><p id="wb-preview-info" class="wb-note"></p></div>
+              <ul id="wb-result-list" class="wb-result-list" aria-label="处理结果"></ul>
+              <ul id="wb-errors" class="wb-errors" aria-label="处理失败的文件"></ul>
+              <div class="wb-download-bar"><span id="wb-total">还没有处理结果</span><button id="wb-zip" class="wb-primary" type="button" disabled>打包下载 ZIP</button></div>
+            </section>
+          </div>
+        </div>
+      </section>
 
       <section class="release-history-view" id="view-updates" aria-labelledby="release-history-title" hidden>
         <header class="release-history-intro">
@@ -443,6 +586,20 @@
 
     <button class="back-to-top" id="back-to-top" type="button" aria-label="一键返回顶部" hidden><span aria-hidden="true">↑</span>返回顶部</button>
 
+    <dialog id="work-mailbox-dialog" class="resume-modal-card work-mailbox-dialog" aria-labelledby="work-mailbox-title" aria-describedby="work-mailbox-hint">
+      <h3 id="work-mailbox-title">设置工作邮箱</h3>
+      <form id="work-mailbox-form" class="resume-name-form" novalidate>
+        <label>工作邮箱地址<input id="work-mailbox-email" type="email" autocomplete="email" placeholder="例如：name@qq.com" /></label>
+        <label>网页邮箱链接<input id="work-mailbox-url" type="url" placeholder="常见邮箱可留空，自动识别" /></label>
+        <p id="work-mailbox-hint" class="resume-modal-hint">常见邮箱自动跳转；企业或学校邮箱请填写完整网页链接。保存后可一键打开。</p>
+        <p id="work-mailbox-message" class="bookmarks-message" role="status" aria-live="polite"></p>
+        <div class="resume-modal-actions">
+          <button id="work-mailbox-save" class="save-button" type="submit">保存并打开</button>
+          <button id="work-mailbox-cancel" class="ghost-button" type="button">取消</button>
+        </div>
+      </form>
+    </dialog>
+
     <div class="resume-modal" id="resume-modal" hidden>
       <div class="resume-modal-mask" data-resume-modal-close></div>
       <section class="resume-modal-card" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-hint">
@@ -487,5 +644,7 @@
     <script defer src="./message-protocol.js"></script>
     <script defer src="./floating-ball-settings.js"></script>
     <script defer src="./app.js"></script>
+    <script defer src="./login-entry.js"></script>
+    <script type="module" src="./workbench.js"></script>
   </body>
 </html>

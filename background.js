@@ -271,3 +271,7 @@ globalThis.OfferMessages.listen({
     return { supported: true, state: 'ready' };
   }
 }, ['content', 'popup']);
+
+importScripts('login-vault.js', 'login-background.js');
+
+importScripts('feishu-core.js', 'feishu-vault.js', 'feishu-service.js', 'feishu-jobs.js', 'feishu-background.js');

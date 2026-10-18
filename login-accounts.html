@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>登录账号 · OfferRich</title><link rel="stylesheet" href="login-accounts.css"></head>
+<body><main>
+  <header><span class="eyebrow">OFFERRICH · 本地账号</span><h1>记住账号，下次轻松填写</h1><p>按网站保存网申账号，登录前少输几次。</p></header>
+  <aside class="privacy"><strong>只保存在这台设备的当前浏览器中</strong><p>账号和密码在扩展本地加密保存，不上传到 OfferRich 服务器或 AI，也不跨设备同步。填写时只写入对应网站的登录框，请核对网站地址后再点击登录。</p><p>本地加密不等于设备保险箱：共用电脑请谨慎保存，并保护好浏览器和系统账号。</p></aside>
+  <form id="account-form">
+    <h2 id="form-title">保存网站账号</h2>
+    <label>登录网站地址<input id="origin" type="url" required placeholder="https://招聘网站地址" autocomplete="off"><small>按协议、域名和端口精确区分网站；同一网站保存一个账号。</small></label>
+    <label>账号<input id="username" required maxlength="320" autocomplete="off" placeholder="手机号、邮箱或用户名"></label>
+    <label>密码<input id="password" type="password" maxlength="4096" autocomplete="new-password" placeholder="输入此网站的登录密码"><small id="password-help">请在此窗口输入密码，插件不会采集网页密码。</small></label>
+    <label class="toggle"><input id="auto-fill" type="checkbox" checked>下次打开此网站自动填写</label>
+    <p class="muted">开启时浏览器会请求该网站访问权限。验证码仍需手动填写；不会自动点击登录。</p>
+    <div class="actions"><button type="submit" class="primary">保存账号</button><button id="fill-now" type="button">填写当前网页</button><button id="new-account" type="button">新增</button></div>
+  </form>
+  <p id="message" role="status" aria-live="polite"></p>
+  <section><h2>已保存的网站</h2><div id="accounts"></div></section>
+</main><script src="message-protocol.js"></script><script src="login-vault.js"></script><script src="login-accounts.js"></script></body>
+</html>

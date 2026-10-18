@@ -29,7 +29,7 @@ function harness() {
       return selector.split(',').some(part => {
         const s = part.trim();
         if (s === '*') return true;
-        if (/^[a-z][a-z0-9]*$/i.test(s)) return this.tagName === s.toUpperCase();
+        if (/^[a-z][a-z0-9-]*$/i.test(s)) return this.tagName === s.toUpperCase();
         if (s === 'input') return this.tagName === 'INPUT';
         if (s.startsWith('input:not(')) return this.tagName === 'INPUT'
           && ![...s.matchAll(/:not\(\[type="([^"]+)"\]\)/g)].some(match => this.type === match[1]);
@@ -85,7 +85,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {selectSection, startSection, scopedEntries, scopedTargets, validateSectionScope, beforeWrite, sectionContains, proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {activeFormDialog, formDialogForElement, dialogEntryPoints, dialogRecordIndexes, runDialogSequence, waitForDialogClose, configureSequentialRun, selectSection, startSection, scopedEntries, scopedTargets, validateSectionScope, beforeWrite, sectionContains, proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -1808,6 +1808,205 @@ test('半自动显式选第2条经历，不新增、不保存、不写另一资�
   assert.equal(add.clicks, 0); assert.equal(save.clicks, 0);
   assert.ok(h.api.publicStatus().fieldChoices.every(choice => choice.key.startsWith('education.1.')));
 });
+test('半自动单条获奖表单清空后依次填写下一条，耗尽后拒绝重复第一条', async () => {
+  const h = sectionHarness(); const a = h.block('获奖经历', ['奖项名称', '颁发单位']);
+  const profile = { award: [
+    { name: '第一奖项', awardingUnit: '第一单位' },
+    { name: '第二奖项', awardingUnit: '第二单位' },
+    { name: '第三奖项', awardingUnit: '第三单位' }
+  ] };
+  for (let index = 0; index < 3; index++) {
+    a.inputs.forEach(input => { input.value = ''; });
+    const selected = h.api.selectSection(a.heading);
+    await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'award', delay: 0 }); await h.finish();
+    assert.deepEqual(a.inputs.map(input => input.value), [profile.award[index].name, profile.award[index].awardingUnit]);
+    assert.equal(h.api.publicStatus().sectionRun.recordIndex, index);
+    assert.ok(h.api.publicStatus().fieldChoices.every(choice => choice.key.startsWith(`award.${index}.`)));
+  }
+  a.inputs.forEach(input => { input.value = ''; });
+  const selected = h.api.selectSection(a.heading);
+  await assert.rejects(h.api.startSection(profile, { selectionId: selected.id, sectionId: 'award' }), /已逐条填写完毕/);
+  assert.deepEqual(a.inputs.map(input => input.value), ['', '']);
+});
+test('半自动保存后替换整个弹窗仍延续记录，同一非空表单重填保持原记录', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const profile = { education: [{ schoolName: '第一学校', major: '第一专业' }, { schoolName: '第二学校', major: '第二专业' }] };
+  const a = page.dialog('教育经历', ['学校名称', '专业']);
+  let selected = h.api.selectSection(a.head);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education', overwrite: true }); await h.finish();
+  assert.deepEqual(a.inputs.map(input => input.value), ['第一学校', '第一专业']);
+  page.close(a.node);
+  const b = page.dialog('教育经历', ['学校名称', '专业']);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.deepEqual(b.inputs.map(input => input.value), ['第二学校', '第二专业']);
+});
+test('半自动同分区弹窗连续重建无需重选标题，仍绑定完整的下一条', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const profile = { familyMember: [
+    { name: '成员甲', employer: '单位甲', position: '职务甲' },
+    { name: '成员乙', employer: '单位乙', position: '职务乙' },
+    { name: '成员丙', employer: '单位丙', position: '职务丙' }
+  ] };
+  let dialog = page.dialog('家庭成员', ['姓名', '工作单位', '职务']);
+  const selected = h.api.selectSection(dialog.head);
+  for (let i = 0; i < 3; i++) {
+    await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'familyMember' }); await h.finish();
+    assert.deepEqual(dialog.inputs.map(input => input.value), [profile.familyMember[i].name, profile.familyMember[i].employer, profile.familyMember[i].position]);
+    assert.equal(h.api.publicStatus().sectionRun.recordIndex, i);
+    if (i < 2) { page.close(dialog.node); dialog = page.dialog('家庭成员', ['姓名', '工作单位', '职务']); }
+  }
+});
+test('半自动旧弹窗被隐藏后可重新绑定唯一同标题的新弹窗', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const a = page.dialog('教育经历', ['学校名称']); const selected = h.api.selectSection(a.head);
+  const profile = { education: [{ schoolName: '第一学校' }, { schoolName: '第二学校' }] };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  for (const node of [a.node, ...a.node.querySelectorAll('*')]) node.visible = false;
+  const b = page.dialog('教育经历', ['学校名称']);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(b.inputs[0].value, '第二学校'); assert.equal(a.inputs[0].value, '第一学校');
+});
+test('半自动新弹窗跨分区、跨路由或存在多个候选时不自动换范围', async () => {
+  for (const kind of ['section', 'route', 'multiple', 'still-open']) {
+    const h = sectionHarness(); const page = dialogPage(h);
+    const a = page.dialog('教育经历', ['学校名称']); const selected = h.api.selectSection(a.head);
+    if (kind !== 'still-open') page.close(a.node);
+    else a.head.isConnected = false;
+    const b = page.dialog(kind === 'section' ? '实习经历' : '教育经历', ['学校名称']);
+    if (kind === 'multiple') page.dialog('教育经历', ['学校名称']);
+    if (kind === 'route') h.context.location.href = 'https://example.test/apply#/other';
+    await assert.rejects(h.api.startSection({ education: [{ schoolName: '不能跨范围' }] },
+      { selectionId: selected.id, sectionId: 'education' }), /分区已变化/);
+    assert.equal(b.inputs[0].value, '');
+  }
+});
+test('半自动填写过程中弹窗被替换仍停止，不将运行任务迁移到新弹窗', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const a = page.dialog('教育经历', ['学校名称', '专业']); const selected = h.api.selectSection(a.head);
+  await h.api.startSection({ education: [{ schoolName: '第一学校', major: '第一专业' }] },
+    { selectionId: selected.id, sectionId: 'education', delay: 300 });
+  h.api.pause(); page.close(a.node);
+  const b = page.dialog('教育经历', ['学校名称', '专业']); h.api.resume();
+  for (let i = 0; i < 2500 && ['running', 'preparing', 'paused'].includes(h.api.runtime.status); i++) await Promise.resolve();
+  assert.equal(h.api.runtime.status, 'stopped');
+  assert.deepEqual(b.inputs.map(input => input.value), ['', '']);
+});
+test('半自动手动指定记录优先，之后自动选择尚未填写记录', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称']);
+  const profile = { education: [{ schoolName: '第一学校' }, { schoolName: '第二学校' }] };
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education', recordIndex: 1 }); await h.finish();
+  assert.equal(a.inputs[0].value, '第二学校'); a.inputs[0].value = '';
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(a.inputs[0].value, '第一学校'); a.inputs[0].value = '';
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education', recordIndex: 0 }); await h.finish();
+  assert.equal(a.inputs[0].value, '第一学校');
+});
+test('半自动填写失败不消耗记录序号', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称', '专业']);
+  const profile = { education: [{ schoolName: '第一学校', major: '第一专业' }, { schoolName: '第二学校', major: '第二专业' }] };
+  const selected = h.api.selectSection(a.heading);
+  a.inputs[1].onEvent = () => { a.inputs[1].value = ''; };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.ok(h.api.publicStatus().failedCount > 0);
+  a.inputs.forEach(input => { input.value = ''; }); a.inputs[1].onEvent = null;
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.deepEqual(a.inputs.map(input => input.value), ['第一学校', '第一专业']);
+});
+test('半自动部分字段失败后，关闭第一条再开弹窗自动填写第二条', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const profile = { education: [{ schoolName: '第一学校', major: '第一专业' }, { schoolName: '第二学校', major: '第二专业' }] };
+  const a = page.dialog('教育经历', ['学校名称', '专业']); const selected = h.api.selectSection(a.head);
+  a.inputs[1].onEvent = () => { a.inputs[1].value = ''; };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(a.inputs[0].value, '第一学校'); assert.ok(h.api.publicStatus().failedCount > 0);
+  page.close(a.node); const b = page.dialog('教育经历', ['学校名称', '专业']);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.deepEqual(b.inputs.map(input => input.value), ['第二学校', '第二专业']);
+  assert.equal(h.api.publicStatus().sectionRun.recordIndex, 1);
+});
+test('半自动新的页面运行读取已保存的第一条，自动选择第二条而不需手动指定', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const point = page.entry('家庭信息', () => {});
+  const list = new h.Element({ class: 'hc-list-detail' }); const row = new h.Element({ 'ng-repeat': 'item in list' });
+  row.textContent = '成员甲 单位甲 职务甲'; list.append(row); point.block.append(list);
+  const dialog = page.dialog('家庭成员', ['姓名', '工作单位', '职务']); const selected = h.api.selectSection(dialog.head);
+  const profile = { familyMember: [{ name: '成员甲', employer: '单位甲', position: '职务甲' },
+    { name: '成员乙', employer: '单位乙', position: '职务乙' }] };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'familyMember' }); await h.finish();
+  assert.deepEqual(dialog.inputs.map(input => input.value), ['成员乙', '单位乙', '职务乙']);
+  assert.equal(h.api.publicStatus().sectionRun.recordIndex, 1);
+  assert.equal(point.add.clicks, 0);
+});
+test('半自动网页既有记录无法确认时不按数量跳过或重新填写第一条', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const point = page.entry('家庭信息', () => {});
+  const list = new h.Element({ class: 'hc-list-detail' }); const row = new h.Element({ 'ng-repeat': 'item in list' });
+  row.textContent = '另一个家庭成员'; list.append(row); point.block.append(list);
+  const dialog = page.dialog('家庭成员', ['姓名']); const selected = h.api.selectSection(dialog.head);
+  const profile = { familyMember: [{ name: '成员甲' }, { name: '成员乙' }] };
+  await assert.rejects(h.api.startSection(profile, { selectionId: selected.id, sectionId: 'familyMember' }), /无法确认/);
+  assert.equal(dialog.inputs[0].value, '');
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'familyMember', recordIndex: 0 }); await h.finish();
+  assert.equal(dialog.inputs[0].value, '成员甲');
+});
+test('半自动所有字段均失败时，打开新弹窗仍重试第一条', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const profile = { education: [{ schoolName: '第一学校' }, { schoolName: '第二学校' }] };
+  const a = page.dialog('教育经历', ['学校名称']); const selected = h.api.selectSection(a.head);
+  a.inputs[0].onEvent = () => { a.inputs[0].value = ''; };
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(h.api.publicStatus().filled, 0);
+  page.close(a.node); const b = page.dialog('教育经历', ['学校名称']);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.equal(b.inputs[0].value, '第一学校');
+});
+test('半自动停止不消耗记录，重新开始仍填写当前条', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称', '专业']);
+  const profile = { education: [{ schoolName: '第一学校', major: '第一专业' }, { schoolName: '第二学校', major: '第二专业' }] };
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education', delay: 300 });
+  h.api.stop();
+  for (let i = 0; i < 100; i++) await Promise.resolve();
+  a.inputs.forEach(input => { input.value = ''; });
+  await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.deepEqual(a.inputs.map(input => input.value), ['第一学校', '第一专业']);
+});
+test('半自动分区进度互不干扰，资料或路由变化重置序号', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称']); const b = h.block('获奖经历', ['奖项名称']);
+  let profile = { education: [{ schoolName: '第一学校' }, { schoolName: '第二学校' }], award: [{ name: '第一奖项' }, { name: '第二奖项' }] };
+  async function fill(block, sectionId) {
+    block.inputs[0].value = ''; const selected = h.api.selectSection(block.heading);
+    await h.api.startSection(profile, { selectionId: selected.id, sectionId }); await h.finish();
+  }
+  await fill(a, 'education'); await fill(b, 'award'); assert.equal(b.inputs[0].value, '第一奖项');
+  await fill(a, 'education'); assert.equal(a.inputs[0].value, '第二学校');
+  profile = { ...profile, education: [{ schoolName: '修改后第一学校' }, { schoolName: '修改后第二学校' }] };
+  await fill(a, 'education'); assert.equal(a.inputs[0].value, '修改后第一学校');
+  h.context.location.href = 'https://example.test/apply#/new';
+  await fill(a, 'education'); assert.equal(a.inputs[0].value, '修改后第一学校');
+});
+test('半自动多条同时展开仍匹配全部记录，不限制为下一条', async () => {
+  const h = sectionHarness(); const a = h.block('教育经历', ['学校名称', '学校名称']);
+  const selected = h.api.selectSection(a.heading);
+  await h.api.startSection({ education: [{ schoolName: '第一学校' }, { schoolName: '第二学校' }] },
+    { selectionId: selected.id, sectionId: 'education' }); await h.finish();
+  assert.deepEqual(a.inputs.map(input => input.value), ['第一学校', '第二学校']);
+  assert.equal(h.api.publicStatus().sectionRun.recordIndex, undefined);
+});
+test('半自动空表单中的选择提示不阻止下一条记录推进', async () => {
+  const h = sectionHarness(); const page = dialogPage(h);
+  const a = page.dialog('获奖经历', ['奖项类别', '奖项名称']);
+  const profile = { award: [{ name: '第一奖项' }, { name: '第二奖项' }] };
+  const selected = h.api.selectSection(a.head);
+  for (const item of profile.award) {
+    a.inputs[0].value = '请选择奖项类别'; a.inputs[1].value = '';
+    await h.api.startSection(profile, { selectionId: selected.id, sectionId: 'award' }); await h.finish();
+    assert.equal(a.inputs[1].value, item.name);
+    assert.equal(a.inputs[0].value, '请选择奖项类别');
+  }
+});
 test('半自动分区保留已有值，只有显式覆盖才重写', async () => {
   const h = sectionHarness(); const a = h.block('基本信息', ['姓名']); a.inputs[0].value = '网页已有姓名';
   const selected = h.api.selectSection(a.heading);
@@ -1897,4 +2096,306 @@ test('仅有隐藏编码选择控件的分区也能选择，不要求原生可�
   container.children.unshift(heading); heading.parentElement = container;
   const selected = h.api.selectSection(heading);
   assert.equal(selected.controls, 1);
+});
+
+function dialogPage(h) {
+  const doc = h.context.document;
+  doc.querySelectorAll = selector => doc.body.querySelectorAll(selector);
+  function field(parent, label, value = '') {
+    const wrapper = new h.Element({ class: 'hc-form-field' });
+    const input = new h.Input({ 'aria-label': label }); input.value = value;
+    wrapper.append(input); parent.append(wrapper); return input;
+  }
+  function dialog(title, labels) {
+    const node = new h.Element({ class: 'hc-dialog' });
+    const head = new h.Element({ class: 'hc-dialog-title' }); head.textContent = title;
+    const form = new h.Element({ class: 'hc-form' }); form.tagName = 'FORM';
+    node.append(head); node.append(form); doc.body.append(node);
+    const inputs = labels.map(label => field(form, label));
+    return { node, head, form, inputs };
+  }
+  function close(node) {
+    for (const child of [node, ...node.querySelectorAll('*')]) child.isConnected = false;
+    doc.body.children = doc.body.children.filter(child => child !== node);
+  }
+  function entry(title, onOpen) {
+    const block = new h.Element({ class: 'rec-multi-content' });
+    const heading = new h.Element({ class: 'rec-profile-block-title' }); heading.textContent = title;
+    const add = new h.Element({ class: 'operate-bottom' }); add.textContent = '添加'; add.onClick = onOpen;
+    block.append(heading); block.append(add); doc.body.append(block); return { block, add };
+  }
+  return { field, dialog, close, entry };
+}
+
+test('顶层表单弹窗隔离背景和下层表单，选择器弹层不改变填写范围', () => {
+  const h = harness(); const page = dialogPage(h);
+  const outside = page.field(h.context.document.body, '姓名');
+  const lower = page.dialog('基本信息', ['姓名']);
+  const top = page.dialog('实习经历', ['公司名称', '开始时间', '结束时间']);
+  const selector = new h.Element({ class: 'hc-dialog' });
+  selector.append(new h.Element({ class: 'selector-panel' })); h.context.document.body.append(selector);
+  const targets = h.api.collectTargets();
+  assert.equal(h.api.activeFormDialog(), top.node);
+  assert.ok(!targets.some(target => [outside, ...lower.inputs].includes(target.element)));
+  assert.equal(targets.length, 3);
+  assert.ok(targets.every(target => target.recordContainer === top.node));
+  assert.equal(new Set(targets.map(target => target.sectionInstanceKey)).size, 1);
+});
+
+test('打开表单后准备阶段不再补建其他经历弹窗', async () => {
+  const h = harness(); const page = dialogPage(h);
+  const add = page.entry('实习经历', () => { throw new Error('不应再打开弹窗'); }).add;
+  page.dialog('基本信息', ['姓名']);
+  const profile = { basicInfo: { name: '样例' }, internship: [{ companyName: '公司甲' }, { companyName: '公司乙' }] };
+  await h.api.ensureRepeatableTargets(profile, {}, { automatic: true });
+  assert.equal(add.clicks, 0);
+});
+
+test('单个经历弹窗整组绑定指定资料，日期和公司不会跨记录', async () => {
+  const h = harness(); const page = dialogPage(h);
+  const d = page.dialog('实习经历', ['公司名称', '任职部门', '开始时间', '结束时间']);
+  const profile = { internship: [
+    { companyName: '公司甲', department: '部门甲', dateRange: { startDate: '2022-01-01', endDate: '2022-08-01' } },
+    { companyName: '公司乙', department: '部门乙', dateRange: { startDate: '2023-02-01', endDate: '2023-09-01' } }
+  ] };
+  const options = { dialogBinding: { dialog: d.node, sectionId: 'internship', recordIndex: 1 } };
+  Object.assign(h.api.runtime, { profile, options });
+  const analysis = h.api.analyze(profile, options);
+  assert.equal(analysis.tasks.length, 4);
+  assert.ok(analysis.tasks.every(task => (task.sourceKey || task.entry.key).startsWith('internship.1.')));
+  h.api.configureSequentialRun(analysis, options);
+  await h.api.runSequentially({ automatic: true, dialogContext: d.node });
+  assert.deepEqual(d.inputs.map(input => input.value), ['公司乙', '部门乙', '2023-02-01', '2023-09-01']);
+});
+
+test('教育日期别名在同一弹窗内匹配指定记录，毕业日期不借用其他资料', () => {
+  const h = harness(); const page = dialogPage(h);
+  const d = page.dialog('教育经历', ['入学时间', '毕业（肆业）时间']);
+  const profile = { education: [{ schoolName: '甲大学', dateRange: { startDate: '2020-09-01', endDate: '2024-06-01' } }] };
+  const analysis = h.api.analyze(profile, { dialogBinding: { dialog: d.node, sectionId: 'education', recordIndex: 0 } });
+  assert.equal(analysis.matches.length, 2);
+  assert.deepEqual(Array.from(analysis.matches, match => match.entry.value), ['2020-09-01', '2024-06-01']);
+});
+
+test('半自动弹窗大标题覆盖内部子标题，联系方式标题可识别基本信息', () => {
+  const h = harness(); const page = dialogPage(h);
+  const d = page.dialog('基本信息', ['姓名']);
+  const nested = new h.Element({ class: 'title' }); nested.textContent = '联系方式'; d.form.append(nested);
+  page.field(d.form, '电子邮箱');
+  const selection = h.api.selectSection(d.head);
+  assert.equal(selection.controls, 2);
+  assert.equal(h.api.repeatGroupKeyForElement(d.inputs[0], true), d.node);
+  const self = page.dialog('自我评价', ['自我评价']);
+  assert.equal(h.api.selectSection(self.head).controls, 1);
+});
+
+test('关闭旧弹窗或出现另一表单时阻止旧任务继续写入', async () => {
+  const h = harness(); const page = dialogPage(h);
+  const old = page.dialog('基本信息', ['姓名']);
+  page.dialog('教育经历', ['学校名称']);
+  await assert.rejects(h.api.beforeWrite(h.target(old.inputs[0]), { automatic: true, dialogContext: old.node }), /弹窗.*关闭或切换/);
+  assert.equal(old.inputs[0].value, '');
+});
+
+test('弹窗序列逐条填写，等待用户关闭才打开下一条，不点击保存', async () => {
+  const h = harness(); const page = dialogPage(h); const opened = [];
+  const entry = page.entry('实习经历', () => { opened.push(page.dialog('实习经历', ['公司名称', '开始时间', '结束时间'])); });
+  const profile = { internship: [
+    { companyName: '公司甲', dateRange: { startDate: '2022-01-01', endDate: '2022-08-01' } },
+    { companyName: '公司乙', dateRange: { startDate: '2023-02-01', endDate: '2023-09-01' } }
+  ] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  let maxOpen = 0; let waits = 0;
+  h.setTick(() => {
+    maxOpen = Math.max(maxOpen, opened.filter(d => d.node.isConnected).length);
+    if (operation.dialogFlow?.awaitingClose && opened.at(-1).node.isConnected) {
+      waits++;
+      assert.equal(entry.add.clicks, opened.length, '等待中没有提前打开下一条');
+      assert.equal(h.api.publicStatus().dialogRun.awaitingClose, true);
+      const current = opened.at(-1);
+      assert.ok(current.inputs.every(input => input.value));
+      page.close(current.node); // 模拟用户检查并关闭，不替代插件执行保存。
+    }
+  });
+  await h.api.runDialogSequence(profile, {}, operation);
+  assert.equal(h.api.runtime.status, 'completed');
+  assert.equal(entry.add.clicks, 2); assert.equal(waits, 2); assert.equal(maxOpen, 1);
+  assert.deepEqual(opened.map(d => d.inputs.map(input => input.value)), [
+    ['公司甲', '2022-01-01', '2022-08-01'], ['公司乙', '2023-02-01', '2023-09-01']
+  ]);
+});
+
+test('等待用户保存期间停止，不再打开下一条；当前弹窗和资料保留', async () => {
+  const h = harness(); const page = dialogPage(h); let current;
+  const entry = page.entry('实习经历', () => { current = page.dialog('实习经历', ['公司名称']); });
+  const profile = { internship: [{ companyName: '公司甲' }, { companyName: '公司乙' }] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  h.setTick(() => { if (operation.dialogFlow?.awaitingClose) h.api.stop(); });
+  await h.api.runDialogSequence(profile, {}, operation);
+  assert.equal(h.api.runtime.status, 'stopped');
+  assert.equal(entry.add.clicks, 1); assert.equal(current.inputs[0].value, '公司甲');
+  assert.ok(current.node.isConnected);
+});
+
+test('等待关闭期间暂停，即使用户关闭也不能打开下一条，继续后恢复', async () => {
+  const h = harness(); const page = dialogPage(h); const opened = [];
+  const entry = page.entry('实习经历', () => opened.push(page.dialog('实习经历', ['公司名称'])));
+  const profile = { internship: [{ companyName: '公司甲' }, { companyName: '公司乙' }] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  let paused = false; let resumed = false;
+  h.setTick(() => {
+    if (operation.dialogFlow?.awaitingClose && !paused) {
+      paused = true; h.api.pause(); page.close(opened[0].node);
+    } else if (h.api.runtime.pauseRequested) {
+      assert.equal(entry.add.clicks, 1); resumed = true; h.api.resume();
+    } else if (operation.dialogFlow?.awaitingClose && opened.at(-1).node.isConnected) page.close(opened.at(-1).node);
+  });
+  await h.api.runDialogSequence(profile, {}, operation);
+  assert.ok(paused && resumed); assert.equal(entry.add.clicks, 2); assert.equal(h.api.runtime.status, 'completed');
+});
+
+test('HC选择器只接受真实选中回显，唯一新面板的选项不进入经历记录', async () => {
+  const h = harness(); const page = dialogPage(h);
+  const d = page.dialog('基本信息', []);
+  const wrapper = new h.Element({ class: 'hc-form-field' });
+  const host = new h.Element({ placeholder: '请输入民族', 'aria-label': '民族' }); host.tagName = 'HC-SUPER-SELECTOR';
+  const label = new h.Element({ class: 'component-input-inner placeholder' }); label.textContent = '请输入民族';
+  const trigger = new h.Element({ class: "component-container" });
+  trigger.append(label); host.append(trigger); wrapper.append(host); d.form.append(wrapper);
+  const panel = new h.Element({ class: 'selector-panel' });
+  const option = new h.Element({ class: 'selector-item' }); option.textContent = '汉族'; panel.append(option);
+  trigger.onClick = () => { h.context.document.body.append(panel); };
+  option.onClick = () => { label.className = 'component-input-inner'; label.textContent = '汉族'; page.close(panel); };
+  const targets = h.api.collectTargets();
+  assert.equal(targets.length, 1); assert.equal(targets[0].kind, 'combobox');
+  assert.equal(h.api.hasExistingValue(targets[0]), false);
+  assert.equal(await h.api.fillCustomCombobox(targets[0], '汉族'), true);
+  assert.equal(h.api.targetReflectsValue(targets[0], '汉族'), true);
+  assert.equal(option.clicks, 1); assert.equal(h.api.hasExistingValue(targets[0]), true);
+});
+
+
+test('入口弹窗标题异步渲染后才绑定分区，不将空标题误判为冲突', async () => {
+  const h = harness(); const page = dialogPage(h); let current; let titled = false;
+  const entry = page.entry('实习经历', () => { current = page.dialog('', ['公司名称']); });
+  const profile = { internship: [{ companyName: '公司甲' }] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  h.setTick(() => {
+    if (current && !titled) { current.node.querySelector('.hc-dialog-title').textContent = '实习经历'; titled = true; }
+    if (operation.dialogFlow?.awaitingClose && current.node.isConnected) page.close(current.node);
+  });
+  await h.api.runDialogSequence(profile, {}, operation);
+  assert.ok(titled); assert.equal(entry.add.clicks, 1);
+  assert.equal(current.inputs[0].value, '公司甲'); assert.equal(h.api.runtime.status, 'completed');
+});
+
+test('填写未完成就关闭弹窗会停止序列，不能自动新增下一条', async () => {
+  const h = harness(); const page = dialogPage(h); let current;
+  const entry = page.entry('实习经历', () => { current = page.dialog('实习经历', ['公司名称']); });
+  const profile = { internship: [{ companyName: '公司甲' }, { companyName: '公司乙' }] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  h.setTick(() => { if (operation.dialogContext && !operation.dialogFlow?.awaitingClose) page.close(current.node); });
+  await h.api.runDialogSequence(profile, {}, operation);
+  assert.equal(entry.add.clicks, 1); assert.equal(h.api.runtime.status, 'stopped');
+});
+
+
+test('表单内嵌选择面板不能取消当前弹窗隔离', () => {
+  const h = harness(); const page = dialogPage(h);
+  const background = new h.Input({ 'aria-label': '姓名' }); h.context.document.body.append(background);
+  const d = page.dialog('基本信息', ['姓名']);
+  d.form.append(new h.Element({ class: 'selector-panel' }));
+  assert.equal(h.api.activeFormDialog(), d.node);
+  assert.deepEqual(Array.from(h.api.collectTargets(), target => target.element), d.inputs);
+});
+
+test('每个弹窗重新请求仅含当前记录结构的AI上下文，不携带简历值', async () => {
+  const h = harness(); const page = dialogPage(h); const opened = []; const requests = [];
+  page.entry('实习经历', () => opened.push(page.dialog('实习经历', ['未知控件'])));
+  const profile = { internship: [{ companyName: '保密公司甲' }, { companyName: '保密公司乙' }] };
+  const operation = { automatic: true, controller: new AbortController() };
+  Object.assign(h.api.runtime, { profile, operation });
+  h.context.OfferMessages = { async request(source, type, payload) {
+    requests.push({ source, type, payload }); return { ok: true, mappings: [], sectionMappings: [] };
+  } };
+  h.setTick(() => { if (operation.dialogFlow?.awaitingClose && opened.at(-1).node.isConnected) page.close(opened.at(-1).node); });
+  await h.api.runDialogSequence(profile, { useAiSemantics: true }, operation);
+  assert.equal(requests.length, 2);
+  for (const [index, request] of requests.entries()) {
+    assert.equal(request.source, 'content'); assert.equal(request.type, 'OFFER_AI_MATCH');
+    assert.ok(request.payload.context.fields.every(field => field.entryKey.startsWith(`internship.${index}.`)));
+    assert.doesNotMatch(JSON.stringify(request.payload), /保密公司/);
+  }
+  assert.equal(h.api.runtime.status, 'completed');
+});
+
+function hcChoice(h, labels = ['汉族']) {
+  const page = dialogPage(h); const d = page.dialog('基本信息', []);
+  const host = new h.Element({ 'aria-label': '民族' }); host.tagName = 'HC-SUPER-SELECTOR';
+  const trigger = new h.Element({ class: 'component-container' });
+  const display = new h.Element({ class: 'component-input-inner placeholder' }); display.textContent = '请选择';
+  trigger.append(display); host.append(trigger); d.form.append(host);
+  const popup = new h.Element({ class: 'hc-dialog' });
+  const mask = new h.Element({ class: 'hc-dialog-mask mask_close' });
+  const panel = new h.Element({ class: 'selector-panel' }); popup.append(mask); popup.append(panel);
+  const options = labels.map(text => { const option = new h.Element({ class: 'selector-item' }); option.textContent = text; panel.append(option);
+    option.onClick = () => { display.className = 'component-input-inner'; display.textContent = text; page.close(popup); }; return option; });
+  trigger.onClick = () => h.context.document.body.append(popup);
+  mask.onClick = () => page.close(popup);
+  return { page, d, host, trigger, display, popup, mask, panel, options, target: h.target(host, 'combobox') };
+}
+test('HC称谓下拉双向匹配父亲/父子和母亲/母子，并验证实际选中回显', async () => {
+  for (const [source, label] of [['父亲', '父子'], ['母亲', '母子'], ['父子', '父亲'], ['母子', '母亲']]) {
+    const h = harness(); const c = hcChoice(h, [label, source.includes('父') ? '母亲' : '父亲']);
+    c.host.attrs['aria-label'] = '称谓';
+    assert.equal(await h.api.fillTarget(c.target, { value: source, fieldType: 'text', sectionId: 'familyMember', fieldId: 'relationship' }), true);
+    assert.equal(c.display.textContent, label);
+    assert.equal(h.api.targetReflectsValue(c.target, source), true);
+    assert.equal(c.options[0].clicks, 1); assert.equal(c.options[1].clicks, 0);
+  }
+});
+test('称谓存在多个等价候选时保留歧义保护，不随意选择', async () => {
+  const h = harness(); const c = hcChoice(h, ['父亲', '父子']);
+  await assert.rejects(h.api.fillTarget(c.target, { value: '爸爸', fieldType: 'text', fieldId: 'relationship' }), { code: 'OPTION_AMBIGUOUS' });
+  assert.equal(c.options[0].clicks, 0); assert.equal(c.options[1].clicks, 0);
+});
+test('原生称谓下拉支持显示文字与编码分离的亲子关系选项', async () => {
+  const h = harness(); const select = new h.Select();
+  select.options = ['父子', '母子'].map((text, index) => {
+    const option = new h.Element(); option.textContent = text; option.value = String(index + 1); return option;
+  });
+  Object.defineProperty(select, 'selectedOptions', { get() { return select.options.filter(option => option.value === select.value); } });
+  assert.equal(await h.api.fillTarget(h.target(select, 'select'), { value: '母亲', fieldType: 'text', fieldId: 'relationship' }), true);
+  assert.equal(select.value, '2'); assert.equal(h.api.targetReflectsValue(h.target(select, 'select'), '母亲'), true);
+});
+
+test('HC未匹配下拉值时只关闭所属选择面板，保留表单，不叠开下一面板', async () => {
+  const h = harness(); const c = hcChoice(h);
+  assert.equal(await h.api.fillCustomCombobox(c.target, '不存在'), false);
+  assert.equal(c.mask.clicks, 1); assert.equal(c.popup.isConnected, false); assert.ok(c.d.node.isConnected);
+  assert.equal(c.options[0].clicks, 0); assert.equal(c.display.textContent, '请选择');
+});
+
+test('HC已打开选择面板时拒绝再次打开，不能把已有面板当作新字段', async () => {
+  const h = harness(); const c = hcChoice(h); h.context.document.body.append(c.popup);
+  await assert.rejects(h.api.fillCustomCombobox(c.target, '汉族'), error => error.code === 'CHOICE_PANEL_OPEN');
+  assert.equal(c.trigger.clicks, 0); assert.equal(c.mask.clicks, 0); assert.equal(c.options[0].clicks, 0);
+});
+
+test('HC平面地区选择器找不到完整地区时不写入省份，不把部分地区算成功', async () => {
+  const h = harness(); const c = hcChoice(h, ['河北省']);
+  await assert.rejects(h.api.fillTarget(c.target, { value: '河北省', regionValue: '河北省/邯郸市/复兴区', fieldType: 'region', regionParts: ['河北省','邯郸市','复兴区'] }), error => error.code === 'OPTION_NOT_FOUND');
+  assert.equal(c.options[0].clicks, 0); assert.equal(c.mask.clicks, 1); assert.equal(c.display.textContent, '请选择');
+});
+
+test('明确证件与政治面貌等价不扩展到其他证件或成员身份', () => {
+  const { valueMatches } = harness().matcher;
+  assert.ok(valueMatches('身份证', '居民身份证')); assert.ok(valueMatches('共青团员', '中国共产主义青年团团员'));
+  assert.ok(valueMatches('中共党员', '中国共产党党员')); assert.equal(valueMatches('身份证', '港澳台居民居住证'), false);
+  assert.equal(valueMatches('中共党员', '中共预备党员'), false);
 });

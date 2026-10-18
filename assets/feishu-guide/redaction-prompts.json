@@ -1,0 +1,486 @@
+{
+  "date": "2026-10-15",
+  "method": "Built-in imagegen editing, followed by JPEG pixel re-encoding to original dimensions without source metadata",
+  "privacy": "No original private values are included in this manifest.",
+  "images": [
+    {
+      "file": "01-app-credentials.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 787,
+      "prompts": [
+        "Edit this existing screenshot ONLY to redact private information for a public step-by-step configuration guide. Do not redesign, redraw, translate, invent, crop, rescale, or change any other screen contents. Preserve the original screenshot size 1462x787 and all non-private Chinese UI labels and controls. Add fully opaque dark charcoal solid rectangles over these regions: (1) top-right profile avatar at x1401 y8 to1458 y60; (2) application name in the upper left at x130 y75 to194 y100, leave status labels visible; (3) actual App ID value at x313 y253 to479 y286, keep App ID label and copy icon visible; (4) complete App Secret value/stars at x859 y254 to1152 y285, keep App Secret label and action icons visible; (5) application name value near bottom at x313 y748 to385 y784. Redaction must be baked into pixels and completely unreadable. Absolutely preserve all other original details and field labels. Output the same screenshot with only these solid redaction blocks."
+      ]
+    },
+    {
+      "file": "02-required-permission.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 787,
+      "regions": [
+        [
+          1401,
+          8,
+          1458,
+          60
+        ],
+        [
+          130,
+          75,
+          194,
+          100
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x787. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[1401,8,1458,60],[130,75,194,100]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "03-app-published.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 787,
+      "regions": [
+        [
+          1401,
+          8,
+          1458,
+          60
+        ],
+        [
+          130,
+          75,
+          194,
+          100
+        ],
+        [
+          615,
+          311,
+          823,
+          350
+        ],
+        [
+          1038,
+          313,
+          1175,
+          347
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x787. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[1401,8,1458,60],[130,75,194,100],[615,311,823,350],[1038,313,1175,347]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "04-document-app-menu.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 838,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x838. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "05-document-app-search.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 791,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ],
+        [
+          462,
+          251,
+          608,
+          284
+        ],
+        [
+          513,
+          307,
+          738,
+          358
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x791. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58],[462,251,608,284],[513,307,738,358]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "06-document-app-edit.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 791,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ],
+        [
+          491,
+          230,
+          554,
+          257
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x791. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58],[491,230,554,257]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "07-document-app-added.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 787,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ],
+        [
+          500,
+          340,
+          737,
+          389
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x787. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58],[500,340,737,389]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "08-permission-import-menu.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 787,
+      "regions": [
+        [
+          1401,
+          8,
+          1458,
+          60
+        ],
+        [
+          130,
+          75,
+          194,
+          100
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x787. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[1401,8,1458,60],[130,75,194,100]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "09-permission-import-dialog.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 791,
+      "regions": [
+        [
+          1401,
+          8,
+          1458,
+          60
+        ],
+        [
+          130,
+          75,
+          194,
+          100
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x791. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[1401,8,1458,60],[130,75,194,100]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "10-document-app-permissions.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 791,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ],
+        [
+          500,
+          340,
+          737,
+          389
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x791. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58],[500,340,737,389]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "11-document-app-managed.jpg",
+      "sourceWidth": 1462,
+      "sourceHeight": 791,
+      "regions": [
+        [
+          94,
+          7,
+          355,
+          54
+        ],
+        [
+          1404,
+          8,
+          1459,
+          58
+        ],
+        [
+          500,
+          340,
+          737,
+          389
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 1462x791. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[94,7,355,54],[1404,8,1459,58],[500,340,737,389]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "12-invitee-published.jpg",
+      "sourceWidth": 2940,
+      "sourceHeight": 1664,
+      "regions": [
+        [
+          0,
+          0,
+          2940,
+          242
+        ],
+        [
+          2815,
+          254,
+          2940,
+          358
+        ],
+        [
+          258,
+          388,
+          490,
+          478
+        ],
+        [
+          630,
+          1477,
+          790,
+          1545
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 2940x1664. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[0,0,2940,242],[2815,254,2940,358],[258,388,490,478],[630,1477,790,1545]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background.",
+        "Privacy redaction correction of this ALREADY REDACTED screenshot. Keep all existing black masks and every other screen element unchanged. Add two fully opaque charcoal rectangles, with no transparent pixels and no readable face or text beneath: (1) cover the ENTIRE account/tenant subtitle directly under the already blacked application name near the upper left, including all text on that subtitle line. (2) cover the ENTIRE member identity chip beneath 成员: near the lower left of the main panel, including the person's photograph/avatar at the LEFT of the chip AND the member name on its right. The avatar is private and MUST NOT remain visible. For the input's approximately 1667x944 pixel coordinate system, broadly cover x145 y247 through x295 y277 for subtitle and x350 y836 through x465 y880 for the member chip. Preserve the 成员 label, published status, version details, navigation and all instructional controls. Do not crop or rescale the screenshot. Return this screenshot with just those extra solid redaction blocks."
+      ]
+    },
+    {
+      "file": "13-invitee-search-own-app.jpg",
+      "sourceWidth": 2940,
+      "sourceHeight": 1664,
+      "regions": [
+        [
+          0,
+          0,
+          2940,
+          242
+        ],
+        [
+          190,
+          257,
+          720,
+          355
+        ],
+        [
+          1660,
+          257,
+          1746,
+          355
+        ],
+        [
+          2820,
+          257,
+          2940,
+          355
+        ],
+        [
+          938,
+          673,
+          1125,
+          725
+        ],
+        [
+          1040,
+          780,
+          1290,
+          870
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 2940x1664. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[0,0,2940,242],[190,257,720,355],[1660,257,1746,355],[2820,257,2940,355],[938,673,1125,725],[1040,780,1290,870]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background.",
+        "Privacy correction: preserve every existing opaque black redaction and all other content of this screenshot. ALSO cover the ENTIRE tenant/account and description subtitle underneath the blacked application result name in the central document-app dialog. The subtitle is private; no part of it may remain legible. For this approximately 1667x944 input, cover the entire result text region x585 y438 through x790 y505 with a fully opaque charcoal rectangle, including both the application name region already masked AND its account/description subtitle below. Keep the blue application icon on its left visible, the dialog/search box, field labels, and controls unchanged. Do not crop, remove existing redactions, or change any other content."
+      ]
+    },
+    {
+      "file": "14-invitee-app-edit-confirm.jpg",
+      "sourceWidth": 2940,
+      "sourceHeight": 1664,
+      "regions": [
+        [
+          0,
+          0,
+          2940,
+          242
+        ],
+        [
+          190,
+          257,
+          720,
+          355
+        ],
+        [
+          1660,
+          257,
+          1746,
+          355
+        ],
+        [
+          2820,
+          257,
+          2940,
+          355
+        ],
+        [
+          988,
+          628,
+          1128,
+          672
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 2940x1664. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[0,0,2940,242],[190,257,720,355],[1660,257,1746,355],[2820,257,2940,355],[988,628,1128,672]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "15-invitee-app-added.jpg",
+      "sourceWidth": 2940,
+      "sourceHeight": 1664,
+      "regions": [
+        [
+          0,
+          0,
+          2940,
+          242
+        ],
+        [
+          190,
+          257,
+          720,
+          355
+        ],
+        [
+          1660,
+          257,
+          1746,
+          355
+        ],
+        [
+          2820,
+          257,
+          2940,
+          355
+        ],
+        [
+          1010,
+          812,
+          1350,
+          903
+        ],
+        [
+          1010,
+          956,
+          1350,
+          1055
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 2940x1664. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[0,0,2940,242],[190,257,720,355],[1660,257,1746,355],[2820,257,2940,355],[1010,812,1350,903],[1010,956,1350,1055]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background."
+      ]
+    },
+    {
+      "file": "16-account-policy-denied.jpg",
+      "sourceWidth": 2940,
+      "sourceHeight": 1664,
+      "regions": [
+        [
+          0,
+          0,
+          2940,
+          242
+        ],
+        [
+          2815,
+          254,
+          2940,
+          358
+        ],
+        [
+          258,
+          388,
+          490,
+          478
+        ],
+        [
+          705,
+          1115,
+          975,
+          1618
+        ]
+      ],
+      "prompts": [
+        "Use case: precise-object-edit. Edit this existing screenshot ONLY for privacy redaction in a configuration guide. Preserve the exact original screenshot and Chinese UI contents; do not redesign, translate, crop, invent, or change any other elements. Original coordinate system is 2940x1664. Cover all private information in these coordinate rectangles [left,top,right,bottom]: [[0,0,2940,242],[2815,254,2940,358],[258,388,490,478],[705,1115,975,1618]]. Apply fully opaque flat charcoal rectangular blocks baked into the image, without readable underlying text. Also ensure all personal profile faces/avatars, account or tenant names, publisher names, application-name values and entered application search text, private browser URLs/tabs/bookmarks, and private identifiers within these specified regions are completely obscured. Preserve field LABELS, menu labels, the document-app operation, permission roles such as 可管理/可编辑, published status, the bitable:app permission scope, generic API endpoint path, and the 21001 error code and explanation. If a top browser chrome strip is among the rectangles, redact that entire strip with one solid rectangle. Do not crop it off. Keep all unredacted instructional content as faithful to the original as possible. Keep the original aspect ratio and no transparent background.",
+        "Privacy correction: keep all existing black redactions and ALL other screenshot contents unchanged. ALSO cover the entire tenant/account subtitle directly under the already blacked application name near the top left, including every character on that subtitle line. For this approximately 1667x944 input, cover x145 y247 through x298 y278 with a fully opaque charcoal rectangle. No account name may remain visible. Preserve the request endpoint path, 21001 errors, permission navigation labels and existing log-time redaction. Do not crop, redesign, rescale or remove existing masks."
+      ]
+    }
+  ]
+}

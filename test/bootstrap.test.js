@@ -115,6 +115,12 @@ test('半自动完成状态显示保存提醒和本分区未用字段，不把�
   assert.match(h.nodes.get('[data-section-unused]').textContent, /手机号/);
   assert.equal(h.nodes.get('[data-section-start]').disabled, false);
 });
+test('半自动进度显示实际选择的记录序号', () => {
+  const h = statusHarness();
+  h.context.applyStatus({ status: 'completed', filled: 1,
+    sectionRun: { pageTitle: '奖励信息', resumeTitle: '获奖经历', recordIndex: 1 } });
+  assert.match(h.nodes.get('[data-section-run]').textContent, /获奖经历 · 第 2 条记录/);
+});
 test('自动与半自动两处进度、暂停和停止共享同一任务状态', () => {
   const h = statusHarness(); const second = new Map(); const root = h.context.root;
   root.querySelectorAll = selector => {

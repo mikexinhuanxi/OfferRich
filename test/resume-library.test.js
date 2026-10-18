@@ -578,9 +578,8 @@ test("锁定提醒排在 tab 栏左侧、位于顶栏左列，不再留在右侧
   assert.match(styles, /\.view-tabs \{ justify-self: center; \}/);
   // 提醒可收缩：列变窄时省略号截断，而不是把标题或右侧操作区挤变形
   assert.match(styles, /\.lock-alert \{ display: inline-flex; flex: 0 1 auto; align-items: center; gap: 7px; max-width: var\(--lock-alert-max-w\); min-width: 0;/);
-  // 窄屏换行后 tab 栏独占一整行，提醒留在标题那一行
-  assert.match(styles, /\.topbar-left \{ flex-wrap: wrap; row-gap: 8px; \}/);
-  assert.match(styles, /\.view-tabs \{ order: 3; width: 100%; \}/);
+  // 窄屏才使用双行，Tab独占第二行，标题与操作同处首行。
+  assert.match(styles, /\.view-tabs \{ grid-column: 1 \/ -1; grid-row: 2; justify-self: stretch; width: 100%; height: 38px; \}/);
   // 回归护栏：等宽占位会撑宽中列、把右侧操作区挤到 tab 栏上，不能再出现
   assert.doesNotMatch(styles, /topbar-center::after/);
 });
@@ -601,8 +600,9 @@ test("提醒常驻不隐藏，且不再用等宽占位挤压右侧操作区", as
   assert.match(styles, /max-width: var\(--lock-alert-max-w\)/);
   assert.match(styles, /flex: 0 1 auto/);
 
-  // 顶栏仍是三列网格，左右两列等宽，中列只容纳 tab 栏
-  assert.match(styles, /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);\s*\n\s*align-items: center;\s*\n\s*column-gap: 24px;/);
+  // 中列独立预留宽度，两侧等宽：页面操作显隐不移动导航，固定高度不随内容变化。
+  assert.match(styles, /grid-template-columns: minmax\(0, 1fr\) minmax\(0, min\(480px, 50vw\)\) minmax\(0, 1fr\);/);
+  assert.match(styles, /height: var\(--app-header-height\);/);
   assert.match(styles, /\* \{ box-sizing: border-box; \}/);
   // 提醒只在简历视图出现
   assert.match(styles, /body:not\(\.resume-view-active\) \.lock-alert \{ display: none !important; \}/);

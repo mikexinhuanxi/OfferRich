@@ -42,6 +42,15 @@ const {
   COMPANY_TYPE_OPTIONS: BOOKMARK_COMPANY_TYPE_OPTIONS,
   APPLICATION_TYPE_OPTIONS: BOOKMARK_APPLICATION_TYPE_OPTIONS,
   STORAGE_KEY: BOOKMARKS_STORAGE_KEY,
+  GROUPS_STORAGE_KEY: BOOKMARK_GROUPS_STORAGE_KEY,
+  GROUP_COLOR_OPTIONS: BOOKMARK_GROUP_COLOR_OPTIONS,
+  saveBookmarkBoardState,
+  loadBookmarkGroups,
+  saveBookmarkGroups,
+  nameBookmarkGroup,
+  assignBookmarkGroup,
+  reorderBookmarkGroups,
+  groupBookmarks,
   computeInsights,
   daysSince,
   exportBookmarksCsv,
@@ -52,6 +61,8 @@ const {
   saveBookmarks,
   upsertBookmark
 } = globalThis.OfferCompanyBookmarks;
+
+const BOOKMARK_BOARD_STAGES = BOOKMARK_STAGE_OPTIONS.filter((option) => option.value !== "offer");
 
 const form = document.querySelector("#resume-form");
 const nav = document.querySelector("#section-nav");
@@ -103,9 +114,21 @@ const aiSaveStatus = document.querySelector("#ai-save-status");
 const bookmarkView = document.querySelector("#view-bookmarks");
 const bookmarkBoard = document.querySelector("#bookmark-board");
 const bookmarkList = document.querySelector("#bookmark-list");
+const bookmarkBoardArea = document.querySelector("#bookmark-board-area");
+const bookmarkOffers = document.querySelector("#bookmark-offers");
+const bookmarkOfferCount = document.querySelector("#bookmark-offer-count");
+const bookmarkStagePicker = document.querySelector("#stage-picker");
+const bookmarkViewModes = document.querySelector(".tracker-viewmode");
+const bookmarkDragHint = document.querySelector("#tracker-drag-hint");
 const bookmarkCount = document.querySelector("#bookmark-count");
 const bookmarkResult = document.querySelector("#bookmark-result");
 const bookmarkMessage = document.querySelector("#bookmark-message");
+const bookmarkGroupsView = document.querySelector("#view-bookmark-groups");
+const bookmarkGroupsMessage = document.querySelector("#bookmark-groups-message");
+const bookmarkGroupManagerList = document.querySelector("#bookmark-group-manager-list");
+const bookmarkGroupSearch = document.querySelector("#bookmark-group-search");
+const bookmarkGroupRecords = document.querySelector("#bookmark-group-records");
+const bookmarkGroupingHint = document.querySelector("#bookmark-grouping-hint");
 const bookmarkSearch = document.querySelector("#bookmark-search");
 const bookmarkFrom = document.querySelector("#bookmark-from");
 const bookmarkTo = document.querySelector("#bookmark-to");
@@ -149,6 +172,7 @@ const viewTabs = document.querySelectorAll("[data-view-tab]");
 const viewResume = document.querySelector("#view-resume");
 const viewBookmarks = document.querySelector("#view-bookmarks");
 const viewVisualization = document.querySelector("#view-visualization");
+const viewWorkbench = document.querySelector("#view-workbench");
 const viewUpdates = document.querySelector("#view-updates");
 const releaseHistoryList = document.querySelector("#release-history-list");
 const releaseCurrentVersion = document.querySelector("#release-current-version");
@@ -158,6 +182,14 @@ const pageEyebrow = document.querySelector("#page-eyebrow");
 const extensionVersion = globalThis.chrome?.runtime?.getManifest?.()?.version;
 document.querySelector("#app-version").textContent = extensionVersion ? `v${extensionVersion}` : "";
 const scopeBadge = document.querySelector(".scope-badge");
+const workMailboxButton = document.querySelector("#work-mailbox");
+const workMailboxSettingsButton = document.querySelector("#work-mailbox-settings");
+const workMailboxDialog = document.querySelector("#work-mailbox-dialog");
+const workMailboxForm = document.querySelector("#work-mailbox-form");
+const workMailboxEmail = document.querySelector("#work-mailbox-email");
+const workMailboxUrl = document.querySelector("#work-mailbox-url");
+const workMailboxMessage = document.querySelector("#work-mailbox-message");
+const workMailboxSaveButton = document.querySelector("#work-mailbox-save");
 const updateLogModal = document.querySelector("#update-log-modal");
 const updateLogVersion = document.querySelector("#update-log-version");
 const updateLogDate = document.querySelector("#update-log-date");
@@ -168,6 +200,9 @@ let storedAiAccessToken = "";
 let saveTimer;
 let saveStatusResetTimer;
 let bookmarks = [];
+let bookmarkGroups = [];
+let bookmarkGroupSaveQueue = Promise.resolve(true);
+let bookmarkGroupsSaving = false;
 let editingBookmarkId = "";
 let bookmarkPhase = "active";
 let bookmarkStageFilter = "";
@@ -175,8 +210,15 @@ let bookmarkStageVisibility = null;
 let bookmarkViewMode = "board";
 let bookmarkCalendar = { start: null, end: null };
 let draggedBookmarkId = "";
-let dragOverStage = "";
+let dragOverTarget = null;
 let suppressCardClick = false;
+let draggedGroupRecordId = "";
+let draggedBookmarkGroupId = "";
+let renamingBookmarkGroupId = "";
+let suppressGroupCardClick = false;
+let groupDragTarget = null;
+let bookmarkGroupMasonryObserver = null;
+let bookmarkGroupMasonryFrame = 0;
 let resumeLibrary = normalizeLibrary(null);
 let activeResumeId = "";
 let resumeModalMode = "create";
@@ -393,21 +435,27 @@ function renderNav() {
 const VIEW_META = {
   resume: { title: "OfferRich", eyebrow: "RESUME PROFILE" },
   bookmarks: { title: "OfferRich", eyebrow: "APPLICATION TRACKER" },
+  groups: { title: "设置分组", eyebrow: "APPLICATION GROUPS" },
   visualization: { title: "offer可视化", eyebrow: "OFFER VISUALIZATION" },
+  workbench: { title: "OfferRich", eyebrow: "LOCAL WORKSPACE" },
   updates: { title: "OfferRich", eyebrow: "RELEASE NOTES" },
   about: { title: "OfferRich", eyebrow: "ABOUT OFFERRICH" }
 };
 const VIEW_STORAGE_KEY = "offerOptionsView";
 
 function showView(view) {
-  const current = ["bookmarks", "visualization", "updates", "about"].includes(view) ? view : "resume";
+  cancelBookmarkPhaseTransition();
+  const current = ["bookmarks", "groups", "visualization", "workbench", "updates", "about"].includes(view) ? view : "resume";
   const meta = VIEW_META[current];
   document.body.classList.toggle("about-view-active", current === "about");
   document.body.classList.toggle("resume-view-active", current === "resume");
-  viewTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.viewTab === current));
+  document.body.classList.toggle("offer-page-active", current === "bookmarks" && bookmarkPhase === "offer");
+  viewTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.viewTab === (current === "groups" ? "bookmarks" : current)));
   viewResume.hidden = current !== "resume";
   viewBookmarks.hidden = current !== "bookmarks";
+  bookmarkGroupsView.hidden = current !== "groups";
   viewVisualization.hidden = current !== "visualization";
+  viewWorkbench.hidden = current !== "workbench";
   viewUpdates.hidden = current !== "updates";
   viewAbout.hidden = current !== "about";
   pageTitle.textContent = meta.title;
@@ -423,10 +471,17 @@ function showView(view) {
   saveStatus.hidden = current !== "resume";
   saveButton.hidden = current !== "resume";
   scopeBadge.hidden = current !== "resume";
+  workMailboxButton.hidden = current !== "bookmarks" && current !== "groups";
+  workMailboxSettingsButton.hidden = workMailboxButton.hidden;
+  if (workMailboxButton.hidden && workMailboxDialog.open) workMailboxDialog.close();
   try {
     localStorage.setItem(VIEW_STORAGE_KEY, current);
   } catch {}
+  if (current === "groups" || Object.hasOwn(VIEW_META, window.location.hash.replace(/^#/, ""))) {
+    window.history.replaceState(null, "", `#${current}`);
+  }
   if (current === "bookmarks") renderBookmarks();
+  if (current === "groups") renderBookmarkGroupManager();
   if (current === "visualization") renderInsights(bookmarks);
   if (current === "updates") renderReleaseHistory();
 }
@@ -443,6 +498,137 @@ function renderReleaseHistory() {
   releaseHistoryList.innerHTML = releaseHistoryMarkup(getReleaseHistory(), extensionVersion);
 }
 
+const WORK_MAILBOX_STORAGE_KEY = "offerWorkMailbox";
+const WORK_MAILBOX_URLS = Object.freeze({
+  "qq.com": "https://mail.qq.com/",
+  "foxmail.com": "https://mail.qq.com/",
+  "163.com": "https://mail.163.com/",
+  "126.com": "https://mail.126.com/",
+  "yeah.net": "https://mail.yeah.net/",
+  "gmail.com": "https://mail.google.com/mail/",
+  "googlemail.com": "https://mail.google.com/mail/",
+  "outlook.com": "https://outlook.live.com/mail/",
+  "hotmail.com": "https://outlook.live.com/mail/",
+  "live.com": "https://outlook.live.com/mail/",
+  "msn.com": "https://outlook.live.com/mail/",
+  "icloud.com": "https://www.icloud.com/mail/",
+  "me.com": "https://www.icloud.com/mail/",
+  "mac.com": "https://www.icloud.com/mail/"
+});
+
+function workMailboxDomain(email) {
+  const match = String(email ?? "").trim().match(/^[^\s@]+@([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,})$/i);
+  return match && !match[1].includes("..") ? match[1].toLowerCase() : "";
+}
+
+function normalizeWorkMailboxUrl(value) {
+  try {
+    const url = new URL(String(value ?? "").trim());
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function workMailboxConfig(value) {
+  const email = String(value?.email ?? "").trim();
+  const domain = workMailboxDomain(email);
+  const customUrl = String(value?.url ?? "").trim();
+  const url = customUrl ? normalizeWorkMailboxUrl(customUrl)
+    : Object.hasOwn(WORK_MAILBOX_URLS, domain) ? WORK_MAILBOX_URLS[domain] : "";
+  return { email, url: domain ? url : "" };
+}
+
+function loadWorkMailboxSettings() {
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve, reject) => chrome.storage.local.get(WORK_MAILBOX_STORAGE_KEY, (result) => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error(error.message)) : resolve(result?.[WORK_MAILBOX_STORAGE_KEY] ?? {});
+    }));
+  }
+  try { return Promise.resolve(JSON.parse(localStorage.getItem(WORK_MAILBOX_STORAGE_KEY) || "{}")); }
+  catch { return Promise.resolve({}); }
+}
+
+function saveWorkMailboxSettings(config) {
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve, reject) => chrome.storage.local.set({ [WORK_MAILBOX_STORAGE_KEY]: config }, () => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error(error.message)) : resolve();
+    }));
+  }
+  return Promise.resolve().then(() => localStorage.setItem(WORK_MAILBOX_STORAGE_KEY, JSON.stringify(config)));
+}
+
+function showWorkMailboxSettings(config) {
+  workMailboxEmail.value = String(config?.email ?? "");
+  workMailboxUrl.value = String(config?.url ?? "");
+  workMailboxMessage.textContent = "";
+  workMailboxMessage.classList.remove("error");
+  workMailboxDialog.showModal();
+  workMailboxEmail.focus();
+}
+
+async function createWorkMailboxTab(url) {
+  if (globalThis.chrome?.tabs?.create) {
+    await new Promise((resolve, reject) => chrome.tabs.create({ url }, () => {
+      const error = chrome.runtime.lastError;
+      error ? reject(new Error(error.message)) : resolve();
+    }));
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+async function openWorkMailbox({ settings = false } = {}) {
+  workMailboxButton.disabled = true;
+  workMailboxSettingsButton.disabled = true;
+  try {
+    const stored = await loadWorkMailboxSettings();
+    const config = workMailboxConfig(stored);
+    if (workMailboxButton.hidden) return;
+    if (settings || !config.url) showWorkMailboxSettings(stored);
+    else await createWorkMailboxTab(config.url);
+  } catch (error) {
+    setBookmarkMessage(`邮箱打开失败：${error.message || "请重试"}`, true);
+  } finally {
+    workMailboxButton.disabled = false;
+    workMailboxSettingsButton.disabled = false;
+  }
+}
+
+async function submitWorkMailboxSettings() {
+  if (workMailboxSaveButton.disabled) return;
+  workMailboxMessage.classList.add("error");
+  const stored = { email: workMailboxEmail.value.trim(), url: workMailboxUrl.value.trim() };
+  if (!workMailboxDomain(stored.email)) {
+    workMailboxMessage.textContent = "请填写有效的工作邮箱地址。";
+    workMailboxEmail.focus();
+    return;
+  }
+  const config = workMailboxConfig(stored);
+  if (!config.url) {
+    workMailboxMessage.textContent = stored.url ? "请填写有效的http://或https://网页邮箱链接。" : "该邮箱需要填写对应的网页邮箱链接。";
+    workMailboxUrl.focus();
+    return;
+  }
+  workMailboxSaveButton.disabled = true;
+  try {
+    await saveWorkMailboxSettings(stored);
+    workMailboxDialog.close();
+    await createWorkMailboxTab(config.url);
+  } catch (error) {
+    const message = `工作邮箱保存或打开失败：${error.message || "请重试"}`;
+    if (workMailboxDialog.open) workMailboxMessage.textContent = message;
+    else setBookmarkMessage(message, true);
+  } finally { workMailboxSaveButton.disabled = false; }
+}
+
+workMailboxButton.addEventListener("click", () => void openWorkMailbox());
+workMailboxSettingsButton.addEventListener("click", () => void openWorkMailbox({ settings: true }));
+workMailboxForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitWorkMailboxSettings();
+});
+document.querySelector("#work-mailbox-cancel").addEventListener("click", () => workMailboxDialog.close());
 viewTabs.forEach((tab) => tab.addEventListener("click", () => showView(tab.dataset.viewTab)));
 
 async function refreshStoredBookmarks() {
@@ -455,6 +641,12 @@ async function refreshStoredBookmarks() {
 if (globalThis.chrome?.storage?.onChanged) {
   globalThis.chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[BOOKMARKS_STORAGE_KEY]) void refreshStoredBookmarks();
+    if (area === "local" && changes[BOOKMARK_GROUPS_STORAGE_KEY] && !bookmarkGroupsSaving) {
+      void loadBookmarkGroups().then((groups) => {
+        bookmarkGroups = groups;
+        renderBookmarks();
+      }).catch((error) => setBookmarkMessage(`分组加载失败：${error.message}`, true));
+    }
   });
 }
 
@@ -802,7 +994,7 @@ function resumeRowMarkup(resume) {
     ? ` disabled title="${resume.locked ? "已锁定的简历需要先解锁" : "至少保留一份简历"}"`
     : "";
   return `
-    <article class="resume-row${isEditing ? " is-editing" : ""}${resume.locked ? " is-locked" : ""}" data-resume-id="${escapeHtml(resume.id)}">
+    <article class="resume-row${isDefault ? " is-default" : ""}${isEditing ? " is-editing" : ""}${resume.locked ? " is-locked" : ""}" data-resume-id="${escapeHtml(resume.id)}">
       <div class="resume-row-main">
         <div class="resume-row-name">
           <strong>${escapeHtml(resume.name)}</strong>
@@ -1380,6 +1572,8 @@ aiTestButton.addEventListener("click", () => void saveAiConfig({ testConnection:
 function setBookmarkMessage(text, error = false) {
   bookmarkMessage.textContent = text;
   bookmarkMessage.classList.toggle("error", error);
+  bookmarkGroupsMessage.textContent = text;
+  bookmarkGroupsMessage.classList.toggle("error", error);
 }
 
 function setModalMessage(text, error = false) {
@@ -1479,19 +1673,106 @@ function editorFormMarkup(bookmark) {
     </form>`;
 }
 
+function bookmarkFaviconUrl(value) {
+  try {
+    const page = new URL(value);
+    if (!["http:", "https:"].includes(page.protocol)) return "";
+    const icon = new URL(chrome.runtime.getURL("/_favicon/"));
+    icon.searchParams.set("pageUrl", page.href);
+    icon.searchParams.set("size", "32");
+    return icon.href;
+  } catch {
+    return "";
+  }
+}
+
+function bookmarkSiteIconUrl(value) {
+  try {
+    const page = new URL(value);
+    return ["http:", "https:"].includes(page.protocol) ? new URL("/favicon.ico", page.origin).href : "";
+  } catch {
+    return "";
+  }
+}
+
+function bookmarkIconMarkup(bookmark) {
+  const src = bookmarkFaviconUrl(bookmark.url);
+  const siteIcon = bookmarkSiteIconUrl(bookmark.url);
+  const initial = (bookmark.company || "未命名公司").charAt(0);
+  return `<span class="bookmark-icon-fallback" aria-hidden="true">${escapeHtml(initial)}</span>${src ? `<img class="bookmark-favicon" src="${escapeHtml(src)}" data-site-icon="${escapeHtml(siteIcon)}" alt="" draggable="false" decoding="async" referrerpolicy="no-referrer" hidden />` : ""}`;
+}
+
+async function bookmarkIconBytes(url) {
+  const response = await fetch(url, { credentials: "omit" });
+  if (!response.ok) throw new Error("无法读取浏览器缓存图标");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+let defaultBookmarkIconBytes;
+function loadDefaultBookmarkIconBytes() {
+  if (!defaultBookmarkIconBytes) {
+    // 只读本地缓存的默认图；保留的.invalid域名不发起外网请求。
+    defaultBookmarkIconBytes = bookmarkIconBytes(bookmarkFaviconUrl("https://offerrich-favicon-missing.invalid/"))
+      .catch((error) => { defaultBookmarkIconBytes = null; throw error; });
+  }
+  return defaultBookmarkIconBytes;
+}
+
+function tryNextBookmarkFavicon(image) {
+  image.hidden = true;
+  image.parentElement?.classList.remove("has-favicon");
+  const siteIcon = image.dataset.siteIcon;
+  if (siteIcon) {
+    // 读取原网站自身的小图标，不使用第三方聚合服务；只能尝试一次。
+    delete image.dataset.siteIcon;
+    image.dataset.iconSource = "site";
+    image.src = siteIcon;
+  } else image.remove();
+}
+
+async function revealBookmarkFavicon(image) {
+  const src = image.src;
+  if (image.dataset.iconSource !== "site") {
+    try {
+      // 比较浏览器返回的原始PNG，不再要求Canvas能够读取像素。
+      const [bytes, fallback] = await Promise.all([bookmarkIconBytes(src), loadDefaultBookmarkIconBytes()]);
+      if (image.src !== src) return;
+      if (!bytes.length || (bytes.length === fallback.length && bytes.every((value, index) => value === fallback[index]))) {
+        tryNextBookmarkFavicon(image);
+        return;
+      }
+    } catch {
+      if (image.src === src) tryNextBookmarkFavicon(image);
+      return;
+    }
+  }
+  image.hidden = false;
+  image.parentElement?.classList.add("has-favicon");
+}
+
+function checkBookmarkFaviconPermission() {
+  if (!chrome.permissions?.contains) return;
+  chrome.permissions.contains({ permissions: ["favicon"] }, (granted) => {
+    const error = chrome.runtime.lastError;
+    const status = document.querySelector("#bookmark-icon-status");
+    if (!status) return;
+    status.hidden = !error && granted;
+    status.textContent = status.hidden ? "" : "浏览器缓存图标权限尚未生效，请到扩展管理页重新加载 OfferRich，再刷新本页。";
+  });
+}
+
 function renderCard(bookmark) {
   const company = bookmark.company || "未命名公司";
-  const title = bookmark.position || company;
   const date = new Date(bookmark.createdAt).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
   const hasNote = Boolean(String(bookmark.note || "").trim());
   return `
     <article class="stage-card${hasNote ? " has-note" : ""}" draggable="true" data-drag-card data-id="${escapeHtml(bookmark.id)}">
       ${hasNote ? '<span class="stage-card-note-marker" title="此职位卡片有备注" aria-label="此职位卡片有备注"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 16.5H11l-4.5 3v-3H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 9h9M7.5 12h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>' : ""}
       <div class="stage-card-head">
-        <span class="stage-avatar">${escapeHtml(company.charAt(0))}</span>
+        <span class="stage-avatar" data-card-drag-handle aria-hidden="true">${bookmarkIconMarkup(bookmark)}</span>
         <div class="stage-card-titles">
-          <strong>${bookmark.url ? `<a class="stage-card-title-link" href="${escapeHtml(bookmark.url)}" target="_blank" rel="noopener noreferrer" draggable="false" title="打开投递页面">${escapeHtml(title)}</a>` : escapeHtml(title)}</strong>
-          ${bookmark.position ? `<span>${escapeHtml(company)}</span>` : ""}
+          <strong>${bookmark.url ? `<a class="stage-card-title-link" href="${escapeHtml(bookmark.url)}" target="_blank" rel="noopener noreferrer" draggable="false" title="打开投递页面">${escapeHtml(company)}</a>` : escapeHtml(company)}</strong>
+          ${bookmark.position ? `<span>${escapeHtml(bookmark.position)}</span>` : ""}
         </div>
         <div class="card-menu-wrap">
           <button class="stage-card-more" type="button" data-card-menu aria-label="更多操作">⋯</button>
@@ -1507,22 +1788,201 @@ function renderCard(bookmark) {
     </article>`;
 }
 
+function bookmarkGroupId(id) {
+  return bookmarkGroups.find((group) => group.bookmarkIds.includes(id))?.id || "";
+}
+
+function bookmarkGroupColorOptions(current = "") {
+  return BOOKMARK_GROUP_COLOR_OPTIONS.map((option) => `<option value="${option.value}"${current === option.value ? " selected" : ""}>${option.label}</option>`).join("");
+}
+
+function bookmarkGroupColor(group) {
+  return BOOKMARK_GROUP_COLOR_OPTIONS.find((option) => option.value === group.color)?.value || "slate";
+}
+
+function renderBookmarkGroupManager() {
+  const counts = new Map(groupBookmarks(bookmarks, bookmarkGroups).map((group) => [group.id, group.cards.length]));
+  bookmarkGroupManagerList.innerHTML = bookmarkGroups.map((group) => `
+    <form class="bookmark-group-row" data-group-rename="${escapeHtml(group.id)}" data-group-color="${bookmarkGroupColor(group)}">
+      <i class="bookmark-group-swatch" aria-hidden="true"></i>
+      <input name="groupName" aria-label="分组名称" type="text" maxlength="40" value="${escapeHtml(group.name)}" autocomplete="off" required />
+      <select name="groupColor" aria-label="${escapeHtml(group.name)}分组颜色">${bookmarkGroupColorOptions(group.color)}</select>
+      <span class="bookmark-group-count">${counts.get(group.id) || 0} 条</span>
+      <div class="bookmark-group-row-actions">
+        <button class="save-button" type="submit">保存</button>
+        <button class="ghost-button danger" type="button" data-group-delete="${escapeHtml(group.id)}" aria-label="删除${escapeHtml(group.name)}分组">删除</button>
+      </div>
+    </form>`).join("") || '<p class="bookmark-group-settings-empty">还没有分组，创建后即可在这里修改名称与颜色。</p>';
+  renderBookmarkGroupRecords();
+}
+
+function renderBookmarkGroupRecords() {
+  const records = filterBookmarks(bookmarks, { query: bookmarkGroupSearch.value });
+  const groups = groupBookmarks(records, bookmarkGroups, { includeEmpty: true });
+  const ungrouped = groups.find((group) => !group.id);
+  const ordered = [ungrouped, ...groups.filter((group) => group.id)];
+  bookmarkGroupRecords.innerHTML = `${records.length ? "" : '<p class="bookmark-group-hint">没有匹配的投递记录。</p>'}<div class="bookmark-assignment-grid">${ordered.map((group) => `
+    <section class="bookmark-assignment-group${group.id ? "" : " bookmark-assignment-ungrouped"}"${group.id ? ` draggable="true" data-group-sort="${escapeHtml(group.id)}"` : ""} data-group-target="${escapeHtml(group.id)}" data-group-color="${group.id ? bookmarkGroupColor(group) : "slate"}" aria-label="${escapeHtml(group.name)}分组">
+      <div class="bookmark-assignment-heading">
+        ${group.id ? '<span class="bookmark-group-drag-handle" title="按住拖动分组，调整顺序" aria-hidden="true">⠿</span>' : '<i class="bookmark-group-swatch" aria-hidden="true"></i>'}
+        ${group.id ? renamingBookmarkGroupId === group.id ? `<form class="bookmark-group-title-form" data-group-rename="${escapeHtml(group.id)}"><input name="groupName" type="text" aria-label="分组名称" maxlength="40" value="${escapeHtml(group.name)}" required /><button type="submit">保存</button><button type="button" data-group-rename-cancel>取消</button></form>` : `<button class="bookmark-group-name-button" type="button" data-group-title="${escapeHtml(group.id)}" title="点击修改分组名称">${escapeHtml(group.name)}</button>` : '<span>未分组</span>'}
+        <b>${group.cards.length}</b>${group.id ? `<button class="bookmark-group-delete-button" type="button" data-group-delete="${escapeHtml(group.id)}" aria-label="删除${escapeHtml(group.name)}分组，记录移回未分组" title="删除分组，保留记录">×</button>` : ""}
+      </div>
+      <div class="bookmark-company-grid">${group.cards.map((bookmark) => `<button class="bookmark-company-card" type="button" draggable="true" data-group-record="${escapeHtml(bookmark.id)}" title="点击编辑，拖动到分组" aria-haspopup="dialog">${escapeHtml(bookmark.company || "未命名公司")}</button>`).join("")}</div>
+      ${group.cards.length ? "" : '<p class="bookmark-assignment-empty">把公司卡片拖到这里</p>'}
+    </section>`).join("")}</div>`;
+  observeBookmarkGroupMasonry();
+}
+
+// 未分组占满顶行；自定义组按保存顺序依次落到当前最短列。
+function calculateBookmarkGroupMasonry(width, heights) {
+  const gap = 16;
+  const columns = Math.max(1, Math.floor((width + gap) / (320 + gap)));
+  const cardWidth = (width - gap * (columns - 1)) / columns;
+  const positions = heights.length ? [{ left: 0, top: 0, width }] : [];
+  const bottoms = Array(columns).fill((heights[0] || 0) + gap);
+  heights.slice(1).forEach((height) => {
+    const column = bottoms.indexOf(Math.min(...bottoms));
+    positions.push({ left: column * (cardWidth + gap), top: bottoms[column], width: cardWidth });
+    bottoms[column] += height + gap;
+  });
+  return { positions, height: heights.length > 1 ? Math.max(...bottoms) - gap : heights[0] || 0 };
+}
+
+function layoutBookmarkGroupMasonry() {
+  const container = bookmarkGroupRecords.querySelector(".bookmark-assignment-grid");
+  if (!container || !container.clientWidth) return;
+  const width = container.clientWidth;
+  const cards = [...container.querySelectorAll(".bookmark-assignment-group")];
+  container.classList.add("is-masonry-positioned");
+  // 先设置宽度，再测量自然高度，确保公司名换行和内联改名都计入高度。
+  const widths = calculateBookmarkGroupMasonry(width, cards.map(() => 0)).positions;
+  const setStyle = (element, name, value) => {
+    const next = `${value}px`;
+    if (element.style[name] !== next) element.style[name] = next;
+  };
+  cards.forEach((card, index) => setStyle(card, "width", widths[index].width));
+  const layout = calculateBookmarkGroupMasonry(width, cards.map((card) => card.getBoundingClientRect().height));
+  cards.forEach((card, index) => {
+    setStyle(card, "left", layout.positions[index].left);
+    setStyle(card, "top", layout.positions[index].top);
+  });
+  setStyle(container, "height", layout.height);
+}
+
+function scheduleBookmarkGroupMasonry() {
+  if (bookmarkGroupMasonryFrame) return;
+  bookmarkGroupMasonryFrame = window.requestAnimationFrame(() => {
+    bookmarkGroupMasonryFrame = 0;
+    layoutBookmarkGroupMasonry();
+  });
+}
+
+function observeBookmarkGroupMasonry() {
+  bookmarkGroupMasonryObserver?.disconnect();
+  if (bookmarkGroupMasonryFrame) {
+    window.cancelAnimationFrame(bookmarkGroupMasonryFrame);
+    bookmarkGroupMasonryFrame = 0;
+  }
+  const container = bookmarkGroupRecords.querySelector(".bookmark-assignment-grid");
+  if (!container) return;
+  layoutBookmarkGroupMasonry();
+  if (typeof ResizeObserver === "function") {
+    bookmarkGroupMasonryObserver = new ResizeObserver(scheduleBookmarkGroupMasonry);
+    bookmarkGroupMasonryObserver.observe(container);
+    container.querySelectorAll(".bookmark-assignment-group").forEach((card) => bookmarkGroupMasonryObserver.observe(card));
+  }
+}
+
+function clearGroupDragState() {
+  draggedGroupRecordId = "";
+  draggedBookmarkGroupId = "";
+  groupDragTarget?.classList.remove("is-drag-over");
+  groupDragTarget?.classList.remove("is-sort-before", "is-sort-after");
+  groupDragTarget = null;
+  bookmarkGroupRecords.querySelectorAll(".is-dragging").forEach((card) => card.classList.remove("is-dragging"));
+}
+
+function closeBookmarkGroupRename() {
+  const id = renamingBookmarkGroupId;
+  renamingBookmarkGroupId = "";
+  renderBookmarkGroupRecords();
+  [...bookmarkGroupRecords.querySelectorAll("[data-group-title]")].find((button) => button.dataset.groupTitle === id)?.focus();
+}
+
+function bookmarkGroupSortAfter(target, event) {
+  const rect = target.getBoundingClientRect();
+  return event.clientX >= rect.left + rect.width / 2;
+}
+
+function finishGroupDrag() {
+  clearGroupDragState();
+  // 原生拖动结束后可能紧接着产生点击，避免误开编辑面板。
+  window.setTimeout(() => { suppressGroupCardClick = false; }, 0);
+}
+
+function renderBookmarkGroups(cards, scope) {
+  const board = scope !== "list";
+  return groupBookmarks(cards, bookmarkGroups, { includeEmpty: board }).map((group, index) => {
+    const panelId = `bookmark-group-${scope}-${index}`;
+    const heading = group.id
+      ? `<button class="bookmark-group-toggle" type="button" data-group-toggle="${escapeHtml(group.id)}" aria-expanded="${!group.collapsed}" aria-controls="${panelId}"><span aria-hidden="true">${group.collapsed ? "▸" : "▾"}</span><i class="bookmark-group-swatch" aria-hidden="true"></i><span class="bookmark-group-title">${escapeHtml(group.name)}</span><b>${group.cards.length}</b></button>`
+      : `<div class="bookmark-group-toggle"><span class="bookmark-group-title">未分组</span><b>${group.cards.length}</b></div>`;
+    const content = group.collapsed ? "" : group.cards.length
+      ? board ? group.cards.map(renderCard).join("") : renderListTable(group.cards)
+      : '<div class="bookmark-group-empty">暂无记录</div>';
+    return `<section class="bookmark-card-group" data-group-color="${group.id ? bookmarkGroupColor(group) : "slate"}" aria-label="${escapeHtml(group.name)}分组，${group.cards.length}条记录">${heading}<div class="bookmark-group-body" id="${panelId}"${group.collapsed ? " hidden" : ""}>${content}</div></section>`;
+  }).join("");
+}
+
+// 串行保存快速连续操作；写入成功后才更新界面，失败时保留原有分组。
+function updateBookmarkGroups(update, notice = "", updateRecords = null) {
+  bookmarkGroupSaveQueue = bookmarkGroupSaveQueue.then(async () => {
+    bookmarkGroupsSaving = true;
+    try {
+      const next = update(bookmarkGroups);
+      const nextRecords = updateRecords ? updateRecords(bookmarks) : bookmarks;
+      if (next === bookmarkGroups && nextRecords === bookmarks) return true;
+      if (updateRecords) await saveBookmarkBoardState(nextRecords);
+      else await saveBookmarkGroups(next);
+      bookmarkGroups = next;
+      if (updateRecords) bookmarks = nextRecords;
+      renderBookmarks();
+      if (notice) setBookmarkMessage(notice);
+      return true;
+    } catch (error) {
+      setBookmarkMessage(`${updateRecords ? "进度" : "分组"}保存失败：${error.message}`, true);
+      return false;
+    } finally {
+      bookmarkGroupsSaving = false;
+    }
+  });
+  return bookmarkGroupSaveQueue;
+}
+
+function moveBookmarkToGroup(id, groupId) {
+  return updateBookmarkGroups((groups) => {
+    if (!bookmarks.some((bookmark) => bookmark.id === id)) throw new Error("记录已不存在，请刷新后重试。");
+    const current = groups.find((group) => group.bookmarkIds.includes(id))?.id || "";
+    return current === groupId ? groups : assignBookmarkGroup(groups, id, groupId);
+  }, "已更新所属分组");
+}
+
 function renderBoardColumn(option, cards) {
   return `
     <section class="board-col" data-drop-stage="${escapeHtml(option.value)}" aria-label="${escapeHtml(option.label)}阶段">
       <header class="board-col-head">${escapeHtml(option.label)}<b>${cards.length}</b></header>
-      <div class="board-col-body">${cards.map(renderCard).join("")}</div>
+      <div class="board-col-body">${renderBookmarkGroups(cards, option.value)}</div>
     </section>`;
 }
 
 function renderListTable(cards) {
   const rows = cards.map((bookmark) => {
     const company = bookmark.company || "未命名公司";
-    const title = bookmark.position || company;
     const date = new Date(bookmark.createdAt).toLocaleDateString("zh-CN");
     return `
       <tr class="tracker-row" data-id="${escapeHtml(bookmark.id)}">
-        <td><div class="list-cell"><span class="stage-avatar">${escapeHtml(company.charAt(0))}</span><div class="list-cell-text"><strong>${escapeHtml(title)}</strong>${bookmark.position ? `<span class="sub">${escapeHtml(company)}</span>` : ""}</div></div></td>
+        <td><div class="list-cell"><span class="stage-avatar" aria-hidden="true">${bookmarkIconMarkup(bookmark)}</span><div class="list-cell-text"><strong>${escapeHtml(company)}</strong>${bookmark.position ? `<span class="sub">${escapeHtml(bookmark.position)}</span>` : ""}</div></div></td>
         <td>${stageBadge(bookmark.stage)}</td>
         <td>${bookmarkTypeBadges(bookmark) || '<span class="list-muted">—</span>'}</td>
         <td class="list-muted">${escapeHtml(bookmark.location || "—")}</td>
@@ -1541,9 +2001,35 @@ function renderListTable(cards) {
   }).join("");
   return `
     <table class="tracker-table">
-      <thead><tr><th>职位 / 公司</th><th>阶段</th><th>分类</th><th>地点</th><th>投递时间</th><th>等待</th><th>操作</th></tr></thead>
+      <thead><tr><th>公司 / 岗位</th><th>阶段</th><th>分类</th><th>地点</th><th>投递时间</th><th>等待</th><th>操作</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
+}
+
+function offerWheatMarkup() {
+  return '<span class="offer-wheat" aria-hidden="true"></span>';
+}
+
+function renderOfferShowcase(cards) {
+  const wheat = offerWheatMarkup();
+  const content = cards.map((bookmark) => {
+    const company = bookmark.company || "未命名公司";
+    const phase = BOOKMARK_PHASE_OPTIONS.find((option) => option.value === bookmark.phase)?.label || "";
+    const date = new Date(bookmark.updatedAt).toLocaleDateString("zh-CN");
+    return `<article class="offer-award-card" data-offer-card data-id="${escapeHtml(bookmark.id)}">
+      <div class="offer-company-row">
+        <span class="stage-avatar" aria-hidden="true">${bookmarkIconMarkup(bookmark)}</span>
+        <div class="card-menu-wrap"><button class="stage-card-more" type="button" data-card-menu aria-label="更多操作">⋯</button>${cardMenuMarkup(bookmark)}</div>
+      </div>
+      <div class="offer-award-seal">${wheat}<div><span class="offer-company-name">${bookmark.url ? `<a class="stage-card-title-link" href="${escapeHtml(bookmark.url)}" target="_blank" rel="noopener noreferrer" draggable="false">${escapeHtml(company)}</a>` : escapeHtml(company)}</span><strong>已获录用</strong></div></div>
+      <h3 class="offer-position">${escapeHtml(bookmark.position || "岗位待补充")}</h3>
+      <div class="offer-details">${PIN_SVG}<span>${escapeHtml(bookmark.location || "地点待补充")}</span><span class="offer-phase">${escapeHtml(phase)}</span></div>
+      ${bookmarkTypeBadges(bookmark)}
+      ${bookmark.note ? '<span class="offer-note" title="此岗位有备注" aria-label="此岗位有备注">✎</span>' : ""}
+      <footer class="offer-card-foot"><span>更新于 ${escapeHtml(date)}</span><button type="button" data-bookmark-edit="${escapeHtml(bookmark.id)}">查看岗位 <span aria-hidden="true">↗</span></button></footer>
+    </article>`;
+  }).join("");
+  return `<header class="offer-showcase-head"><div><span class="offer-showcase-kicker">收获时刻</span><h2>我的 Offer</h2><p>已获得的岗位，值得好好珍藏。</p></div><span class="offer-showcase-total"><b>${cards.length}</b> 份 Offer</span></header>${cards.length ? `<div class="offer-award-grid">${content}</div>` : `<div class="offer-showcase-empty"><div class="offer-award-seal">${wheat}<div><span>OFFER</span></div></div><h3>暂未展示 Offer</h3><p>可调整筛选条件，或将已获录用的岗位移入这里。</p></div>`}`;
 }
 
 function bookmarkDateRange() {
@@ -2141,12 +2627,93 @@ function eventPathContains(event, element) {
   return Boolean(event.target && element.contains?.(event.target));
 }
 
+let bookmarkPhaseTransition = null;
+let bookmarkPhaseTransitionId = 0;
+let bookmarkPhaseTransitionTarget = "";
+
+function clearBookmarkPhaseTransitionStyles() {
+  ["--offer-transition-x", "--offer-transition-y", "--offer-transition-radius"].forEach((name) => {
+    document.documentElement.style.removeProperty(name);
+  });
+}
+
+function cancelBookmarkPhaseTransition() {
+  bookmarkPhaseTransitionId += 1;
+  bookmarkPhaseTransition?.skipTransition();
+  bookmarkPhaseTransition = null;
+  bookmarkPhaseTransitionTarget = "";
+  clearBookmarkPhaseTransitionStyles();
+}
+
+function switchBookmarkPhase(phaseTab) {
+  const phase = phaseTab.dataset.phaseTab;
+  if (phase === bookmarkPhaseTransitionTarget && bookmarkPhaseTransition) return;
+  if (phase === bookmarkPhase && !bookmarkPhaseTransition) return;
+  const fromOffer = bookmarkPhase === "offer";
+  const enteringOffer = phase === "offer";
+  cancelBookmarkPhaseTransition();
+  const transitionId = bookmarkPhaseTransitionId;
+  let applied = false;
+  const update = () => {
+    // 被后一次切换取代的快照回调不能重新打开Offer页。
+    if (applied || transitionId !== bookmarkPhaseTransitionId) return;
+    applied = true;
+    bookmarkPhase = phase;
+    bookmarkView.querySelectorAll("[data-phase-tab]").forEach((tab) => {
+      const active = tab.dataset.phaseTab === phase;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-pressed", String(active));
+    });
+    renderBookmarks();
+  };
+  if ((!enteringOffer && !fromOffer) || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    || !document.startViewTransition
+    || !globalThis.CSS?.supports?.("selector(:active-view-transition-type(offer-reveal))")) {
+    update();
+    return;
+  }
+  const rect = phaseTab.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  // 在原生快照创建前准备圆心/半径，CSS从首帧裁切，避免先显示整页再挂动画。
+  const style = document.documentElement.style;
+  style.setProperty("--offer-transition-x", `${x}px`);
+  style.setProperty("--offer-transition-y", `${y}px`);
+  style.setProperty("--offer-transition-radius", `${radius}px`);
+  let transition;
+  try {
+    transition = document.startViewTransition({ update, types: [enteringOffer ? "offer-reveal" : "offer-conceal"] });
+    bookmarkPhaseTransition = transition;
+    bookmarkPhaseTransitionTarget = phase;
+  } catch {
+    clearBookmarkPhaseTransitionStyles();
+    update();
+    return;
+  }
+  transition.ready.catch(() => {
+    if (transitionId !== bookmarkPhaseTransitionId) return;
+    transition.skipTransition();
+    update();
+  });
+  return transition.finished.catch(() => {}).finally(() => {
+    if (bookmarkPhaseTransition === transition) {
+      bookmarkPhaseTransition = null;
+      bookmarkPhaseTransitionTarget = "";
+      clearBookmarkPhaseTransitionStyles();
+    }
+  });
+}
+
+function bookmarkMatchesTab(bookmark, tab) {
+  return tab === "offer" ? bookmark.stage === "offer" : bookmark.stage !== "offer" && bookmark.phase === tab;
+}
+
 function getVisibleBookmarks() {
   const { from, to } = bookmarkDateRange();
-  return filterBookmarks(bookmarks, {
+  return filterBookmarks(bookmarks.filter((bookmark) => bookmarkMatchesTab(bookmark, bookmarkPhase)), {
     query: bookmarkSearch.value,
-    stage: bookmarkFilter.value,
-    phase: bookmarkPhase,
+    stage: bookmarkPhase === "offer" ? "" : bookmarkFilter.value,
     companyType: bookmarkCompanyTypeFilter.value,
     applicationType: bookmarkApplicationTypeFilter.value,
     from,
@@ -2179,15 +2746,37 @@ function exportVisibleBookmarks() {
 }
 
 function renderBookmarks() {
-  const phaseCount = bookmarks.filter((bookmark) => bookmark.phase === bookmarkPhase).length;
-  bookmarkCount.textContent = String(phaseCount);
+  renderBookmarkGroupManager();
+  const isOffer = bookmarkPhase === "offer";
+  bookmarkView.classList.toggle("is-offer-view", isOffer);
+  document.body.classList.toggle("offer-page-active", isOffer && !bookmarkView.hidden);
+  bookmarkCount.textContent = String(bookmarks.filter((bookmark) => bookmarkMatchesTab(bookmark, bookmarkPhase)).length);
+  bookmarkOfferCount.textContent = String(bookmarks.filter((bookmark) => bookmark.stage === "offer").length);
+  bookmarkOffers.hidden = !isOffer;
+  bookmarkBoardArea.hidden = isOffer || bookmarkViewMode !== "board";
+  bookmarkStagePicker.hidden = isOffer;
+  bookmarkViewModes.hidden = isOffer;
+  bookmarkFilter.hidden = isOffer;
+  bookmarkDragHint.hidden = isOffer || bookmarkViewMode !== "board";
   const visible = getVisibleBookmarks();
+  if (isOffer) bookmarkGroupingHint.hidden = true;
+  else renderBookmarkGroupingHint(visible);
   bookmarkResult.textContent = `${visible.length} 个结果`;
-  const stages = BOOKMARK_STAGE_OPTIONS.filter((option) => !bookmarkStageVisibility || bookmarkStageVisibility.has(option.value));
+  if (isOffer) {
+    bookmarkBoard.hidden = true;
+    bookmarkList.hidden = true;
+    bookmarkOffers.innerHTML = renderOfferShowcase(visible);
+    return;
+  }
+  // 隐藏页不保留重复的卡片菜单或图标请求。
+  bookmarkOffers.replaceChildren();
+  const stages = BOOKMARK_BOARD_STAGES.filter((option) => !bookmarkStageVisibility || bookmarkStageVisibility.has(option.value));
   stageVisibleCount.textContent = String(stages.length);
   if (bookmarkViewMode === "board") {
     bookmarkList.hidden = true;
     bookmarkBoard.hidden = false;
+    // 各阶段共用分组行高，包含始终显示的“未分组”行。
+    bookmarkBoard.style.setProperty("--bookmark-group-count", String(bookmarkGroups.length + 1));
     bookmarkBoard.innerHTML = stages
       .map((option) => renderBoardColumn(option, visible.filter((bookmark) => bookmark.stage === option.value)))
       .join("");
@@ -2195,9 +2784,16 @@ function renderBookmarks() {
   }
   bookmarkBoard.hidden = true;
   bookmarkList.hidden = false;
-  bookmarkList.innerHTML = visible.length ? renderListTable(visible) : (bookmarks.length
+  bookmarkList.innerHTML = visible.length ? (bookmarkGroups.length ? renderBookmarkGroups(visible, "list") : renderListTable(visible)) : (bookmarks.length
     ? '<div class="bookmarks-empty">没有匹配的投递记录，换个条件试试。</div>'
     : '<div class="bookmarks-empty">还没有投递记录。点右上角“添加申请”，或在招聘网页的悬浮窗里一键收藏当前公司。</div>');
+}
+
+function renderBookmarkGroupingHint(visible) {
+  const ungrouped = groupBookmarks(visible, bookmarkGroups).find((group) => !group.id)?.cards.length || 0;
+  bookmarkGroupingHint.hidden = ungrouped < 6;
+  bookmarkGroupingHint.querySelector("[data-grouping-hint-text]").textContent = ungrouped >= 6
+    ? `已有 ${ungrouped} 条记录未分组，可以尝试按行业、企业类型或关注程度建个组，让投递记录更清爽。` : "";
 }
 
 function setBookmarkEditorMessage(form, text, error = false) {
@@ -2531,9 +3127,15 @@ function closeBookmarkEditor({ render = false } = {}) {
   if (render) renderBookmarks();
 }
 
+function bookmarkDropTarget(target) {
+  const column = target.closest("[data-drop-stage]");
+  return column ? { element: column, stage: column.dataset.dropStage } : null;
+}
+
 function clearDragState() {
   draggedBookmarkId = "";
-  dragOverStage = "";
+  dragOverTarget = null;
+  bookmarkView.classList.remove("is-dragging-card");
   bookmarkView.querySelectorAll("[data-drag-card].is-dragging").forEach((card) => card.classList.remove("is-dragging"));
   bookmarkView.querySelectorAll("[data-drop-stage].is-drag-over").forEach((column) => column.classList.remove("is-drag-over"));
 }
@@ -2541,11 +3143,15 @@ function clearDragState() {
 async function moveBookmarkToStage(id, stage) {
   const bookmark = bookmarks.find((item) => item.id === id);
   const option = BOOKMARK_STAGE_OPTIONS.find((item) => item.value === stage);
-  if (!bookmark || !option || bookmark.stage === stage) return;
-  bookmarks = upsertBookmark(bookmarks, { ...bookmark, stage });
-  await saveBookmarks(bookmarks);
-  renderBookmarks();
-  setBookmarkMessage(`已将“${bookmark.company || "未命名公司"}”移到“${option.label}”`);
+  if (!bookmark || !option) return false;
+  return updateBookmarkGroups(
+    (groups) => groups,
+    `已将“${bookmark.company || "未命名公司"}”移到“${option.label}”，分组保持不变`,
+    (records) => {
+      const current = records.find((item) => item.id === id);
+      return current && current.stage !== stage ? upsertBookmark(records, { ...current, stage }) : records;
+    }
+  );
 }
 
 async function saveBookmarkFromForm() {
@@ -2580,6 +3186,7 @@ async function saveBookmarkFromForm() {
 function openBookmarkModal() {
   bookmarkModalTitle.textContent = "添加申请";
   bookmarkForm.reset();
+  if (bookmarkPhase === "offer") bookmarkStatus.value = "offer";
   setModalMessage("");
   bookmarkModal.hidden = false;
   bookmarkCompany.focus();
@@ -2589,7 +3196,7 @@ function closeBookmarkModal() {
   bookmarkModal.hidden = true;
 }
 
-const bookmarkStageMarkup = BOOKMARK_STAGE_OPTIONS
+const bookmarkStageMarkup = BOOKMARK_BOARD_STAGES
   .map((option) => `<option value="${option.value}">${escapeHtml(option.label)}</option>`)
   .join("");
 const bookmarkCompanyTypeMarkup = bookmarkTypeSelectMarkup(BOOKMARK_COMPANY_TYPE_OPTIONS, "");
@@ -2602,7 +3209,8 @@ bookmarkCompanyType.innerHTML = bookmarkCompanyTypeMarkup;
 bookmarkApplicationType.innerHTML = bookmarkApplicationTypeMarkup;
 bookmarkCompanyTypeFilter.innerHTML = `<option value="">全部企业类型</option>${bookmarkCompanyTypeMarkup.replace('<option value="">未设置</option>', '')}`;
 bookmarkApplicationTypeFilter.innerHTML = `<option value="">全部投递类型</option>${bookmarkApplicationTypeMarkup.replace('<option value="">未设置</option>', '')}`;
-stagePickerMenu.innerHTML = BOOKMARK_STAGE_OPTIONS
+document.querySelector("#bookmark-group-color").innerHTML = `<option value="">自动分配颜色</option>${bookmarkGroupColorOptions()}`;
+stagePickerMenu.innerHTML = BOOKMARK_BOARD_STAGES
   .map((option) => `<label><input type="checkbox" value="${option.value}" checked /><span>${escapeHtml(option.label)}</span></label>`)
   .join("");
 
@@ -2612,17 +3220,57 @@ function closeAllCardMenus() {
   });
 }
 
-bookmarkView.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const editForm = event.target.closest("[data-edit-form]");
-  if (editForm) {
-    void saveBookmarkEdit(editForm);
+bookmarkGroupsView.addEventListener("submit", (event) => {
+  const groupForm = event.target.closest("#bookmark-group-create, [data-group-rename]");
+  if (groupForm) {
+    event.preventDefault();
+    const name = groupForm.elements.groupName.value;
+    const id = groupForm.dataset.groupRename || "";
+    const color = groupForm.elements.groupColor?.value || "";
+    void updateBookmarkGroups((groups) => nameBookmarkGroup(groups, name, id, color), id ? "已更新分组名称和颜色" : "已创建分组").then((saved) => {
+      if (saved && !id) groupForm.reset();
+      if (saved && id && renamingBookmarkGroupId === id) closeBookmarkGroupRename();
+    });
     return;
   }
+});
+
+bookmarkEditDrawer.addEventListener("submit", (event) => {
+  const editForm = event.target.closest("[data-edit-form]");
+  if (!editForm) return;
+  event.preventDefault();
+  void saveBookmarkEdit(editForm);
+});
+bookmarkEditDrawer.addEventListener("click", (event) => {
+  if (event.target.closest("[data-edit-drawer-close]")) closeBookmarkEditor();
+});
+bookmarkEditDrawer.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeBookmarkEditor();
+  }
+});
+
+bookmarkView.addEventListener("submit", (event) => {
+  event.preventDefault();
   if (event.target === bookmarkForm) void saveBookmarkFromForm();
 });
 
 bookmarkView.addEventListener("click", (event) => {
+  if (event.target.closest("#bookmark-manage-groups, [data-grouping-hint-action]")) {
+    showView("groups");
+    document.querySelector("#bookmark-group-name").focus();
+    return;
+  }
+  const groupToggle = event.target.closest("[data-group-toggle]");
+  if (groupToggle) {
+    const id = groupToggle.dataset.groupToggle;
+    const container = groupToggle.closest("#bookmark-board, #bookmark-list");
+    void updateBookmarkGroups((groups) => groups.map((group) => group.id === id ? { ...group, collapsed: !group.collapsed } : group)).then(() => {
+      [...container.querySelectorAll("[data-group-toggle]")].find((button) => button.dataset.groupToggle === id)?.focus();
+    });
+    return;
+  }
   const moreButton = event.target.closest("[data-card-menu]");
   if (moreButton) {
     const menu = moreButton.parentElement.querySelector(".card-menu");
@@ -2640,10 +3288,6 @@ bookmarkView.addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-modal-close]")) {
     closeBookmarkModal();
-    return;
-  }
-  if (event.target.closest("[data-edit-drawer-close]")) {
-    closeBookmarkEditor();
     return;
   }
   if (event.target.closest("#bookmark-add")) {
@@ -2665,9 +3309,7 @@ bookmarkView.addEventListener("click", (event) => {
   }
   const phaseTab = event.target.closest("[data-phase-tab]");
   if (phaseTab) {
-    bookmarkPhase = phaseTab.dataset.phaseTab;
-    bookmarkView.querySelectorAll("[data-phase-tab]").forEach((tab) => tab.classList.toggle("active", tab === phaseTab));
-    renderBookmarks();
+    void switchBookmarkPhase(phaseTab);
     return;
   }
   const viewModeButton = event.target.closest("[data-viewmode]");
@@ -2682,13 +3324,23 @@ bookmarkView.addEventListener("click", (event) => {
     openBookmarkEditor(editButton.dataset.bookmarkEdit);
     return;
   }
-  const card = event.target.closest("[data-drag-card]");
-  if (card && !suppressCardClick && !event.target.closest("button, a, input, select, textarea")) {
+  const card = event.target.closest("[data-drag-card], [data-offer-card]");
+  if (card && !suppressCardClick && !event.target.closest("button, a, input, select, textarea, [data-card-drag-handle]")) {
     openBookmarkEditor(card.dataset.id);
     return;
   }
   closeAllCardMenus();
 });
+
+bookmarkView.addEventListener("error", (event) => {
+  if (event.target.matches?.("img.bookmark-favicon")) {
+    tryNextBookmarkFavicon(event.target);
+  }
+}, true);
+
+bookmarkView.addEventListener("load", (event) => {
+  if (event.target.matches?.("img.bookmark-favicon")) revealBookmarkFavicon(event.target);
+}, true);
 
 bookmarkView.addEventListener("dragstart", (event) => {
   const card = event.target.closest("[data-drag-card]");
@@ -2697,39 +3349,46 @@ bookmarkView.addEventListener("dragstart", (event) => {
   if (!bookmark) return;
   suppressCardClick = true;
   draggedBookmarkId = bookmark.id;
-  card.classList.add("is-dragging");
+  // 图标只是卡片内容；从任意可拖动区域起拖都预览整张卡片。
+  const rect = card.getBoundingClientRect();
+  event.dataTransfer.clearData();
   event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("application/x-offerrich-bookmark", bookmark.id);
   event.dataTransfer.setData("text/plain", bookmark.id);
+  event.dataTransfer.setDragImage(card,
+    Math.round(Math.max(0, Math.min(rect.width, event.clientX - rect.left))),
+    Math.round(Math.max(0, Math.min(rect.height, event.clientY - rect.top))));
+  card.classList.add("is-dragging");
+  bookmarkView.classList.add("is-dragging-card");
 });
 
 bookmarkView.addEventListener("dragover", (event) => {
-  const column = event.target.closest("[data-drop-stage]");
-  if (!column || !draggedBookmarkId || bookmarkViewMode !== "board") return;
+  const target = bookmarkDropTarget(event.target);
+  if (!target || bookmarkViewMode !== "board" || (!draggedBookmarkId && !Array.from(event.dataTransfer?.types || []).includes("application/x-offerrich-bookmark"))) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "move";
-  const stage = column.dataset.dropStage;
-  if (dragOverStage === stage) return;
-  bookmarkView.querySelectorAll("[data-drop-stage].is-drag-over").forEach((item) => item.classList.remove("is-drag-over"));
-  column.classList.add("is-drag-over");
-  dragOverStage = stage;
+  if (dragOverTarget === target.element) return;
+  dragOverTarget?.classList.remove("is-drag-over");
+  target.element.classList.add("is-drag-over");
+  dragOverTarget = target.element;
 });
 
 bookmarkView.addEventListener("dragleave", (event) => {
-  const column = event.target.closest("[data-drop-stage]");
-  if (!column || column.contains(event.relatedTarget)) return;
-  column.classList.remove("is-drag-over");
-  if (dragOverStage === column.dataset.dropStage) dragOverStage = "";
+  const target = bookmarkDropTarget(event.target);
+  if (!target || target.element.contains(event.relatedTarget)) return;
+  target.element.classList.remove("is-drag-over");
+  if (dragOverTarget === target.element) dragOverTarget = null;
 });
 
 bookmarkView.addEventListener("drop", (event) => {
-  const column = event.target.closest("[data-drop-stage]");
-  if (!column || !draggedBookmarkId || bookmarkViewMode !== "board") return;
+  const target = bookmarkDropTarget(event.target);
+  if (!target || bookmarkViewMode !== "board") return;
+  const id = draggedBookmarkId || event.dataTransfer?.getData("application/x-offerrich-bookmark");
+  if (!id || !bookmarks.some((bookmark) => bookmark.id === id)) return;
   event.preventDefault();
-  const id = draggedBookmarkId || event.dataTransfer.getData("text/plain");
-  const stage = column.dataset.dropStage;
   clearDragState();
   window.setTimeout(() => { suppressCardClick = false; }, 0);
-  void moveBookmarkToStage(id, stage);
+  void moveBookmarkToStage(id, target.stage);
 });
 
 bookmarkView.addEventListener("dragend", () => {
@@ -2768,10 +3427,6 @@ bookmarkView.addEventListener("keydown", (event) => {
     closeBookmarkModal();
     return;
   }
-  if (!bookmarkEditDrawer.hidden) {
-    closeBookmarkEditor();
-    return;
-  }
   closeAllCardMenus();
 });
 
@@ -2795,23 +3450,128 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", () => {
+  scheduleBookmarkGroupMasonry();
   if (resumeDatePicker) alignDatePicker(resumeDatePicker.picker, resumeDatePicker.container);
   if (resumeDayPicker) alignDatePicker(resumeDayPicker.picker, resumeDayPicker.container);
 });
 
 bookmarkSearch.addEventListener("input", renderBookmarks);
+bookmarkGroupSearch.addEventListener("input", renderBookmarkGroupRecords);
+bookmarkGroupsView.addEventListener("click", (event) => {
+  if (event.target.closest("[data-group-return]")) {
+    clearGroupDragState();
+    showView("bookmarks");
+    document.querySelector("#bookmark-manage-groups").focus();
+    return;
+  }
+  const record = event.target.closest("[data-group-record]");
+  if (record) {
+    if (!suppressGroupCardClick) openBookmarkEditor(record.dataset.groupRecord);
+    return;
+  }
+  const title = event.target.closest("[data-group-title]");
+  if (title) {
+    if (suppressGroupCardClick) return;
+    renamingBookmarkGroupId = title.dataset.groupTitle;
+    renderBookmarkGroupRecords();
+    const form = [...bookmarkGroupRecords.querySelectorAll("[data-group-rename]")].find((item) => item.dataset.groupRename === renamingBookmarkGroupId);
+    form?.elements.groupName.focus();
+    form?.elements.groupName.select();
+    return;
+  }
+  if (event.target.closest("[data-group-rename-cancel]")) {
+    closeBookmarkGroupRename();
+    return;
+  }
+  const deleteGroup = event.target.closest("[data-group-delete]");
+  if (!deleteGroup) return;
+  const id = deleteGroup.dataset.groupDelete;
+  const group = bookmarkGroups.find((item) => item.id === id);
+  if (group && window.confirm(`删除“${group.name}”分组？组内记录会回到未分组，投递记录不会删除。`)) {
+    void updateBookmarkGroups((groups) => groups.filter((item) => item.id !== id), "已删除分组，记录已移回未分组");
+  }
+});
+// 换组拖动只属于独立设置页，使用与投递看板不同的载荷类型。
+bookmarkGroupsView.addEventListener("dragstart", (event) => {
+  const card = event.target.closest("[data-group-record]");
+  const group = card ? null : event.target.closest("[data-group-sort]");
+  if (!card && !group) return;
+  if (group && event.target.closest("input, select, textarea, form, [data-group-delete]")) {
+    event.preventDefault();
+    return;
+  }
+  if (card && !bookmarks.some((record) => record.id === card.dataset.groupRecord)) return;
+  if (group && !bookmarkGroups.some((item) => item.id === group.dataset.groupSort)) return;
+  suppressGroupCardClick = true;
+  draggedGroupRecordId = card?.dataset.groupRecord || "";
+  draggedBookmarkGroupId = group?.dataset.groupSort || "";
+  (card || group).classList.add("is-dragging");
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(group ? "application/x-offerrich-group-order" : "application/x-offerrich-group-record", draggedBookmarkGroupId || draggedGroupRecordId);
+  }
+});
+bookmarkGroupsView.addEventListener("dragover", (event) => {
+  const target = event.target.closest("[data-group-target]");
+  const types = Array.from(event.dataTransfer?.types || []);
+  const sorting = Boolean(draggedBookmarkGroupId || types.includes("application/x-offerrich-group-order"));
+  if (!target || (sorting ? !target.dataset.groupTarget || target.dataset.groupTarget === draggedBookmarkGroupId : !draggedGroupRecordId && !types.includes("application/x-offerrich-group-record"))) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  if (groupDragTarget !== target) {
+    groupDragTarget?.classList.remove("is-drag-over");
+    groupDragTarget?.classList.remove("is-sort-before", "is-sort-after");
+    groupDragTarget = target;
+  }
+  if (sorting) {
+    const after = bookmarkGroupSortAfter(target, event);
+    target.classList.remove("is-sort-before", "is-sort-after");
+    target.classList.add(after ? "is-sort-after" : "is-sort-before");
+  } else target.classList.add("is-drag-over");
+});
+bookmarkGroupsView.addEventListener("dragleave", (event) => {
+  if (groupDragTarget && !groupDragTarget.contains(event.relatedTarget)) {
+    groupDragTarget.classList.remove("is-drag-over");
+    groupDragTarget.classList.remove("is-sort-before", "is-sort-after");
+    groupDragTarget = null;
+  }
+});
+bookmarkGroupsView.addEventListener("drop", (event) => {
+  const target = event.target.closest("[data-group-target]");
+  const groupId = draggedBookmarkGroupId || event.dataTransfer?.getData("application/x-offerrich-group-order");
+  if (groupId) {
+    if (!target?.dataset.groupTarget) return;
+    event.preventDefault();
+    const after = bookmarkGroupSortAfter(target, event);
+    finishGroupDrag();
+    void updateBookmarkGroups((groups) => reorderBookmarkGroups(groups, groupId, target.dataset.groupTarget, after), "已更新分组顺序");
+    return;
+  }
+  const id = draggedGroupRecordId || event.dataTransfer?.getData("application/x-offerrich-group-record");
+  if (!target || !id) return;
+  event.preventDefault();
+  finishGroupDrag();
+  void moveBookmarkToGroup(id, target.dataset.groupTarget);
+});
+bookmarkGroupsView.addEventListener("dragend", finishGroupDrag);
+bookmarkGroupsView.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && event.target.closest(".bookmark-group-title-form")) {
+    event.preventDefault();
+    closeBookmarkGroupRename();
+  }
+});
 bookmarkFilter.addEventListener("change", renderBookmarks);
 bookmarkCompanyTypeFilter.addEventListener("change", renderBookmarks);
 bookmarkApplicationTypeFilter.addEventListener("change", renderBookmarks);
 stagePickerMenu.addEventListener("change", () => {
   const checked = [...stagePickerMenu.querySelectorAll("input:checked")].map((input) => input.value);
-  bookmarkStageVisibility = checked.length === BOOKMARK_STAGE_OPTIONS.length ? null : new Set(checked);
+  bookmarkStageVisibility = checked.length === BOOKMARK_BOARD_STAGES.length ? null : new Set(checked);
   renderBookmarks();
 });
 
 async function boot() {
-  const [storedLibrary, storedProfile, storedAttachments, aiConfig, storedBookmarks, pendingUpdateLog] = await Promise.all([
-    loadResumeLibrary(), loadProfile(), loadAttachments(), loadAiConfig(), loadBookmarks(), loadPendingUpdateLog()
+  const [storedLibrary, storedProfile, storedAttachments, aiConfig, storedBookmarks, pendingUpdateLog, storedBookmarkGroups] = await Promise.all([
+    loadResumeLibrary(), loadProfile(), loadAttachments(), loadAiConfig(), loadBookmarks(), loadPendingUpdateLog(), loadBookmarkGroups()
   ]);
   // 旧版本只有一份 `offerResumeProfile`，升级后迁移成简历清单中的「我的简历」，
   // 已填写的资料原样保留；这里不主动改写快照键，未保存过资料的新用户仍然是“没有简历资料”。
@@ -2823,6 +3583,7 @@ async function boot() {
   state = mergeStoredState(getActiveResume(resumeLibrary)?.profile);
   Object.keys(ATTACHMENT_DEFINITIONS).forEach((kind) => renderAttachment(kind, storedAttachments[kind]));
   bookmarks = storedBookmarks;
+  bookmarkGroups = storedBookmarkGroups;
   const jevConfig = aiConfig?.provider === "jev" ? aiConfig : null;
   storedAiAccessToken = jevConfig?.accessToken || "";
   aiEnabled.checked = Boolean(jevConfig?.enabled);
@@ -2839,10 +3600,11 @@ async function boot() {
     savedView = localStorage.getItem(VIEW_STORAGE_KEY) || "resume";
   } catch {}
   const hashView = window.location.hash.replace(/^#/, "");
-  showView(["bookmarks", "resume", "visualization", "updates", "about"].includes(hashView) ? hashView : savedView);
+  showView(["bookmarks", "groups", "resume", "visualization", "workbench", "updates", "about"].includes(hashView) ? hashView : savedView);
   syncSaveStatusIdle();
   syncBackToTop();
   if (pendingUpdateLog) showUpdateLog(pendingUpdateLog);
+  checkBookmarkFaviconPermission();
 }
 
 const BACK_TO_TOP_THRESHOLD = 420;

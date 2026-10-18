@@ -468,6 +468,26 @@ test("下拉选项的内部数值和显示文字分别匹配，地区后缀可�
   assert.equal(valueMatches("邯郸市", 0, "邯郸"), true);
   assert.equal(valueMatches("河北省", 0, "河南"), false);
 });
+test("家庭称谓和亲子关系用语双向对应，父母及子女身份不混用", () => {
+  for (const group of [["父亲", "爸爸", "父子"], ["母亲", "妈妈", "母子"]]) {
+    for (const left of group) for (const right of group) assert.equal(valueMatches(left, right), true);
+  }
+  for (const other of ["母亲", "母子", "儿子", "女儿", "继父", "父女", "父母"]) {
+    assert.equal(valueMatches("父亲", other), false);
+    assert.equal(valueMatches(other, "父亲"), false);
+  }
+  for (const other of ["父亲", "父子", "儿子", "女儿", "继母", "母女"]) assert.equal(valueMatches("母亲", other), false);
+});
+test("家庭成员的称谓标题和亲属关系标题匹配原始资料值", () => {
+  const entries = buildProfileEntries({ familyMember: [{ name: "测试成员", relationship: "父亲" }] }, RESUME_SCHEMA);
+  for (const label of ["称谓", "成员称谓", "亲属关系", "家庭关系", "与本人关系"]) {
+    const fields = [target(100, { label: "姓名", sectionContext: "家庭成员" }),
+      target(200, { label, sectionContext: "家庭成员", controlType: "select" })];
+    const matches = matchEntriesToTargets(entries, fields);
+    assert.equal(matches.find(match => match.entry.fieldId === "relationship")?.entry.value, "父亲");
+    assert.equal(matchEntryForTitle(entries, label, "家庭成员")?.entry.fieldId, "relationship");
+  }
+});
 
 test("网页标题匹配资料项，并用分区上下文消除同名歧义", () => {
   const profile = blankProfile();

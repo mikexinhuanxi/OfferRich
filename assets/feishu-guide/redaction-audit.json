@@ -1,0 +1,90 @@
+{
+  "date": "2026-10-15",
+  "image_count": 16,
+  "review": "All 16 edited screenshots visually inspected; member avatar and tenant subtitles corrected where necessary.",
+  "metadata": "EXIF, XMP, C2PA, IPTC and comment segments stripped after JPEG export; original pixel dimensions verified.",
+  "ocr": "Apple Vision OCR unavailable in this execution environment (nilError); no automated OCR privacy guarantee is claimed.",
+  "page_links": "All 16 thumbnail buttons show the same redacted JPEG with its privacy version parameter in the current-page native dialog; no image anchor opens a tab.",
+  "files": [
+    {
+      "file": "01-app-credentials.jpg",
+      "bytes": 184934,
+      "sha256": "5a211fa4bd4253006065ba2e2cfb0cb17b9187985699e6e416b8d14e10488501"
+    },
+    {
+      "file": "08-permission-import-menu.jpg",
+      "bytes": 251085,
+      "sha256": "b978f28063c2af444113861eb557e590f93c1a9ddff18c651b396f2a1d10d705"
+    },
+    {
+      "file": "09-permission-import-dialog.jpg",
+      "bytes": 190250,
+      "sha256": "54074c0ec5af6fc4355fb079003693a31b59f458cc96a68d0d23f53ebf692286"
+    },
+    {
+      "file": "02-required-permission.jpg",
+      "bytes": 224175,
+      "sha256": "13b55576e610d23ea933e8bd07e01fbfd345b2fc2722a3879b2d879df0c33023"
+    },
+    {
+      "file": "03-app-published.jpg",
+      "bytes": 181951,
+      "sha256": "32c73e08c278f4e3abd2556deb9528cdc2d793ba3381a9ed9dd317b8e3557fed"
+    },
+    {
+      "file": "04-document-app-menu.jpg",
+      "bytes": 194041,
+      "sha256": "61ba001f0b3b668cbf68fbbc8740d17c7782bae2cee0c34fa4f562ab94a9fd1b"
+    },
+    {
+      "file": "05-document-app-search.jpg",
+      "bytes": 145747,
+      "sha256": "dde45bf49b2ae0315007935d7784ad1d315afe599173cc778f4a584ffdc74107"
+    },
+    {
+      "file": "06-document-app-edit.jpg",
+      "bytes": 151703,
+      "sha256": "77f5cbc833fad8f0c1551edda6599830c40d0e6b8d4daf75d9bca886f0686af1"
+    },
+    {
+      "file": "07-document-app-added.jpg",
+      "bytes": 141622,
+      "sha256": "da51cbb78035d9dbb799a1d22fe491cabceb9fbe9ae74598e012ee9065014d46"
+    },
+    {
+      "file": "10-document-app-permissions.jpg",
+      "bytes": 152548,
+      "sha256": "125cc4017e87cd2a6aff45e99a2bf7a77bfb3908a5e7fa10cbcd5bec7b00c458"
+    },
+    {
+      "file": "11-document-app-managed.jpg",
+      "bytes": 148204,
+      "sha256": "0a0aef3cfdcc252956aa833241eb4d7863a4e211310f3e67e41009d83ed26bee"
+    },
+    {
+      "file": "12-invitee-published.jpg",
+      "bytes": 589935,
+      "sha256": "7cb9db3fdb52b045e4a97980f406ff81017b5cf8f5b516d538254183354c0f98"
+    },
+    {
+      "file": "13-invitee-search-own-app.jpg",
+      "bytes": 517128,
+      "sha256": "59e9c8cd482d8efabdadc33bab76e994b1f9891ce1870eb691119b4da8b3d7b3"
+    },
+    {
+      "file": "14-invitee-app-edit-confirm.jpg",
+      "bytes": 505157,
+      "sha256": "2e26828fb6ed45fdc8d9bef61b06c7eab26fe63e9641f5d2488534dbdb1f156a"
+    },
+    {
+      "file": "15-invitee-app-added.jpg",
+      "bytes": 503101,
+      "sha256": "aa2f87a0efdcb4a2a8f439f2becaa5cf1515d7879c75cd88a570ed004996b393"
+    },
+    {
+      "file": "16-account-policy-denied.jpg",
+      "bytes": 726520,
+      "sha256": "dc0c21fecf7dab183cdd2654f6b960fbce8e912d8974883ed5fe6b0d82941619"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.15.1";
+const FLOATING_UI_VERSION = "1.25.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -30,6 +30,9 @@ const {
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,
+  loadBookmarkGroups,
+  assignBookmarkGroup,
+  saveBookmarkBoardState,
   removeBookmark: removeStoredBookmark,
   saveBookmarks,
   detectCompanyFromPageData,
@@ -51,6 +54,8 @@ let pickingSection = false;
 let selectedPageSection = null;
 let sectionHighlightCleanup = () => {};
 let bookmarks = [];
+let bookmarkGroups = [];
+let bookmarkSaving = false;
 let editingBookmarkId = "";
 let bookmarkSearch = "";
 let bookmarkStatusFilter = "";
@@ -255,7 +260,7 @@ async function handleDiagnosticAction(event) {
 
 function applyStatus(status) {
   if (!status || !root) return;
-  root.querySelectorAll("[data-status]").forEach(node => { node.textContent = statusLabels(status.status); });
+  root.querySelectorAll("[data-status]").forEach(node => { node.textContent = status.dialogRun?.awaitingClose && status.status !== "paused" ? "等待检查并保存" : statusLabels(status.status); });
   root.querySelectorAll("[data-status-dot]").forEach(node => { node.className = "status-dot " + status.status; });
   root.querySelectorAll("[data-progress]").forEach(node => { node.textContent = (status.processed || 0) + " / " + (status.total || 0); });
   root.querySelectorAll("[data-progress-bar]").forEach(node => { node.style.width = status.total
@@ -277,7 +282,8 @@ function applyStatus(status) {
   root.querySelector("[data-pick-section]").disabled = workflowActive;
   root.querySelector("[data-source-section]").disabled = workflowActive;
   root.querySelector("[data-source-record]").disabled = workflowActive;
-  root.querySelector("[data-section-run]").textContent = status.sectionRun ? `${status.sectionRun.pageTitle} → ${status.sectionRun.resumeTitle}` : "";
+  root.querySelector("[data-section-run]").textContent = status.sectionRun ? `${status.sectionRun.pageTitle} → ${status.sectionRun.resumeTitle}`
+    + (status.sectionRun.recordIndex !== undefined ? ` · 第 ${status.sectionRun.recordIndex + 1} 条记录` : "") : "";
   const unused = status.sectionRun ? (status.unusedEntries || []) : [];
   root.querySelector("[data-section-unused]").textContent = unused.length ? `本分区未使用 ${unused.length} 项：` + unused.map(entry => `第 ${entry.itemIndex + 1} 条 · ${entry.label}`).join("、") + "。可能缺少网页控件、保留了已有值或尚未打开下一条；可切换到手动填写补充。" : "";
   root.querySelectorAll("[data-pause]").forEach(node => { node.disabled = !fillingActive; });
@@ -285,6 +291,8 @@ function applyStatus(status) {
   root.querySelectorAll("[data-pause]").forEach(node => { node.textContent = status.status === "paused" ? "继续" : "暂停"; });
   if (startError && !workflowActive) {
     setMessage(startError, true);
+  } else if (status.dialogRun?.awaitingClose) {
+    setMessage("请检查当前弹窗并自行点击网页确定；弹窗关闭后继续下一条。暂停可阻止继续，停止可结束本轮。");
   } else if (status.status === "reviewing") {
     setMessage(REVIEW_NOTICE);
   } else if (status.status === "stopped") {
@@ -549,7 +557,7 @@ function renderSourceRecords() {
   const select = root.querySelector("[data-source-record]");
   const indexes = [...new Set(buildProfileEntries(profile, RESUME_SCHEMA).filter(entry => entry.sectionId === section?.id && !entry.skipAutoFill)
     .map(entry => Number(entry.key.split(".")[1])))];
-  select.innerHTML = '<option value="">全部可匹配记录</option>' + indexes.map(index => `<option value="${index}">第 ${index + 1} 条记录</option>`).join("");
+  select.innerHTML = '<option value="">自动匹配（单条表单接着填下一条）</option>' + indexes.map(index => `<option value="${index}">第 ${index + 1} 条记录</option>`).join("");
   root.querySelector("[data-record-choice]").hidden = !section?.repeatable;
 }
 function interceptSectionPointer(event) {
@@ -834,6 +842,7 @@ function renderBookmarks() {
       '<div class="bm-top"><strong>', escapeHtml(bookmark.company || "未命名公司"), '</strong>', bookmarkStageBadge(bookmark.stage), '</div>',
       bookmark.position ? '<div class="bm-sub">投递岗位：' + escapeHtml(bookmark.position) + '</div>' : "",
       bookmarkTypeBadges(bookmark),
+      '<div class="bm-sub">分组：' + escapeHtml(bookmarkGroups.find((group) => group.bookmarkIds.includes(bookmark.id))?.name || "未分组") + '</div>',
       '<div class="bm-meta">', escapeHtml(date), host ? ' · ' + escapeHtml(host) : "", '</div>',
       bookmark.note ? '<div class="bm-note">' + escapeHtml(bookmark.note) + '</div>' : "",
       '<div class="bm-actions">',
@@ -845,7 +854,16 @@ function renderBookmarks() {
   }).join("");
 }
 
+function renderBookmarkGroupSelect(selectedId = "") {
+  const select = root.querySelector("[data-bm-group]");
+  select.innerHTML = '<option value="">未分组</option>' + bookmarkGroups.map((group) =>
+    '<option value="' + escapeHtml(group.id) + '">' + escapeHtml(group.name) + '</option>'
+  ).join("");
+  select.value = bookmarkGroups.some((group) => group.id === selectedId) ? selectedId : "";
+}
+
 function setBookmarkForm(bookmark = {}) {
+  renderBookmarkGroupSelect(bookmarkGroups.find((group) => group.bookmarkIds.includes(bookmark.id))?.id || "");
   root.querySelector("[data-bm-company]").value = bookmark.company || "";
   root.querySelector("[data-bm-position]").value = bookmark.position || "";
   root.querySelector("[data-bm-status]").value = BOOKMARK_STAGE_OPTIONS.some((option) => option.value === bookmark.stage)
@@ -864,8 +882,17 @@ function syncBookmarkFormMode() {
 }
 
 async function refreshBookmarks() {
-  bookmarks = await loadBookmarks();
-  renderBookmarks();
+  if (bookmarkSaving) return;
+  try {
+    const [list, groups] = await Promise.all([loadBookmarks(), loadBookmarkGroups()]);
+    if (bookmarkSaving) return;
+    bookmarks = list;
+    bookmarkGroups = groups;
+    renderBookmarkGroupSelect(root.querySelector("[data-bm-group]").value);
+    renderBookmarks();
+  } catch (error) {
+    setMessage("读取投递记录或分组失败：" + error.message, true);
+  }
 }
 
 async function prepareBookmarksPanel() {
@@ -876,7 +903,9 @@ async function prepareBookmarksPanel() {
   await refreshBookmarks();
 }
 
-function saveBookmarkFromForm() {
+async function saveBookmarkFromForm() {
+  if (bookmarkSaving) return;
+  const selectedGroupId = root.querySelector("[data-bm-group]").value;
   const values = {
     id: editingBookmarkId,
     company: root.querySelector("[data-bm-company]").value.trim(),
@@ -891,23 +920,42 @@ function saveBookmarkFromForm() {
     setMessage("请先填写公司名称再收藏。", true);
     return;
   }
-  if (!editingBookmarkId) {
-    const same = findSameBookmark(bookmarks, values);
-    if (same) {
-      setMessage("“" + values.company + "”已收藏过，点列表里它的“编辑”即可更新进展。", true);
-      return;
+  bookmarkSaving = true;
+  const controls = [...root.querySelectorAll(".bm-form input, .bm-form select, .bm-form button")];
+  controls.forEach((control) => { control.disabled = true; });
+  try {
+    // 读取最新存储，避免浮窗停留期间覆盖设置页已调整的记录与分组。
+    const [latestBookmarks, latestGroups] = await Promise.all([loadBookmarks(), loadBookmarkGroups()]);
+    if (values.id && !latestBookmarks.some((item) => item.id === values.id)) {
+      throw new Error("这条投递记录已删除，请取消编辑后重新收藏。");
     }
+    if (!values.id && findSameBookmark(latestBookmarks, values)) {
+      throw new Error("“" + values.company + "”已收藏过，点列表里它的“编辑”即可更新进展。");
+    }
+    const existing = latestBookmarks.find((item) => item.id === values.id);
+    const nextBookmarks = upsertBookmark(latestBookmarks, { ...existing, ...values });
+    const saved = values.id
+      ? nextBookmarks.find((item) => item.id === values.id)
+      : findSameBookmark(nextBookmarks, values);
+    const nextGroups = assignBookmarkGroup(latestGroups, saved.id, selectedGroupId);
+    await saveBookmarkBoardState(nextBookmarks, nextGroups);
+    bookmarks = nextBookmarks;
+    bookmarkGroups = nextGroups;
+    editingBookmarkId = "";
+    renderBookmarkGroupSelect();
+    syncBookmarkFormMode();
+    renderBookmarks();
+    setMessage(values.id ? "已更新“" + values.company + "”的投递记录。" : "已收藏“" + values.company + "”。");
+  } catch (error) {
+    setMessage("保存失败：" + error.message, true);
+  } finally {
+    bookmarkSaving = false;
+    controls.forEach((control) => { control.disabled = false; });
   }
-  bookmarks = upsertBookmark(bookmarks, values);
-  void saveBookmarks(bookmarks);
-  const wasEditing = Boolean(editingBookmarkId);
-  editingBookmarkId = "";
-  syncBookmarkFormMode();
-  renderBookmarks();
-  setMessage(wasEditing ? "已更新“" + values.company + "”的投递记录。" : "已收藏“" + values.company + "”。");
 }
 
 function editBookmark(id) {
+  if (bookmarkSaving) return;
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) return;
   editingBookmarkId = id;
@@ -917,12 +965,14 @@ function editBookmark(id) {
 }
 
 function resetBookmarkEditor() {
+  if (bookmarkSaving) return;
   editingBookmarkId = "";
   setBookmarkForm();
   syncBookmarkFormMode();
 }
 
 async function deleteBookmark(id) {
+  if (bookmarkSaving) return;
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) return;
   bookmarks = removeStoredBookmark(bookmarks, id);
@@ -1000,7 +1050,7 @@ function bindEvents() {
 
     const bookmarkControl = event.target.closest("[data-bm-save]");
     if (bookmarkControl) {
-      saveBookmarkFromForm();
+      void saveBookmarkFromForm();
       return;
     }
     if (event.target.closest("[data-bm-cancel]")) {
@@ -1115,7 +1165,7 @@ function create() {
     '<div class="semi-selection"><span class="semi-selection-label">当前区域</span><span data-page-section aria-live="polite">尚未选择网页分区</span></div></section>',
     '<section class="semi-card" aria-labelledby="offer-semi-source-title"><div class="semi-card-heading"><span class="semi-step-number" aria-hidden="true">2</span><div><h3 id="offer-semi-source-title">选择简历资料</h3><p>与网页区域对应的分区和记录</p></div></div>',
     '<div class="semi-source-fields"><label class="semi-field"><span>简历分区</span><select data-source-section><option value="">请选择对应分区</option>' + RESUME_SCHEMA.map(section => `<option value="${escapeHtml(section.id)}">${escapeHtml(section.title)}</option>`).join("") + '</select></label>',
-    '<label class="semi-field" data-record-choice hidden><span>简历记录</span><select data-source-record><option value="">全部可匹配记录</option></select></label></div>',
+    '<label class="semi-field" data-record-choice hidden><span>简历记录</span><select data-source-record><option value="">自动匹配（单条表单接着填下一条）</option></select></label></div>',
     '<p class="semi-source-hint">网页一次只编辑一条经历时，选择对应的第几条记录。</p>',
     '<div class="semi-options"><label class="semi-delay"><span>每项间隔</span><select data-section-delay><option value="0">0 ms</option><option value="100" selected>100 ms</option><option value="200">200 ms</option><option value="300">300 ms</option></select></label>',
     '<label class="semi-overwrite"><input type="checkbox" data-section-overwrite><span>覆盖所选分区的已有内容</span></label></div></section>',
@@ -1132,6 +1182,7 @@ function create() {
     '<div class="bm-row"><label><span>公司</span><input data-bm-company placeholder="识别失败时请手动填写公司"></label><label><span>岗位</span><input data-bm-position placeholder="投递岗位"></label></div>',
     '<div class="bm-row"><label><span>企业类型</span><select data-bm-company-type>' + bookmarkCompanyTypeMarkup + '</select></label><label><span>投递类型</span><select data-bm-application-type>' + bookmarkApplicationTypeMarkup + '</select></label></div>',
     '<div class="bm-row"><label><span>阶段</span><select data-bm-status>' + bookmarkStatusMarkup + '</select></label><label><span>链接</span><input data-bm-url placeholder="投递页面链接"></label></div>',
+    '<label class="bm-full"><span>分组</span><select data-bm-group><option value="">未分组</option></select></label>',
     '<label class="bm-full"><span>备注</span><input data-bm-note placeholder="例如：内推人、HR 联系方式、面试安排"></label>',
     '<div class="bm-form-actions"><button class="primary" type="button" data-bm-save>收藏当前公司</button><button type="button" data-bm-cancel hidden>取消编辑</button><span data-bm-count></span></div>',
     '</div>',
@@ -1169,7 +1220,7 @@ function styles() {
     ".diagnostic-field{padding:10px 0;border-top:1px solid #e0e6ef}.diagnostic-field p{margin:6px 0;color:#a23d23}.diagnostic-field label{display:grid;margin:8px 0;gap:5px}.diagnostic-field select{max-width:100%}.diagnostics small{color:#667085}",
     ":host{--blue:#3157d5;--ink:#172033;--muted:#667085;--line:#e0e6ef;--bg:#f5f7fb;color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}",
     "*{box-sizing:border-box}button,select,input{font:inherit}.window{display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-width:340px;min-height:420px;overflow:hidden;background:#fff;border:1px solid #d8e0ec;border-radius:16px;box-shadow:0 24px 70px rgba(17,28,51,.26);resize:both}",
-    ".titlebar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;background:linear-gradient(135deg,#f8faff,#eef3ff);border-bottom:1px solid var(--line);cursor:move;touch-action:none;user-select:none}.brand{display:flex;align-items:center;gap:10px}.logo{display:grid;place-items:center;width:32px;height:32px;color:#fff;background:var(--blue);border-radius:10px;font-weight:850}.brand strong,.brand small{display:block}.brand strong{font-size:14px}.brand small{margin-top:1px;color:#7a8496;font-size:10px}.title-actions{display:flex;align-items:center;gap:6px}.title-actions button{padding:6px 9px;color:var(--blue);background:#fff;border:1px solid #dbe3f3;border-radius:8px;cursor:pointer;font-weight:700}.title-actions .close{width:30px;padding:4px;color:#667085;font-size:20px;line-height:1}",
+    ".titlebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;background:linear-gradient(135deg,#f8faff,#eef3ff);border-bottom:1px solid var(--line);cursor:move;touch-action:none;user-select:none}.brand{display:flex;align-items:center;gap:10px}.logo{display:grid;place-items:center;width:32px;height:32px;color:#fff;background:var(--blue);border-radius:10px;font-weight:850}.brand strong,.brand small{display:block}.brand strong{font-size:14px}.brand small{margin-top:1px;color:#7a8496;font-size:10px}.title-actions{display:flex;margin-left:auto;align-items:center;gap:6px}.title-actions button{white-space:nowrap;padding:6px 9px;color:var(--blue);background:#fff;border:1px solid #dbe3f3;border-radius:8px;cursor:pointer;font-weight:700}.title-actions .close{width:30px;padding:4px;color:#667085;font-size:20px;line-height:1}",
     ".tabs{display:grid;grid-template-columns:1fr 1fr 1fr;padding:8px 14px 0;background:#fff;border-bottom:1px solid var(--line)}.tabs button{padding:9px 12px;color:#667085;background:transparent;border:0;border-bottom:2px solid transparent;cursor:pointer;font-weight:750}.tabs button.active{color:var(--blue);border-color:var(--blue)}",
     ".panel{flex:1;min-height:0;background:var(--bg)}.panel[hidden]{display:none}.auto-panel{padding:16px;overflow:auto}.status-card,.settings{padding:14px;background:#fff;border:1px solid var(--line);border-radius:13px}.status-line{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}.status-line strong{font-size:14px}[data-progress]{color:var(--muted);font-size:12px}.status-dot{width:9px;height:9px;background:#98a2b3;border-radius:50%}.status-dot.running{background:var(--blue);box-shadow:0 0 0 4px #e9edff}.status-dot.paused{background:#e9a23b}.status-dot.reviewing{background:#e6a23c;box-shadow:0 0 0 4px #fff4d9}.status-dot.completed{background:#20a464}.status-dot.stopped{background:#d74c4c}.progress{height:7px;margin:12px 0 10px;overflow:hidden;background:#edf0f5;border-radius:999px}.progress span{display:block;width:0;height:100%;background:var(--blue);border-radius:inherit;transition:width .25s}.current{min-height:38px;margin:0;color:#475467}.result{margin:8px 0 0;color:var(--muted);font-size:12px}.settings{display:grid;gap:12px;margin-top:10px}.settings label,.ai-state,.attachment-state{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#344054}.settings select{padding:6px 8px;background:#fff;border:1px solid #d7deea;border-radius:8px}.settings .check{justify-content:flex-start}.check input{accent-color:var(--blue)}.attachment-state{padding-top:10px;border-top:1px solid #edf0f5}.attachment-state b{max-width:205px;overflow:hidden;color:#7a8496;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.ai-state{padding-top:10px;border-top:1px solid #edf0f5}.ai-state b{color:#7a8496;font-size:11px}.ai-state b.enabled{color:#176b43}",
     ".review-card{display:grid;gap:9px;margin-top:10px;padding:14px;background:#fffdf5;border:1px solid #f0dfba;border-radius:13px}.review-card[hidden]{display:none}.review-heading,.review-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}.review-heading strong{color:#875b0b;font-size:13px}.review-heading span{color:#9b7a3a;font-size:11px}.review-warning{display:grid;gap:3px;padding:9px 10px;color:#6e4a00;background:#fff4cf;border:1px solid #e8c976;border-radius:9px;font-size:10px;line-height:1.5}.review-warning strong{color:#754b00;font-size:11px}.review-warning span{color:#765f2f}.review-card h3{margin:0;color:#344054;font-size:13px}.review-fields{display:grid;gap:6px}.review-fields div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:6px 8px;background:#fff;border:1px solid #f2e8cf;border-radius:8px}.review-fields span{overflow:hidden;color:#8b7350;font-size:10px;text-overflow:ellipsis;white-space:nowrap}.review-fields strong{overflow:hidden;color:#26354f;font-size:10px;text-overflow:ellipsis;white-space:nowrap}.review-card button{padding:7px 9px;color:#795e2c;background:#fff;border:1px solid #e6d4a9;border-radius:8px;cursor:pointer;font-size:11px;font-weight:700}.review-card button:hover{border-color:#cba85f;background:#fff9e8}.review-card button:disabled{color:#b9aa8b;background:#f7f3e9;border-color:#eadfc8;cursor:not-allowed}.review-continue{width:100%;color:#fff!important;background:var(--blue)!important;border-color:var(--blue)!important}",
@@ -1189,6 +1240,7 @@ function styles() {
     ".bookmarks-panel{display:flex;flex-direction:column;overflow:hidden}.bm-form{display:grid;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid var(--line)}.bm-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bm-form label{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form input,.bm-form select{width:100%;padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-form input:focus,.bm-form select:focus{outline:none;border-color:#9db1f2;box-shadow:0 0 0 3px rgba(49,87,213,.12)}.bm-form-actions{display:flex;align-items:center;gap:8px;margin-top:2px}.bm-form-actions .primary{padding:8px 12px;color:#fff;background:var(--blue);border:0;border-radius:8px;cursor:pointer;font-weight:750}.bm-form-actions button:not(.primary){padding:8px 10px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:8px;cursor:pointer;font-weight:700}.bm-form-actions span{margin-left:auto;color:#98a2b3;font-size:10px}.bm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;padding:10px 14px 8px}.bm-toolbar input,.bm-toolbar select{padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-toolbar input:focus,.bm-toolbar select:focus{outline:none;border-color:#9db1f2}.bm-list{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start;padding:0 14px 12px}.bm-item{display:grid;gap:4px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:10px}.bm-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bm-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bm-status{flex:0 0 auto;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:750}.bm-status.s-collected{color:#6d4fe0;background:#efe9ff}.bm-status.s-submitted{color:#3056d3;background:#eef2ff}.bm-status.s-screening{color:#0f766e;background:#e6f7f4}.bm-status.s-assessment{color:#9a5b00;background:#fdf3e0}.bm-status.s-interview{color:#7c3aed;background:#f3edff}.bm-status.s-offer{color:#157f4c;background:#e9faf1}.bm-sub{color:#475467;font-size:10px}.bm-meta{color:#98a2b3;font-size:9px;overflow-wrap:anywhere}.bm-note{padding:6px;color:#5b6472;background:#f8f9fc;border-radius:7px;font-size:10px}.bm-actions{display:flex;gap:6px;margin-top:2px}.bm-actions button{padding:4px 9px;color:#475467;background:#fff;border:1px solid #dbe3f3;border-radius:7px;cursor:pointer;font-size:10px;font-weight:650}.bm-actions button.armed,.bm-actions button.danger:hover{color:#b23b3b;border-color:#f0c9c9;background:#fdf4f4}.bm-empty{padding:18px 10px;color:#98a2b3;background:#fff;border:1px dashed #d7deea;border-radius:10px;font-size:11px;text-align:center}",
     ".bm-types{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.bm-type{padding:2px 6px;color:#3056d3;background:#eef2ff;border-radius:999px;font-size:9px;font-weight:700}",
     "footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;color:var(--muted);background:#fff;border-top:1px solid var(--line);font-size:11px}[data-message].error{color:#c23b3b}.runtime-version{flex:0 0 auto;color:#98a2b3;font-size:9px}",
+    "select:not([multiple]):not([size]), select:not([multiple])[size=\"1\"] {appearance: none;background-image: url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%20viewBox%3D%270%200%2016%2016%27%3E%3Cpath%20d%3D%27m4%206%204%204%204-4%27%20fill%3D%27none%27%20stroke%3D%27%23667085%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E\");background-repeat: no-repeat;background-position: right 12px center;background-size: 16px 16px;padding-right: 40px;}@media (forced-colors: active) {select:not([multiple]):not([size]), select:not([multiple])[size=\"1\"] { appearance: auto; background-image: none; }}",
     "@media(max-width:520px){.window{min-width:320px}.manual-tip{align-items:flex-start;flex-direction:column;gap:2px}}"
   ].join("");
 }

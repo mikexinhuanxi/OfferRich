@@ -1,0 +1,13 @@
+Generated with the built-in image_gen tool on 2026-10-09.
+Final upload file: offerrich-small-promotional-tile-440x280.png
+Export: sips --resampleHeightWidth 280 440; opaque RGB PNG.
+
+Use case: ads-marketing
+Asset type: browser extension store Small promotional tile for OfferRich.
+Primary request: Generate ONE finished, polished promotional tile, landscape 11:7 aspect ratio, preferably exactly 1320 x 840 pixels for subsequent export to 440 x 280. Full bleed rectangular opaque image, no outer mockup frame.
+Brand context: OfferRich is a Chinese job application browser extension with local resume management, sequential form autofill and application progress tracking. The existing brand primary color is #3056D3 with #EEF2FF pale blue backgrounds. There is no established logo to copy; use a confident typographic OfferRich wordmark.
+Design: Premium restrained productivity software advertising, crisp graphic design, warm white/light blue background, generous whitespace, dark navy typography and cobalt accents, subtle fine grid only in the illustration area. Strong hierarchy, extremely legible at thumbnail size.
+Composition: Left 56% holds typography; right 44% holds a tasteful compact illustration of a white browser form card with blue populated field strokes and two green success checks, layered over a small job application kanban card with three columns and blue/teal cards. These are simplified conceptual UI graphics, no tiny text or fabricated real personal data. A modest pointer/cursor links the form to the concept of assisted filling. Clean thin outlines, rounded corners, very subtle depth. Keep the artwork away from the headline and safe margins of at least 24 pixels when scaled to 440 x 280.
+Text (verbatim, only these words): "OfferRich" as a large wordmark at upper left; below, two strong lines "简历自动填写" and "投递进度管理"; at bottom left a small readable line with a simple shield outline "资料本地保存".
+Typography: exact correct Simplified Chinese, modern sans serif, wordmark about 32 px at final output, headline 23 px, supporting text 13 px. All text belongs in the left portion and must fit without crowding.
+Constraints: Only one tile, not a sheet of options. No fake reviews, no star ratings, no awards, no browser company logos, no installation buttons, no AI robot, no exaggerated promises, no extra text, no watermark, no QR code, no URL, no version number. Produce a cohesive final marketing image ready to resize and upload.

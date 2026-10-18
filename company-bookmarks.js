@@ -2,6 +2,13 @@
 if (globalThis.OfferCompanyBookmarks) return;
 
 const STORAGE_KEY = "offerCompanyBookmarks";
+const GROUPS_STORAGE_KEY = "offerCompanyBookmarkGroups";
+const GROUP_COLOR_OPTIONS = [
+  { value: "blue", label: "蓝色" }, { value: "purple", label: "紫色" },
+  { value: "teal", label: "青绿" }, { value: "orange", label: "橙色" },
+  { value: "rose", label: "玫红" }, { value: "cyan", label: "青蓝" },
+  { value: "olive", label: "橄榄绿" }, { value: "slate", label: "灰蓝" }
+];
 const STAGE_OPTIONS = [
   { value: "collected", label: "已收藏" },
   { value: "submitted", label: "已投递" },
@@ -395,6 +402,125 @@ function removeBookmark(list, id) {
   return (Array.isArray(list) ? list : []).filter((bookmark) => bookmark.id !== id);
 }
 
+// 分组独立保存记录 ID，浮窗编辑、阶段拖动和旧记录归一化不会清掉归属。
+function normalizeBookmarkGroups(raw) {
+  const ids = new Set();
+  const names = new Set();
+  const assigned = new Set();
+  return (Array.isArray(raw) ? raw : []).flatMap((item) => {
+    const id = cleanText(item?.id, 100);
+    const name = cleanText(item?.name, 40);
+    if (!id || !name || ids.has(id) || names.has(name.toLowerCase())) return [];
+    ids.add(id);
+    names.add(name.toLowerCase());
+    const bookmarkIds = (Array.isArray(item.bookmarkIds) ? item.bookmarkIds : []).filter((value) => {
+      if (typeof value !== "string" || !value || assigned.has(value)) return false;
+      assigned.add(value);
+      return true;
+    });
+    const color = GROUP_COLOR_OPTIONS.some((option) => option.value === item.color)
+      ? item.color : GROUP_COLOR_OPTIONS[(ids.size - 1) % GROUP_COLOR_OPTIONS.length].value;
+    return [{ id, name, color, collapsed: item.collapsed === true, bookmarkIds }];
+  });
+}
+
+function nameBookmarkGroup(groups, name, id = "", color = "") {
+  const normalized = normalizeBookmarkGroups(groups);
+  const cleaned = cleanText(name, 40);
+  if (!cleaned) throw new Error("请填写分组名称。");
+  if (normalized.some((group) => group.id !== id && group.name.toLowerCase() === cleaned.toLowerCase())) {
+    throw new Error("已有同名分组，请使用其他名称。");
+  }
+  const selected = GROUP_COLOR_OPTIONS.find((option) => option.value === color)?.value;
+  const nextColor = GROUP_COLOR_OPTIONS.find((option) => !normalized.some((group) => group.color === option.value))?.value
+    || GROUP_COLOR_OPTIONS[normalized.length % GROUP_COLOR_OPTIONS.length].value;
+  if (!id) return [...normalized, { id: bookmarkId(), name: cleaned, color: selected || nextColor, collapsed: false, bookmarkIds: [] }];
+  if (!normalized.some((group) => group.id === id)) throw new Error("分组已不存在，请刷新后重试。");
+  return normalized.map((group) => group.id === id ? { ...group, name: cleaned, color: selected || group.color } : group);
+}
+
+function assignBookmarkGroup(groups, bookmarkId, groupId = "") {
+  const normalized = normalizeBookmarkGroups(groups);
+  if (groupId && !normalized.some((group) => group.id === groupId)) throw new Error("分组已不存在，请重新选择。");
+  return normalized.map((group) => ({
+    ...group,
+    bookmarkIds: [...group.bookmarkIds.filter((id) => id !== bookmarkId), ...(group.id === groupId ? [bookmarkId] : [])]
+  }));
+}
+
+function reorderBookmarkGroups(groups, sourceId, targetId, after = false) {
+  const normalized = normalizeBookmarkGroups(groups);
+  const source = normalized.find((group) => group.id === sourceId);
+  if (!source || !normalized.some((group) => group.id === targetId)) throw new Error("分组已不存在，请刷新后重试。");
+  if (sourceId === targetId) return groups;
+  const reordered = normalized.filter((group) => group.id !== sourceId);
+  const index = reordered.findIndex((group) => group.id === targetId) + (after ? 1 : 0);
+  reordered.splice(index, 0, source);
+  return reordered.every((group, position) => group.id === normalized[position].id) ? groups : reordered;
+}
+
+function groupBookmarks(list, groups, { includeEmpty = false } = {}) {
+  const normalized = normalizeBookmarkGroups(groups);
+  const buckets = normalized.map((group) => ({ ...group, cards: [] }));
+  const ungrouped = { id: "", name: "未分组", collapsed: false, cards: [] };
+  const owners = new Map();
+  buckets.forEach((group) => group.bookmarkIds.forEach((id) => owners.set(id, group)));
+  (Array.isArray(list) ? list : []).forEach((bookmark) => (owners.get(bookmark.id) || ungrouped).cards.push(bookmark));
+  return [...buckets, ungrouped].filter((group) => includeEmpty || group.cards.length);
+}
+
+// 看板拖动只传记录，不写分组；需要完整保存时仍可显式传入分组。
+async function saveBookmarkBoardState(list, groups) {
+  const values = {
+    [STORAGE_KEY]: (Array.isArray(list) ? list : []).map((item) => normalizeBookmark(item)),
+    ...(groups === undefined ? {} : { [GROUPS_STORAGE_KEY]: normalizeBookmarkGroups(groups) })
+  };
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve, reject) => globalThis.chrome.storage.local.set(values, () => {
+      const error = globalThis.chrome.runtime?.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    }));
+  }
+  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, localStorage.getItem(key)]));
+  try {
+    Object.entries(values).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
+  } catch (error) {
+    Object.entries(previous).forEach(([key, value]) => {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    });
+    throw error;
+  }
+}
+
+async function loadBookmarkGroups() {
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve, reject) => globalThis.chrome.storage.local.get([GROUPS_STORAGE_KEY], (result) => {
+      const error = globalThis.chrome.runtime?.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve(normalizeBookmarkGroups(result?.[GROUPS_STORAGE_KEY]));
+    }));
+  }
+  try {
+    return normalizeBookmarkGroups(JSON.parse(localStorage.getItem(GROUPS_STORAGE_KEY) || "[]"));
+  } catch {
+    return [];
+  }
+}
+
+async function saveBookmarkGroups(groups) {
+  const normalized = normalizeBookmarkGroups(groups);
+  if (globalThis.chrome?.storage?.local) {
+    return new Promise((resolve, reject) => globalThis.chrome.storage.local.set({ [GROUPS_STORAGE_KEY]: normalized }, () => {
+      const error = globalThis.chrome.runtime?.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    }));
+  }
+  localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(normalized));
+}
+
 function loadBookmarks() {
   if (globalThis.chrome?.storage?.local) {
     return new Promise((resolve) => {
@@ -425,6 +551,9 @@ globalThis.OfferCompanyBookmarks = {
   APPLICATION_TYPE_OPTIONS,
   COMPANY_TYPE_OPTIONS,
   STORAGE_KEY,
+  GROUPS_STORAGE_KEY,
+  GROUP_COLOR_OPTIONS,
+  saveBookmarkBoardState,
   STAGE_OPTIONS,
   PHASE_OPTIONS,
   bookmarkId,
@@ -436,9 +565,16 @@ globalThis.OfferCompanyBookmarks = {
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,
+  loadBookmarkGroups,
+  normalizeBookmarkGroups,
+  nameBookmarkGroup,
+  assignBookmarkGroup,
+  reorderBookmarkGroups,
+  groupBookmarks,
   normalizeBookmark,
   removeBookmark,
   saveBookmarks,
+  saveBookmarkGroups,
   sortBookmarks,
   upsertBookmark,
   urlHost

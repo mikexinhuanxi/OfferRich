@@ -45,11 +45,25 @@ test("Manifest V3 填写按需注入，全站小球权限由用户选择授权",
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, "OfferRich");
-  assert.equal(manifest.version, "1.15.1");
+  assert.equal(manifest.default_locale, "zh_CN");
+  const messages = JSON.parse(await readFile(new URL(`../_locales/${manifest.default_locale}/messages.json`, import.meta.url), "utf8"));
+  const resolveMessage = value => {
+    const match = value.match(/^__MSG_([A-Za-z0-9_]+)__$/);
+    assert.ok(match, "商店名称与描述必须引用语言消息");
+    assert.ok(messages[match[1]]?.message, "默认语言文件必须包含对应的非空消息");
+    return messages[match[1]].message;
+  };
+  assert.equal(resolveMessage(manifest.name), "OfferRich");
+  assert.equal(resolveMessage(manifest.description), "识别招聘网页字段，按页面从上到下逐项填写本地简历资料。");
+  assert.equal(manifest.version, "1.25.0");
   assert.equal(packageJson.version, manifest.version);
+  const content = await readFile(new URL("../content/content.js", import.meta.url), "utf8");
+  const floatingUi = await readFile(new URL("../content/floating-ui.js", import.meta.url), "utf8");
+  assert.equal(content.match(/const CONTENT_RUNTIME_VERSION = "([^"]+)"/)[1], manifest.version);
+  assert.equal(floatingUi.match(/const FLOATING_UI_VERSION = "([^"]+)"/)[1], manifest.version);
+  assert.equal(globalThis.OfferUpdateLog.getReleaseHistory()[0].version, manifest.version);
   assert.equal(manifest.action.default_title, "打开 OfferRich");
-  assert.deepEqual(manifest.permissions.sort(), ["activeTab", "scripting", "storage"]);
+  assert.deepEqual(manifest.permissions.sort(), ["activeTab", "favicon", "scripting", "storage"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.optional_host_permissions, [
     "http://*/*",

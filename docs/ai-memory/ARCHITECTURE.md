@@ -23,11 +23,22 @@
 | `content/floating-ui.js` | Shadow DOM 浮窗、拖拽缩放、自动填写控制、上传后识别复核、半自动分区/记录选择、手动简历预览和双击填写 | matcher、content、样式/静态测试 |
 | `popup/*` | 不支持页面的引导弹窗和设置页入口 | manifest、静态测试 |
 
-设置页共用顶栏在OfferRich标题下方显示版本；app.js直接读取chrome.runtime.getManifest().version，HTML不维护第二份版本号。
+设置页共用顶栏在OfferRich标题下方显示版本；app.js直接读取chrome.runtime.getManifest().version，HTML不维护第二份版本号。1.22.2起顶栏布局只由styles.css管理：桌面左右等宽，中间独立min(480px,50vw)预留导航，顶栏固定64px、导航40px；<=820px统一100px双行、导航第二行38px。各页面按钮显隐不改变导航位置/宽度；profile-save-stack将保存按钮与其下方状态组合为112px宽/40px高的两行区域，非简历页整组隐藏，状态在各宽度可见、保留aria-live提示，html scrollbar-gutter:stable预留长短页面的滚动条空间，取消关于页顶栏字体覆盖；标题隐藏英文眉题并保留品牌/版本。较窄桌面精简锁定和邮箱按钮的装饰，所有功能保留；关于页剩余高度复用--app-header-height，workbench.css不覆盖共用顶栏。
+
+1.19.0新增顶栏右侧工作邮箱入口，仅投递记录及其分组子页显示。工作邮箱单独配置，保存在chrome.storage.local的offerWorkMailbox（{email,url}），不读取或修改简历。首次点击或点击旁侧设置按钮打开原生dialog，保存邮箱地址和可选网页链接；常见域名固定映射，未知域名须填链接，校验http(s)协议并禁止URL内凭据。保存失败保留表单，成功后新标签页打开网页邮箱；账号登录由邮箱站点会话决定，不读取邮件或自动登录。无扩展API的开发环境使用同名localStorage键。
 
 1.14.0恢复为Jev专用设置与浮窗开关。配置固定provider=jev、model=jev-latest、官方endpoint，仅API Key与启用状态由用户保存。旧配置不迁移、不外发旧凭据。后台importScripts加载jev-mapping.js，不向页面注入密钥或模型执行逻辑。
 
 1.15.0增加顶部updates视图，沿用VIEW_META/showView、offerOptionsView及#updates恢复；getReleaseHistory提供按数字版本倒序排列的独立版本记录，1.9.0提取本版条目，原getUpdateLog累计弹窗逻辑保留。历史内容来自静态日志，早期版本补录依据仓库CHANGELOG与Git；页面渲染统一转义，不请求网络或读取简历。
+
+## 网申登录账号（1.20.0）
+
+- `login-vault.js`提供HTTPS origin规范化、网站权限模式和后台专用IndexedDB账号库。账号 / 密码通过AES-GCM加密（origin作为AAD），非可导出CryptoKey同存于扩展本地；账号摘要只返回origin / username / autoFill，不返回密码。串行读写避免首次密钥创建和并发保存冲突；密码留空保留已有值。
+- `login-background.js`由background末尾importScripts加载，所有消息沿用OfferMessages协议。管理读写与手动填充仅接受精确的扩展`login-accounts.html`发送者；网页只能请求自己顶层文档的自动填写，来源origin从sender.url取得，忽略网页payload的origin。
+- `offerrich-login-autofill`动态脚本只注册已保存、开启且仍有权限的HTTPS网站；账号变更、启动、更新与权限变更串行重算注册。域名授权模式覆盖所有端口，但解密与填写均按完整origin严格匹配；不同子域名、端口不通用。
+- `content/login-autofill.js`独立于简历引擎，登录框出现后请求后台；后台以sender.documentId定位原文档，通过隔离世界executeScript向填写器传入账号，响应只含计数和原因，不把密码返回普通网页消息。手动填写由可信窗口验证当前tab URL，再注入并绑定返回的documentId；实际写入前再次核对origin、控件身份和已有账号。
+- 1.22.1起仅投递记录页工具栏可打开扩展专属账号窗口，共用顶栏 / 网页浮窗 / 分组设置不再提供入口（`login-accounts.html/css/js`，入口由`login-entry.js`接线，打开失败在投递页login-entry-status提示并恢复按钮）；密码由用户在可信窗口输入，不采集网页密码，不放入chrome.storage.local、简历或AI上下文，也不导出。普通页面不能直接读扩展origin的IndexedDB。
+- 密钥与密文均在本机，无主密码、不跨设备同步；保护目标不包含已受控的设备 / 浏览器。网页登录框仍会将填写值暴露给对应站点；用户自行点击登录。
 
 ## 关键数据流
 
@@ -49,6 +60,7 @@
 12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
 13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。有投递链接的卡牌标题用原生链接在新标签页打开页面；点击卡片其他主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
 14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
+14a. 自定义投递分组独立存于 `offerCompanyBookmarkGroups`，结构为 `{ id, name, color, collapsed, bookmarkIds }[]`；同一记录最多属于一组，浮窗表单通过 `data-bm-group` 回显并选择归属，打开浮窗或投递页时加载最新组；保存前重新读取记录与分组，用 `assignBookmarkGroup` 更新归属，`saveBookmarkBoardState(list, groups)` 一次写入两键，成功后才更新内存和界面。保存失败保留编辑值，重复保存受互斥标记保护；已删组 / 已删记录不覆盖，编辑保留最新地点及phase等未展示字段。记录归一化不会清掉归属。颜色为受控调色板键，旧组归一化时补色。`groups` / `#groups` 为独立设置视图，包含创建表单、默认收起的管理表单和全状态公司卡片网格；归属使用 `data-group-record` 公司按钮与 `data-group-target` 彩色大组容器，搜索保留空组接收区域，独立于看板折叠状态。设置页组容器采用独立瀑布流：`calculateBookmarkGroupMasonry` 按320px最小列宽 / 16px间距，未分组占满顶行，其余按保存顺序落到最短列；先设宽再测自然高度，以绝对定位和显式容器高度避免重叠。`ResizeObserver`观察容器与各卡片，变化合并到requestAnimationFrame，渲染时断开旧观察 / 取消旧帧；隐藏页宽度为0时跳过测量，窗口resize也触发重排。无测量时CSS多列提供回退。设置页公司拖动使用 `application/x-offerrich-group-record` 专用载荷；大组容器通过 `data-group-sort` / `application/x-offerrich-group-order` 独立排序，`reorderBookmarkGroups` 只重排数组，保持颜色 / collapsed / bookmarkIds，按目标左右半区域插入之前 / 之后。未分组不参与排序，公司拖动优先识别，名称输入 / 删除按钮不触发组拖动。`data-group-title` 打开内联 `data-group-rename` 表单，复用名称校验 / 串行保存，仅改名称时保留颜色。删除只移除分组元数据，组内记录按分组查找自然回到未分组，不写记录存储。设置页这些操作仅保存分组；创建 / 修改 / 删除 / 拖动归属和卡片点击编辑事件只委托给 `bookmarkGroupsView`，不接纳看板载荷或普通文本。 `bookmark-edit-drawer` 位于main下，与投递 / 分组视图同级，共用 `openBookmarkEditor` / `saveBookmarkEdit`；编辑抽屉自身处理submit / 关闭 / Escape，避免依赖被隐藏的投递页。设置页点击卡片直接编辑，独立拖动抑制标记在dragend / drop后的下一事件循环解除。看板组节点没有 `data-drop-group`，`bookmarkDropTarget()` 返回进度栏或专用Offer落点（见1.23.0专题），`moveBookmarkToStage(id, stage)` 无分组参数；`saveBookmarkBoardState(list)` 只写记录键，避免阶段移动覆盖分组元数据。分组操作继续串行保存，失败保留原状态。`groupBookmarks(..., { includeEmpty: true })` 保留五个看板阶段空组展示；未分组提示按当前筛选总量>=6显示并打开独立设置。删组不删记录，折叠不改变筛选、CSV或统计。未浏览器验证。
 15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，按当前manifest版本重新获取单版本内容后展示弹窗，兼容旧累计记录；用户确认后删除待展示记录。全部历史保留在更新日志页。
 
 ## 不可破坏的契约
@@ -87,3 +99,58 @@ content.js 扫描网页记录键与分区实例；matcher.js 的 repeatTargetGro
 - resume-library.saveResumeLibrary与app.writeActiveProfileSnapshot检查chrome.runtime.lastError，localStorage错误也返回拒绝；persistProfile显示失败并继续向依赖流程传播，定时/按钮入口接住错误，旧成功状态定时器不能掩盖失败。
 - deleteResume删除非当前简历前await当前资料保存，失败即退出；删除结果保存后才切换内存清单，默认快照同步保留。
 - content.manualMatches独立采集并匹配，仅返回候选；finally恢复pageScan、视觉标签快照及两份标签来源WeakMap和采集计数。floating-ui标题定位调用此接口，不改latestAnalysis、分析监听及recordHistory。
+
+## 1.17.0 弹窗序列
+
+content.js将表单弹窗与选择列表弹层分开：顶层表单限定采集与写入范围，dialogBinding固定来源分区/记录；runDialogSequence按HC展示区入口逐次打开，runSequentially填写后waitForDialogClose等待用户保存关闭。等待状态保留暂停/停止，并在弹窗提前切换时终止；浮窗显示等待检查并保存。每个弹窗独立重建记录历史和AI结构映射，跨弹窗不复用绑定。
+
+
+## 1.17.1 半自动记录进度
+
+currentSectionScope只在startSection开始新一轮时恢复已关闭/隐藏的整条弹窗：要求相同路由、DOM根、标题及资料分区，当前唯一可见表单；通过selectSection重建范围但保留用户选择ID。validateSectionScope及运行中的检查仍拒绝旧节点/跨范围，不自动迁移正在运行的写入任务。sectionRecordSelection确认单条网页记录，empty-order状态的空白表单按分区session进度及已保存记录选择下一条；非空依赖当前证据，多个记录仍整体匹配。显式recordIndex优先，单条过滤贯穿重扫/绑定/写入。runSequentially正常完成且有写入时，无失败直接登记；部分失败则保存pending的原范围和来源序号，同表单重试保持当前条，关闭/隐藏后新表单推进。空白来源选择前复用dialogEntryPoints/dialogRecordIndexes，从唯一同根同分区展示区排除明确保存的记录，刷新后也能跳过第一条；未知/冲突记录不按数量猜测。beginOperation重置本轮绑定而保留session；路由/资料签名控制重置，状态不持久化或发AI。publicStatus的sectionRun携带recordIndex。状态仅表示已填写，不确认网站保存，取消后可指定条目重填。
+
+
+## 1.21.0 飞书好友共享
+
+- `feishu.html` / `feishu.css` / `feishu-ui.js` 是独立可信扩展页，从投递记录入口打开；`feishu-core.js` 负责配置/邀请投影、固定飞书API客户端、分页、专用表schema和比较；`feishu-service.js` 管理串行自动同步、缓存、撤回退出；`feishu-jobs.js` 管理任务接受/状态和最近操作标识查重；`feishu-background.js` 注册受信页面消息及本地投递变化监听。后台不导入简历或账号库数据，仅读取offerCompanyBookmarks。截图入口为data-shot-preview按钮，feishu-ui.js将同一脱敏资源填入原生image-preview dialog；遮罩/按钮/Esc关闭后清图与恢复焦点，run只禁用共享操作按钮，预览不受后台任务等待影响。
+- `feishu-vault.js` 使用独立offerrich-feishu-vault IndexedDB存AES-GCM配置与非可导出密钥；令牌仅内存。offerFeishuCache / offerFeishuStatus / offerFeishuJob位于chrome.storage.local，不含凭证；任务仅存id/type/phase/时间/错误信息，不持久化请求载荷。只在用户连接时申请open.feishu.cn可选权限，复用现有HTTPS可选权限声明；权限撤销仅中止在途请求，后续同步先检查授权，不持久化暂停开关。
+- 链接选择Base，创建或复用名为OfferRich 好友共享 v1的专用数据表，一次建6个文本字段（格式、成员标识、记录标识、成员、公司、更新时间），兼容原9字段表；普通v1邀请码只投影v/base/table/url/公开appId；显式复制生成v2完整配置，额外含Secret，不含成员身份，兼容v1旧码。INVITE专用消息只允许feishu.html直接调用service.invite，不经过任务持久化；普通state仍脱敏。默认共用应用：发起人创建发布并在专用表授予可管理，好友使用同一凭证无需再添加应用。UI粘贴完整配置自动填App ID/Secret，Secret进入密码框、原文本立即转为不含密钥的位置码；切换App ID时清空旧输入Secret；后台提交凭证不被邀请元数据覆盖。成员UUID在各浏览器首次连接成功后生成；同Base同表更换应用保留原UUID，不提供行级安全隔离。
+- 默认不上传collected，可选shareCollected；投影只含格式/成员标识/记录标识/昵称/公司/更新时间；阶段仅用于本地共享范围筛选，不上传岗位/阶段/记录状态，旧表下次同步只清空自己受管行中已有的三列内容，不删列或改好友行。remoteRow与state缓存返回均去除岗位/进度，成功刷新以六字段投影替换旧缓存，不传备注、招聘URL、简历、附件或登录账号。完整读远端后按成员+记录ID增改删；重复受管行下次可核对清理，非受管/好友行不删；读取不完整、schema错误或本地清单丢失不执行删除。单次3,000条上限，100条一批，写失败不盲重试。
+- 连接后默认自动共享，取消PAUSE消息与service.pause；旧enabled标记不再生效。同步接口只接受automatic模式选项，不支持仅拉取好友而跳过自己的同步。本地变化合并后自动上传；打开/切回共享页或手动刷新时同步自己并拉取好友变化，没有推送/常驻轮询。缓存读取不等待后台网络任务，失败不覆盖最后成功清单。连接初始化与首次同步拆成两项任务，由UI一次操作顺序完成。任务接受后立即回执，页面轮询本机状态；回执丢失只查状态不重发写入，后台重启标记中断，页面不自动恢复中断任务。受信消息仅feishu.html，常规状态只返回脱敏配置；含密钥的复制结果仅经专用INVITE消息返回。
+- API错误只回显步骤、数字码/HTTP和格式校验后的应用/请求ID，不回显原始服务端消息；建表1254302定向提示可管理。记录列表仅在首个记录页total=0且has_more=false时允许缺失/null的items；未知或非零总数、残缺后续页仍拒绝，不生成同步计划。
+- 撤回改为退出：删除前保存disconnecting=true，自动/手动同步均拒绝退出中的配置，失败或后台重启保留意图供重试；重连构建新配置并恢复共享。撤回成功清凭证与缓存，不保留只读好友连接；好友/手填行及本地投递不变。
+- 使用和边界：`docs/feishu-sharing.md`。Edge确认可管理文档应用授权与专用表创建，16张截图内嵌向导；用户已反馈真实连接和同步成功。扩展页受工具策略限制，由用户点击验收；好友双端、撤回与跨浏览器重启持久化仍待完整验证。
+
+- 旧双应用排查：Edge搜不到Chrome应用，Chrome账号能添加自己的已发布应用，但令牌被21001拒绝，双端未通过。现按用户选择改为共用一个应用，旧排查截图收为历史。共用凭证具有同一应用全部权限，不能单独按成员撤销；Secret按用户明确要求经复制按钮随完整配置提供，普通状态不泄露，不自动替换凭证，也不承诺解除平台限制。
+
+- 21001映射FEISHU_POLICY，操作状态存policy=true；后台automatic同步及页面打开/切回刷新均停止，手动请求保留。客户端认证失败不发后续表格请求，不盲重试、不回显原始服务端响应。已通过应用发布和文档授权仍可能被账号策略拒绝，双端成功须以真实认证与同步为准。
+
+
+## 本地工作台（1.22.0 / 1.24.0 / 1.25.0）
+
+- 1.25.0首页按文件压缩/格式转换分区，只有compress、pdf、image-pdf三张工具卡片。compress统一PDF与图片入口，compressionType根据detectCompressionInput识别（MIME优先，缺失/通用MIME时用大小写不敏感扩展名），通过configureOptions显示PDF强度/密码或图片格式/质量/尺寸；单个PDF或一批图片，混选/多PDF拒绝且保留有效任务。重新选入有效文件清结果和密码，clear恢复未识别状态；统一入口允许多选以支持图片批次。isPdfInput/isPdfOutput按工具与识别类型路由，重进当前工具保留状态与运行保护；无新增依赖/权限/存储。
+- `index.html#workbench` 通过现有 `VIEW_META` / `showView` / `offerOptionsView` 接入独立顶层视图；内部 `wb-home` 仅放工具卡片、`wb-detail` 默认隐藏，点击卡片时 `openTool` 切换到对应操作区并聚焦标题，`showToolHome` 返回卡片并恢复焦点，返回/重进同工具保留文件与结果，运行时允许重进当前工具、阻止切到另一工具；`workbench.css` 仅作用工具区，共用顶栏的尺寸与断点统一由styles.css控制。
+- `workbench.js` 管理文件选择 / 拖放、参数、页面内存任务、AbortController、结果预览 URL、逐项 / ZIP 下载；`workbench-core.js` 提供页码 / 尺寸 / 输入限制、Canvas 图片编码和带 CRC32 的 UTF-8 ZIP；`workbench-pdf.js` 按需加载随扩展打包的 PDF.js 6.4.299 官方 legacy 构建、worker、CMaps、标准字体、WASM与许可证，兼容尚无Math.sumPrecise的浏览器。
+- 1.24.0新增image-pdf工具，复用图片校验与compressImage编码RGB JPEG；makeImagePdf按字节计数写入PDF 1.4页面、图像流、内容流、xref与trailer，每张一页，支持A4纵/横24pt边距或96DPI图片比例。UI提供上移/下移/移除、质量与页面尺寸，全部成功后才发布单个PDF结果，首张JPEG作预览且明确非页面预览，直接下载无需ZIP；取消/单图失败/超限不发布部分PDF。无新增依赖/权限/存储，沿用30张/25MB单图/100MB输入/160MB输出与像素上限。
+- PDF压缩实现（1.24.0引入，1.25.0归入compress）：makeImagePdf拆出通用makeJpegPdf(pageCount,getImage,options)，支持按页面提供JPEG/物理尺寸/留白，逐页写入且不缓存全部解码图；workbench-pdf.js的compressPdf复用renderPdfPage（三档96/.55、120/.7、150/.85），返回旋转及CropBox后的scale=1显示尺寸，输出全部页且无留白。UI共用PDF导入/密码/清理，压缩独立强度设置、100MB/200页与输出保护；首次图预览、sourceBytes比较、未缩小原Blob原名保留、其他情况单PDF下载。压缩版仅保留可见栅格内容，不保留文本/交互/签名/加密，开始前提示，失败取消不发布部分文件。
+- 文件二进制直接交给本地渲染，无网络转换 API，无后台消息 / 存储 / 简历库联动；仅内存，关闭刷新清除。顶层视图切换保留运行任务和结果，切换工具 / 重选 / 再次开始会清理旧结果。PDF 不执行脚本、链接和表单动作，不启用XFA。
+- PDF逐页渲染清理，取消中止载入 / 渲染，图片解码与编码完成后再响应取消且不追加结果；只为当前选中项创建结果及原图预览 URL，重选 / 清空 / 关闭释放。结果和输入数量 / 大小 / 像素边界、PNG质量与动画 / 元数据边界见 `docs/workbench.md`。
+- manifest CSP 增加本地 WASM 执行，不开放 JavaScript unsafe-eval 或新增网站权限。打包须包含4个工具文件与完整vendor/pdfjs/。Node与生成文件验证不代表扩展worker / WASM / 真实下载或页面视觉验收。
+
+## 独立 Offer 视图（1.23.0）
+
+- tracker-count-pill数字使用固定3ch flex-basis/width与tabular-nums，计数块不收缩，Offer计数同样固定3ch，标题不换行；1至999切换不挤动分类位置。原生CSS动画使用animation-fill-mode:both保留首尾帧，直到ViewTransition销毁快照，防止old(root)在收束完成和快照移除间恢复未裁切全屏；不提前cancel动画，也不另设延迟遮罩。
+- 原生切换双向复用：进入Offer使用offer-reveal，clipPath从0到最远角半径作用于new(root)；退出到三个生命周期使用offer-conceal，old(root)置于new之上，从全屏圆收束到所点标题中心0px。两个类型共用无交叉淡入/正常混合样式，动画仍620ms。启动快照前写入根元素的--offer-transition-x/y/radius；CSS keyframes在快照创建时同步具备裁切首帧，进入明确new在old上、退出old在new上，不在ready后挂载WAAPI。ready仅处理失败；完成/取消/启动失败清理临时变量，过期回调不清除新动画变量。bookmarkPhaseTransitionTarget判重允许收束中再次进入Offer，清理仅作用于自己的transition引用；普通分类之间直接切换。Offer标题及计数不设背景，仅保留字色和选中下划线。
+- 整页金色由body.offer-page-active及--offer-page-background管理，复用原展示区渐变，offer-showcase透明化；renderBookmarks按可见Offer子页同步主题，showView离开时移除主题、返回时按子页恢复。switchBookmarkPhase复用原生document.startViewTransition（offer-reveal类型）与CSS keyframes的::view-transition-new(root)圆形clip-path，620ms从Offer按钮中心展开，半径到视口最远角；CSS按类型关闭默认交叉淡入与混合。不引入库、DOM克隆或逐帧循环。依据[Chrome同文档切换说明](https://developer.chrome.com/docs/web-platform/view-transitions/same-document)与[MDN圆形揭示示例](https://developer.mozilla.org/en-US/docs/Web/API/ViewTransition#examples)。
+- 不支持原生API/类型选择器或开启prefers-reduced-motion时直接更新。bookmarkPhaseTransitionId阻止迟到快照更新覆盖新选择，cancelBookmarkPhaseTransition由后续分类点击和showView调用；ready失败跳过原生动效并保留目标状态，finished仅清理自己的引用。正常筛选、数据刷新及返回投递页不重复播放，离开Offer恢复原背景。
+- 底层STAGE_OPTIONS保留6个阶段及stage=offer，PHASE_OPTIONS保留active/ended/archived，数据与CSV字段/computeInsights口径不变。app.js的BOOKMARK_BOARD_STAGES排除Offer，供普通看板/筛选/阶段显示使用；编辑与新增仍可选择Offer。bookmarkPhase仅作为视图状态可取offer，不写记录phase；bookmarkMatchesTab按stage归集Offer、普通视图按phase且排除Offer，计数/getVisibleBookmarks/CSV共用条件。Offer忽略隐藏的阶段筛选并保留其他筛选。
+- bookmarkOffers独立容器由renderOfferShowcase/offerWheatMarkup渲染居中卡片（flex换行、容器最大1124px、卡片最大360px、每行最多3张、末行也居中），中央公司名称替换OFFER且保留转义/原链接，岗位/地点/状态/分类居中；offerWheatMarkup只生成装饰span，CSS mask读取assets/offer/award-wreath.svg（Wikimedia Commons / Indolences，Public Domain；下载原始完整双侧穗冠，运行时只补充viewBox，原文件同目录保留），一个装饰span承载全图，375:305等比、仅着金色，无旋转/镜像拼接；中央内容区66%宽，来源与授权说明同目录随包，运行时无外部素材请求。data-offer-card接入共用编辑与菜单，无分组表格/原生拖动。renderBookmarks切换容器与控件、离开Offer后清理旧节点；普通看板仍用subgrid对齐组行，is-offer-view在宽屏收回隐藏阶段筛选的网格槽位。
+- 仅右侧data-offer-edge固定接收区置于bookmarkView内、贴住视口右侧，左侧无覆盖接收区，宽clamp(104px,12vw,240px)且overflow:hidden限定弧形画布；金色半透明椭圆伪元素高120vh，弧形与文案固定top:50%居中，覆盖整侧高度，图标36–48px/标题18–22px；无指针定位函数或CSS坐标写入，鼠标移动不改变弧形位置。is-dragging-card只在有效看板卡片起拖时开启显示/pointer-events；is-drag-over加深弧形，文案由“收下 Offer / 拖到这里”切为“收下 Offer / 松开即可”，清理时隐藏。CSS原生过渡，减少动态效果时禁用，不增加库或逐帧循环。
+- bookmarkDropTarget只接收data-drop-stage（阶段栏/Offer页签/右侧弧形）；不再接收看板外侧/底部普通空白，bookmark-board-area仅管理容器显示、不预留底部接收空间。边缘覆盖区明确归入Offer，栏内按所在阶段。drop复用moveBookmarkToStage与串行保存，仅写记录键、保留原phase与分组；dragend/取消移除高亮和拖动状态，外部文件不显示接收区。拖入不自动切页，改阶段后按当前视图自然移入/移出。
+
+## 投递记录网站小图标（1.22.3）
+
+- app.js中bookmarkFaviconUrl仅接受HTTP(S)，构造扩展内置`/_favicon/`地址；bookmarkIconMarkup供看板与列表共用，底层保留原公司首字紫底，图片初始hidden且禁用原生拖动，外层保留现有点击排除标记但取消独立draggable、设置aria-hidden且不提供title，图标只展示；仅article可拖，dragstart清原生载荷并setDragImage(card,鼠标相对卡片偏移)，避免嵌套拖动仅生成图标预览；bookmarkView捕获load/error，只有成功才标记has-favicon。备注标记z-index:1，头像isolation:isolate，内部图片不遮挡备注。
+- revealBookmarkFavicon读取本地接口的原始PNG字节，与一次性默认图（保留.invalid域名，只查缓存）比较，不依赖Canvas。默认图/空图/读取异常或img加载失败均由tryNextBookmarkFavicon切换原站/favicon.ico，仅一次；原站图片加载成功直接显示，跨域图片不读Canvas、不要求原站CORS。两级失败删除图片并保留首字。默认图失败清理Promise供以后重试，单次失败不阻断其他记录的原站路径。
+- 原站路径通过bookmarkSiteIconUrl只保留HTTP(S) origin，不含岗位路径、查询、片段或凭据，img设置referrerpolicy=no-referrer；原始网站会收到图标图片请求，不接第三方聚合服务、不发送简历值。无记录字段变更或数据迁移，不自动访问岗位页面/执行页面脚本；无根路径图标且无浏览器缓存时不能保证获取到自定义路径图标。
+- manifest声明favicon权限，不开放favicon的web_accessible_resources；boot调用checkBookmarkFaviconPermission，缺权限时在投递页提示重新加载扩展并刷新。浏览器缓存接口不主动抓站点，依据[Chrome官方说明](https://developer.chrome.com/docs/extensions/how-to/ui/favicons)及[Chromium实现](https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/extensions/favicon/favicon_util.cc)。
