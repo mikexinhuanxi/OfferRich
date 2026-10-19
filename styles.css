@@ -989,6 +989,7 @@ body.update-log-open { overflow: hidden; }
 .upload-area strong { color: var(--primary); }
 .upload-area span { font-size: 13px; }
 
+.experience-item, .custom-item { scroll-margin-top: calc(var(--app-header-height) + 20px); }
 .experience-item + .experience-item { margin-top: 18px; padding-top: 24px; border-top: 1px solid var(--line); }
 .custom-description { margin: -8px 0 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .custom-item + .custom-item { margin-top: 18px; padding-top: 24px; border-top: 1px solid var(--line); }

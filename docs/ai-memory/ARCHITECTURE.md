@@ -2,6 +2,8 @@
 
 ## 模块职责
 
+二维码拖入（1.28.0）：`background.js`在浮窗前注入`qr-core.js`与`content/qr-drop.js`，`content/floating-ui.js`绑定整个浮窗拖放接收与内联结果。`content/qr-drop.js`仅接受真实图片拖放，优先使用同页IMG.currentSrc而非外层链接、本地文件在drop事件同步取得；按任务序号忽略收起/关闭后的旧结果。`qr-background.js`读取用户拖入的图片后，用createImageBitmap/OffscreenCanvas及内置jsQR在后台解码，位图与Canvas在finally释放。网页原图无法直接读取时，仅对同页拖动来源的可见矩形执行内部本地截图裁切兜底，限定当前聚焦顶层页并在读取前后核对tab/URL；不提供截图、框选或新窗口操作。无新增权限或持久存储，远程原图读取省略凭据与referrer；普通HTTP(S)结果由用户点击打开。资源与边界见`docs/qr-scanner.md`。
+
 | 文件 | 职责 | 修改时通常要联动 |
 | --- | --- | --- |
 | `resume-schema.js` | 简历字段、分区、选项、默认值和重复结构的唯一数据源 | `app.js`、`content/matcher.js`、字段测试、README |

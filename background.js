@@ -11,6 +11,8 @@ const SCRIPT_FILES = [
   "content/content.js",
   "company-bookmarks.js",
   "update-log.js",
+  "qr-core.js",
+  "content/qr-drop.js",
   "content/floating-ui.js"
 ];
 const AI_CONFIG_KEY = "offerAiConfig";
@@ -273,5 +275,6 @@ globalThis.OfferMessages.listen({
 }, ['content', 'popup']);
 
 importScripts('login-vault.js', 'login-background.js');
+importScripts('vendor/jsqr/jsQR.js', 'qr-core.js', 'qr-background.js');
 
 importScripts('feishu-core.js', 'feishu-vault.js', 'feishu-service.js', 'feishu-jobs.js', 'feishu-background.js');

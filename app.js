@@ -338,7 +338,7 @@ function renderItem(section, item, itemIndex, displayIndex = itemIndex) {
     : "";
 
   return `
-    <article class="experience-item">
+    <article class="experience-item" data-resume-item-index="${itemIndex}">
       ${section.repeatable ? `<div class="item-heading"><span>${String(displayIndex + 1).padStart(2, "0")}</span>${removeButton}</div>` : ""}
       <div class="field-grid">${fields}</div>
     </article>`;
@@ -355,7 +355,7 @@ function renderCustomItem(section, item, itemIndex) {
     : "";
 
   return `
-    <article class="custom-item">
+    <article class="custom-item" data-resume-item-index="${itemIndex}">
       <div class="item-heading"><span>${String(itemIndex + 1).padStart(2, "0")}</span>${removeButton}</div>
       <div class="field-grid">${fields}</div>
     </article>`;
@@ -1493,30 +1493,42 @@ form.addEventListener("input", (event) => {
   scheduleSave();
 });
 
+function revealResumeItem(sectionId, itemIndex) {
+  const section = document.getElementById(`section-${sectionId}`);
+  const item = itemIndex === null
+    ? section?.querySelector('button[data-action="add"]')
+    : section?.querySelector(`[data-resume-item-index="${itemIndex}"]`);
+  if (!item) return;
+  // 焦点只用于接着填写，滚动统一对准目标条目，避免浏览器再次把输入框滚到视口中央。
+  const control = itemIndex === null ? item
+    : item.querySelector("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button[data-field]:not(:disabled)");
+  control?.focus({ preventScroll: true });
+  item.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 form.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const section = RESUME_EDITOR_SCHEMA.find((item) => item.id === button.dataset.section);
   if (!section) return;
-  if (section.customRows) {
-    if (button.dataset.action === "add") state[section.id].push(makeItem(section));
-    if (button.dataset.action === "remove" && state[section.id].length > 1) {
-      state[section.id].splice(Number(button.dataset.index), 1);
-    }
-    render();
-    scheduleSave();
-    document.querySelector(`#section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    return;
-  }
+  const items = state[section.id];
+  let targetIndex = null;
   if (button.dataset.action === "add") {
-    state[section.id].push(makeItem(section));
-  }
-  if (button.dataset.action === "remove") {
-    state[section.id].splice(Number(button.dataset.index), 1);
-  }
+    targetIndex = items.length;
+    items.push(makeItem(section));
+  } else if (button.dataset.action === "remove") {
+    const index = Number(button.dataset.index);
+    if (!Number.isInteger(index) || !items[index] || (section.customRows && items.length <= 1)) return;
+    // 教育经历按日期显示，删除后的相邻条目应按显示顺序选取，再映射回更新后的数据索引。
+    const displayedItems = section.customRows ? items : sortRepeatableItems(section, items);
+    const displayIndex = displayedItems.indexOf(items[index]);
+    const neighbor = displayedItems[displayIndex + 1] ?? displayedItems[displayIndex - 1];
+    items.splice(index, 1);
+    if (neighbor) targetIndex = items.indexOf(neighbor);
+  } else return;
   render();
   scheduleSave();
-  document.querySelector(`#section-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  revealResumeItem(section.id, targetIndex);
 });
 
 form.addEventListener("click", (event) => {

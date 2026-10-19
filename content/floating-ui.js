@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.27.3";
+const FLOATING_UI_VERSION = "1.28.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -48,6 +48,7 @@ let manualEntries = [];
 let selectedTarget = null;
 let selectedTargetLabel = "";
 let pollTimer;
+let qrDrop;
 let startError = "";
 let manualMode = "manual";
 let pickingSection = false;
@@ -1139,7 +1140,7 @@ function create() {
     "<style>", styles(), "</style>",
     '<section class="window" role="dialog" aria-label="OfferRich 简历助手">',
     '<header class="titlebar" data-drag-handle>',
-    '<div class="brand"><span class="logo">O</span><div><strong>OfferRich</strong><small>拖动此处移动浮窗</small></div></div>',
+    '<div class="brand"><span class="logo">O</span><div><strong>OfferRich</strong><small>拖动此处移动 · 二维码拖入识别</small></div></div>',
     '<div class="title-actions"><button type="button" data-edit>编辑资料</button><button class="close" type="button" data-close aria-label="关闭">×</button></div>',
     "</header>",
     '<div class="tabs" role="tablist"><button class="active" type="button" data-tab="auto">自动填写</button><button type="button" data-tab="manual">手动填写</button><button type="button" data-tab="bookmarks">投递记录</button></div>',
@@ -1189,11 +1190,14 @@ function create() {
     '<div class="bm-toolbar"><input data-bm-search placeholder="搜索公司 / 岗位 / 备注"><select data-bm-status-filter><option value="">全部阶段</option>' + bookmarkStatusMarkup + '</select></div>',
     '<div class="bm-list" data-bm-list></div>',
     "</div>",
+    '<div class="qr-drop-hint" data-qr-drop-hint hidden>松开识别二维码</div>',
+    '<section class="qr-result" data-qr-result hidden aria-label="二维码识别结果"><div class="qr-heading"><strong data-qr-status role="status" aria-live="polite"></strong><button type="button" data-qr-dismiss aria-label="收起二维码结果">×</button></div><div data-qr-values></div></section>',
     '<footer><span data-message>默认跳过已有内容。所有资料仅保存在扩展本地。</span><small class="runtime-version">v' + FLOATING_UI_VERSION + '</small></footer>',
     "</section>"
   ].join("");
   document.documentElement.append(host);
   bindEvents();
+  qrDrop = globalThis.OfferQrDrop.bind(root, host);
   bindPageRoots();
 }
 
@@ -1216,10 +1220,11 @@ function bindPageRoots() {
 
 function styles() {
   return [
+    ".qr-drop-hint[hidden],.qr-result[hidden]{display:none!important}.qr-drop-hint{position:absolute;inset:8px;z-index:20;display:grid;place-items:center;border:2px dashed #3157d5;border-radius:12px;background:#edf2fff2;color:#3157d5;font-size:18px;font-weight:750;pointer-events:none}.qr-result{flex:0 0 auto;max-height:250px;overflow:auto;padding:10px 14px;border-top:1px solid #cddbf8;background:#f3f7ff}.qr-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.qr-heading button{border:0;background:transparent;color:#667085;font-size:20px;cursor:pointer}.qr-value{margin-top:8px}.qr-value textarea{display:block;width:100%;min-height:48px;max-height:90px;padding:6px;resize:vertical;border:1px solid #d7deea;border-radius:7px;background:white;color:#26354f;font:11px/1.5 sans-serif;overflow-wrap:anywhere}.qr-actions{display:flex;gap:8px;margin-top:5px}.qr-actions a,.qr-actions button{padding:4px 9px;border:1px solid #ccd9f2;border-radius:6px;background:white;color:#3157d5;font:11px sans-serif;text-decoration:none;cursor:pointer}",
     "[data-ai-feature][hidden],[data-diagnostics][hidden]{display:none!important}",
     ".diagnostic-field{padding:10px 0;border-top:1px solid #e0e6ef}.diagnostic-field p{margin:6px 0;color:#a23d23}.diagnostic-field label{display:grid;margin:8px 0;gap:5px}.diagnostic-field select{max-width:100%}.diagnostics small{color:#667085}",
     ":host{--blue:#3157d5;--ink:#172033;--muted:#667085;--line:#e0e6ef;--bg:#f5f7fb;color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif}",
-    "*{box-sizing:border-box}button,select,input{font:inherit}.window{display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-width:340px;min-height:420px;overflow:hidden;background:#fff;border:1px solid #d8e0ec;border-radius:16px;box-shadow:0 24px 70px rgba(17,28,51,.26);resize:both}",
+    "*{box-sizing:border-box}button,select,input{font:inherit}.window{position:relative;display:flex;flex-direction:column;width:min(380px,calc(100vw - 24px));height:min(720px,calc(100vh - 24px));min-width:340px;min-height:420px;overflow:hidden;background:#fff;border:1px solid #d8e0ec;border-radius:16px;box-shadow:0 24px 70px rgba(17,28,51,.26);resize:both}",
     ".titlebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;background:linear-gradient(135deg,#f8faff,#eef3ff);border-bottom:1px solid var(--line);cursor:move;touch-action:none;user-select:none}.brand{display:flex;align-items:center;gap:10px}.logo{display:grid;place-items:center;width:32px;height:32px;color:#fff;background:var(--blue);border-radius:10px;font-weight:850}.brand strong,.brand small{display:block}.brand strong{font-size:14px}.brand small{margin-top:1px;color:#7a8496;font-size:10px}.title-actions{display:flex;margin-left:auto;align-items:center;gap:6px}.title-actions button{white-space:nowrap;padding:6px 9px;color:var(--blue);background:#fff;border:1px solid #dbe3f3;border-radius:8px;cursor:pointer;font-weight:700}.title-actions .close{width:30px;padding:4px;color:#667085;font-size:20px;line-height:1}",
     ".tabs{display:grid;grid-template-columns:1fr 1fr 1fr;padding:8px 14px 0;background:#fff;border-bottom:1px solid var(--line)}.tabs button{padding:9px 12px;color:#667085;background:transparent;border:0;border-bottom:2px solid transparent;cursor:pointer;font-weight:750}.tabs button.active{color:var(--blue);border-color:var(--blue)}",
     ".panel{flex:1;min-height:0;background:var(--bg)}.panel[hidden]{display:none}.auto-panel{padding:16px;overflow:auto}.status-card,.settings{padding:14px;background:#fff;border:1px solid var(--line);border-radius:13px}.status-line{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}.status-line strong{font-size:14px}[data-progress]{color:var(--muted);font-size:12px}.status-dot{width:9px;height:9px;background:#98a2b3;border-radius:50%}.status-dot.running{background:var(--blue);box-shadow:0 0 0 4px #e9edff}.status-dot.paused{background:#e9a23b}.status-dot.reviewing{background:#e6a23c;box-shadow:0 0 0 4px #fff4d9}.status-dot.completed{background:#20a464}.status-dot.stopped{background:#d74c4c}.progress{height:7px;margin:12px 0 10px;overflow:hidden;background:#edf0f5;border-radius:999px}.progress span{display:block;width:0;height:100%;background:var(--blue);border-radius:inherit;transition:width .25s}.current{min-height:38px;margin:0;color:#475467}.result{margin:8px 0 0;color:var(--muted);font-size:12px}.settings{display:grid;gap:12px;margin-top:10px}.settings label,.ai-state,.attachment-state{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#344054}.settings select{padding:6px 8px;background:#fff;border:1px solid #d7deea;border-radius:8px}.settings .check{justify-content:flex-start}.check input{accent-color:var(--blue)}.attachment-state{padding-top:10px;border-top:1px solid #edf0f5}.attachment-state b{max-width:205px;overflow:hidden;color:#7a8496;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.ai-state{padding-top:10px;border-top:1px solid #edf0f5}.ai-state b{color:#7a8496;font-size:11px}.ai-state b.enabled{color:#176b43}",
@@ -1267,6 +1272,7 @@ async function show() {
 }
 
 function hide() {
+  qrDrop?.reset();
   pickingSection = false;
   sectionHighlightCleanup();
   if (!host) return;

@@ -3,6 +3,22 @@ if (globalThis.OfferUpdateLog) return;
 
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 const UPDATE_LOGS = Object.freeze({
+  "1.28.0": Object.freeze({
+    title: "二维码拖入浮窗，自动识别招聘链接", date: "2026-10-19",
+    summary: "把网页二维码图片或本地图片拖进浮窗，即可自动识别并显示链接。",
+    items: Object.freeze([
+      "将二维码图片拖入网页浮窗，松开后自动识别，结果直接显示在浮窗内，可复制内容或点击打开普通网页链接；支持网页图片和本地PNG/JPG/WebP等图片，一次一张。",
+      "图片在本机解码，不上传或持久保存；无需扫码按钮、框选或另开结果窗口。普通HTTP(S)链接由用户点击打开，微信小程序和专用App内容可能需要原应用。"
+    ])
+  }),
+  "1.27.4": Object.freeze({
+    title: "修复简历新增和删除经历后的定位", date: "2026-10-19",
+    summary: "新增定位新条目，删除定位相邻条目，不再跳到分区标题。",
+    items: Object.freeze([
+      "所有可重复的简历分区及自定义信息，新增后直接定位刚添加的条目并聚焦首个可填写字段，不再跳到分区标题。",
+      "删除本条后定位下一条；删除末条时定位上一条，教育经历按页面显示顺序选择相邻记录。条目滚动位置预留固定顶栏空间，兼容桌面和窄屏布局。"
+    ])
+  }),
   "1.27.3": Object.freeze({
     title: "修复拖动公司换组后页面跳顶", date: "2026-10-18",
     summary: "分组拖动保存后保持页面位置，避免瀑布流重绘时跳到顶部。",

@@ -591,17 +591,17 @@ test('并发接受不同任务时仅执行一项，接受锁不等待网络', as
 
 test('后台完整导入登录和飞书模块，所有消息监听均成功注册', async () => {
   const names = ['background.js', 'jev-mapping.js', 'update-log.js', 'message-protocol.js', 'login-vault.js', 'login-background.js',
-    'feishu-core.js', 'feishu-vault.js', 'feishu-service.js', 'feishu-jobs.js', 'feishu-background.js'];
+    'feishu-core.js', 'feishu-vault.js', 'feishu-service.js', 'feishu-jobs.js', 'feishu-background.js', 'qr-background.js', 'qr-core.js', 'vendor/jsqr/jsQR.js'];
   const sources = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(new URL('../' + name, import.meta.url), 'utf8')])));
   const listeners = []; const event = () => ({ addListener() {} });
   const context = vm.createContext({ URL, TextEncoder, TextDecoder, AbortController, setTimeout, clearTimeout,
     indexedDB: { open: () => ({}) },
-    chrome: { runtime: { id: 'test-extension', onMessage: { addListener: fn => listeners.push(fn) }, onInstalled: event(), onStartup: event() },
-      action: { onClicked: event() }, scripting: {}, permissions: { onRemoved: event() }, storage: { onChanged: event() } }
+    chrome: { runtime: { id: 'test-extension', getURL: file => 'chrome-extension://test-extension/' + file, onMessage: { addListener: fn => listeners.push(fn) }, onInstalled: event(), onStartup: event() },
+      windows: { onRemoved: event() }, action: { onClicked: event() }, scripting: {}, permissions: { onRemoved: event() }, storage: { onChanged: event() } }
   });
   context.importScripts = (...files) => files.forEach(name => { assert.ok(sources[name], '未模拟导入 ' + name); vm.runInContext(sources[name], context, { filename: name }); });
   vm.runInContext(sources['background.js'], context);
-  assert.equal(listeners.length, 3);
+  assert.equal(listeners.length, 4);
   assert.equal(typeof context.OfferFeishuJobs.createJobs, 'function');
 });
 
