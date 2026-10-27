@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.28.0";
+const FLOATING_UI_VERSION = "1.34.1";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -27,6 +27,7 @@ const {
   STAGE_OPTIONS: BOOKMARK_STAGE_OPTIONS,
   COMPANY_TYPE_OPTIONS: BOOKMARK_COMPANY_TYPE_OPTIONS,
   APPLICATION_TYPE_OPTIONS: BOOKMARK_APPLICATION_TYPE_OPTIONS,
+  cleanText,
   filterBookmarks,
   findSameBookmark,
   loadBookmarks,
@@ -58,6 +59,7 @@ let bookmarks = [];
 let bookmarkGroups = [];
 let bookmarkSaving = false;
 let editingBookmarkId = "";
+let lastCollectedBookmark = null;
 let bookmarkSearch = "";
 let bookmarkStatusFilter = "";
 let deleteArmed = { id: "", timer: 0 };
@@ -825,10 +827,24 @@ function bookmarkTypeBadges(bookmark) {
   return badges ? '<div class="bm-types">' + badges + '</div>' : '';
 }
 
+function showBookmarkTab(tabName, { focus = false } = {}) {
+  if (!["collect", "saved"].includes(tabName)) return;
+  root.querySelectorAll("[data-bm-tab]").forEach((button) => {
+    const active = button.dataset.bmTab === tabName;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+    if (active && focus) button.focus({ preventScroll: true });
+  });
+  root.querySelectorAll("[data-bm-view]").forEach((panel) => {
+    panel.hidden = panel.dataset.bmView !== tabName;
+  });
+}
+
 function renderBookmarks() {
   const list = root.querySelector("[data-bm-list]");
   const visible = filterBookmarks(bookmarks, { query: bookmarkSearch, stage: bookmarkStatusFilter });
-  root.querySelector("[data-bm-count]").textContent = "共 " + bookmarks.length + " 家";
+  root.querySelector("[data-bm-count]").textContent = "共 " + bookmarks.length + " 条";
   if (!visible.length) {
     list.innerHTML = '<div class="bm-empty">' + (bookmarks.length
       ? "没有匹配的投递记录，换个关键词试试。"
@@ -845,7 +861,7 @@ function renderBookmarks() {
       bookmarkTypeBadges(bookmark),
       '<div class="bm-sub">分组：' + escapeHtml(bookmarkGroups.find((group) => group.bookmarkIds.includes(bookmark.id))?.name || "未分组") + '</div>',
       '<div class="bm-meta">', escapeHtml(date), host ? ' · ' + escapeHtml(host) : "", '</div>',
-      bookmark.note ? '<div class="bm-note">' + escapeHtml(bookmark.note) + '</div>' : "",
+      bookmark.note ? '<div class="bm-note bookmark-note-preview">' + globalThis.OfferBookmarkNotes.render(bookmark.note, bookmark.noteImages) + '</div>' : "",
       '<div class="bm-actions">',
       bookmark.url ? '<button type="button" data-bm-open="' + escapeHtml(bookmark.id) + '">打开页面</button>' : "",
       '<button type="button" data-bm-edit="' + escapeHtml(bookmark.id) + '">编辑</button>',
@@ -873,13 +889,15 @@ function setBookmarkForm(bookmark = {}) {
   root.querySelector("[data-bm-company-type]").value = bookmark.companyType || "";
   root.querySelector("[data-bm-application-type]").value = bookmark.applicationType || "";
   root.querySelector("[data-bm-url]").value = bookmark.url || "";
-  root.querySelector("[data-bm-note]").value = bookmark.note || "";
+  globalThis.OfferBookmarkNotes.reset(root.querySelector("[data-bm-note]"), bookmark);
 }
 
 function syncBookmarkFormMode() {
   const editing = Boolean(editingBookmarkId);
   root.querySelector("[data-bm-save]").textContent = editing ? "保存修改" : "收藏当前公司";
-  root.querySelector("[data-bm-cancel]").hidden = !editing;
+  const cancel = root.querySelector("[data-bm-cancel]");
+  cancel.hidden = !editing && !lastCollectedBookmark;
+  cancel.textContent = editing ? "取消编辑" : "新增收藏";
 }
 
 async function refreshBookmarks() {
@@ -906,32 +924,40 @@ async function prepareBookmarksPanel() {
 
 async function saveBookmarkFromForm() {
   if (bookmarkSaving) return;
+  let note;
+  try { note = globalThis.OfferBookmarkNotes.read(root.querySelector("[data-bm-note]")); }
+  catch (error) { setMessage(error.message, true); return; }
   const selectedGroupId = root.querySelector("[data-bm-group]").value;
   const values = {
     id: editingBookmarkId,
     company: root.querySelector("[data-bm-company]").value.trim(),
-    position: root.querySelector("[data-bm-position]").value.trim(),
+    position: cleanText(root.querySelector("[data-bm-position]").value),
     stage: root.querySelector("[data-bm-status]").value,
     companyType: root.querySelector("[data-bm-company-type]").value,
     applicationType: root.querySelector("[data-bm-application-type]").value,
     url: root.querySelector("[data-bm-url]").value.trim(),
-    note: root.querySelector("[data-bm-note]").value.trim()
+    ...note
   };
   if (!values.company) {
     setMessage("请先填写公司名称再收藏。", true);
     return;
   }
+  // 收藏后保留记录身份：只改公司等信息时更新原记录，换岗位才新增。
+  // 列表中显式进入的编辑始终按原 ID 保存，包括修改岗位。
+  if (!values.id && lastCollectedBookmark?.position === values.position.toLowerCase()) {
+    values.id = lastCollectedBookmark.id;
+  }
   bookmarkSaving = true;
-  const controls = [...root.querySelectorAll(".bm-form input, .bm-form select, .bm-form button")];
+  const controls = [...root.querySelectorAll(".bm-form input, .bm-form select, .bm-form textarea, .bm-form button")];
   controls.forEach((control) => { control.disabled = true; });
   try {
     // 读取最新存储，避免浮窗停留期间覆盖设置页已调整的记录与分组。
     const [latestBookmarks, latestGroups] = await Promise.all([loadBookmarks(), loadBookmarkGroups()]);
     if (values.id && !latestBookmarks.some((item) => item.id === values.id)) {
-      throw new Error("这条投递记录已删除，请取消编辑后重新收藏。");
+      throw new Error("这条投递记录已删除，请先点击“" + (editingBookmarkId ? "取消编辑" : "新增收藏") + "”再重新收藏。");
     }
-    if (!values.id && findSameBookmark(latestBookmarks, values)) {
-      throw new Error("“" + values.company + "”已收藏过，点列表里它的“编辑”即可更新进展。");
+    if (findSameBookmark(latestBookmarks.filter((item) => item.id !== values.id), values)) {
+      throw new Error("“" + values.company + "”的相同岗位已收藏过，点列表里它的“编辑”即可更新进展。");
     }
     const existing = latestBookmarks.find((item) => item.id === values.id);
     const nextBookmarks = upsertBookmark(latestBookmarks, { ...existing, ...values });
@@ -943,7 +969,8 @@ async function saveBookmarkFromForm() {
     bookmarks = nextBookmarks;
     bookmarkGroups = nextGroups;
     editingBookmarkId = "";
-    renderBookmarkGroupSelect();
+    lastCollectedBookmark = { id: saved.id, position: saved.position.toLowerCase() };
+    setBookmarkForm(saved);
     syncBookmarkFormMode();
     renderBookmarks();
     setMessage(values.id ? "已更新“" + values.company + "”的投递记录。" : "已收藏“" + values.company + "”。");
@@ -960,14 +987,17 @@ function editBookmark(id) {
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) return;
   editingBookmarkId = id;
+  lastCollectedBookmark = null;
   setBookmarkForm(bookmark);
   syncBookmarkFormMode();
   renderBookmarks();
+  showBookmarkTab("collect", { focus: true });
 }
 
 function resetBookmarkEditor() {
   if (bookmarkSaving) return;
   editingBookmarkId = "";
+  lastCollectedBookmark = null;
   setBookmarkForm();
   syncBookmarkFormMode();
 }
@@ -978,7 +1008,7 @@ async function deleteBookmark(id) {
   if (!bookmark) return;
   bookmarks = removeStoredBookmark(bookmarks, id);
   await saveBookmarks(bookmarks);
-  if (editingBookmarkId === id) resetBookmarkEditor();
+  if (editingBookmarkId === id || lastCollectedBookmark?.id === id) resetBookmarkEditor();
   renderBookmarks();
   setMessage("已删除“" + (bookmark.company || "未命名公司") + "”的投递记录。");
 }
@@ -1037,6 +1067,13 @@ function bindEvents() {
   });
   bindDrag();
   root.addEventListener("click", (event) => {
+    const bookmarkTab = event.target.closest("[data-bm-tab]");
+    if (bookmarkTab) {
+      disarmDelete();
+      showBookmarkTab(bookmarkTab.dataset.bmTab);
+      if (bookmarkTab.dataset.bmTab === "saved") void refreshBookmarks();
+      return;
+    }
     const tab = event.target.closest("[data-tab]");
     if (tab) {
       showTab(tab.dataset.tab);
@@ -1070,6 +1107,19 @@ function bindEvents() {
         preview.scrollTo({ top: section.offsetTop - preview.offsetTop - 8, behavior: "smooth" });
       }
     }
+  });
+  root.addEventListener("keydown", (event) => {
+    const tab = event.target.closest("[data-bm-tab]");
+    if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const tabs = [...root.querySelectorAll("[data-bm-tab]")];
+    const index = tabs.indexOf(tab);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    disarmDelete();
+    showBookmarkTab(tabs[next].dataset.bmTab, { focus: true });
+    if (tabs[next].dataset.bmTab === "saved") void refreshBookmarks();
   });
   root.querySelector("[data-bm-search]").addEventListener("input", (event) => {
     bookmarkSearch = event.target.value;
@@ -1179,23 +1229,28 @@ function create() {
     '<div class="resume-layout"><nav class="resume-nav" data-resume-nav></nav><main class="resume-preview" data-resume-preview></main></div>',
     "</div></div>",
     '<div class="panel bookmarks-panel" data-panel="bookmarks" hidden>',
+    '<div class="bm-tabs" role="tablist" aria-label="投递记录"><button class="active" id="offer-bm-tab-collect" type="button" role="tab" data-bm-tab="collect" aria-controls="offer-bm-view-collect" aria-selected="true" tabindex="0">收藏当前公司</button><button id="offer-bm-tab-saved" type="button" role="tab" data-bm-tab="saved" aria-controls="offer-bm-view-saved" aria-selected="false" tabindex="-1">已收藏公司</button></div>',
+    '<div class="bm-view" id="offer-bm-view-collect" role="tabpanel" data-bm-view="collect" aria-labelledby="offer-bm-tab-collect">',
     '<div class="bm-form">',
     '<div class="bm-row"><label><span>公司</span><input data-bm-company placeholder="识别失败时请手动填写公司"></label><label><span>岗位</span><input data-bm-position placeholder="投递岗位"></label></div>',
     '<div class="bm-row"><label><span>企业类型</span><select data-bm-company-type>' + bookmarkCompanyTypeMarkup + '</select></label><label><span>投递类型</span><select data-bm-application-type>' + bookmarkApplicationTypeMarkup + '</select></label></div>',
     '<div class="bm-row"><label><span>阶段</span><select data-bm-status>' + bookmarkStatusMarkup + '</select></label><label><span>链接</span><input data-bm-url placeholder="投递页面链接"></label></div>',
     '<label class="bm-full"><span>分组</span><select data-bm-group><option value="">未分组</option></select></label>',
-    '<label class="bm-full"><span>备注</span><input data-bm-note placeholder="例如：内推人、HR 联系方式、面试安排"></label>',
-    '<div class="bm-form-actions"><button class="primary" type="button" data-bm-save>收藏当前公司</button><button type="button" data-bm-cancel hidden>取消编辑</button><span data-bm-count></span></div>',
-    '</div>',
+    '<div class="bm-full bm-note-field"><span>备注</span><textarea data-bm-note aria-label="备注" rows="3" placeholder="例如：内推人、HR 联系方式、面试安排"></textarea></div>',
+    '<div class="bm-form-actions"><button class="primary" type="button" data-bm-save>收藏当前公司</button><button type="button" data-bm-cancel hidden>取消编辑</button></div>',
+    '</div></div>',
+    '<div class="bm-view" id="offer-bm-view-saved" role="tabpanel" data-bm-view="saved" aria-labelledby="offer-bm-tab-saved" hidden>',
     '<div class="bm-toolbar"><input data-bm-search placeholder="搜索公司 / 岗位 / 备注"><select data-bm-status-filter><option value="">全部阶段</option>' + bookmarkStatusMarkup + '</select></div>',
+    '<div class="bm-list-count" data-bm-count aria-live="polite"></div>',
     '<div class="bm-list" data-bm-list></div>',
-    "</div>",
+    "</div></div>",
     '<div class="qr-drop-hint" data-qr-drop-hint hidden>松开识别二维码</div>',
     '<section class="qr-result" data-qr-result hidden aria-label="二维码识别结果"><div class="qr-heading"><strong data-qr-status role="status" aria-live="polite"></strong><button type="button" data-qr-dismiss aria-label="收起二维码结果">×</button></div><div data-qr-values></div></section>',
     '<footer><span data-message>默认跳过已有内容。所有资料仅保存在扩展本地。</span><small class="runtime-version">v' + FLOATING_UI_VERSION + '</small></footer>',
     "</section>"
   ].join("");
   document.documentElement.append(host);
+  globalThis.OfferBookmarkNotes.mount(root.querySelector("[data-bm-note]"));
   bindEvents();
   qrDrop = globalThis.OfferQrDrop.bind(root, host);
   bindPageRoots();
@@ -1242,7 +1297,7 @@ function styles() {
     ".semi-panel .diagnostics{gap:8px;margin:0 0 10px;padding:12px;font-size:11px}.semi-panel .diagnostics>strong{font-size:12px}.semi-panel .diagnostics small{font-size:10px;line-height:1.6}.semi-panel .diagnostics button{padding:6px 9px;color:#586780;background:#f8faff;border:1px solid #dbe3ef;border-radius:7px;cursor:pointer;font-size:10px}.semi-panel .diagnostics button:disabled{opacity:.55;cursor:not-allowed}.semi-panel .diagnostic-field select{min-width:0;width:100%}",
     ".semi-actions{position:sticky;bottom:0;z-index:1;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr);margin:0 -2px;padding:10px 2px 12px;background:var(--bg);border-top:1px solid #e2e8f2}.semi-actions button{min-height:39px;border-radius:10px;font-size:12px}.semi-actions .primary:not(:disabled){background:linear-gradient(135deg,#3157d5,#4671ea);box-shadow:0 4px 10px rgba(49,87,213,.18)}.semi-actions .primary:hover:not(:disabled){background:#294bbf}.semi-actions button:not(.primary):hover:not(:disabled){background:#f0f4ff;border-color:#b7c8ec}",
     ".manual-panel{display:flex;flex-direction:column;overflow:hidden}.manual-tip{display:flex;align-items:flex-start;flex-direction:column;gap:2px;padding:9px 14px;background:#fff8e8;border-bottom:1px solid #f0dfba}.manual-tip span{color:#875b0b;font-weight:750}.manual-tip span.selected{color:#176b43}.manual-tip small{color:#8b7350}.resume-layout{display:grid;grid-template-columns:82px minmax(0,1fr);flex:1;min-height:0}.resume-nav{padding:8px 4px;overflow:auto;background:#f8f9fc;border-right:1px solid var(--line)}.resume-nav button{display:grid;width:100%;padding:7px 5px;overflow:hidden;color:#475467;background:transparent;border:0;border-radius:7px;cursor:pointer;font-size:10px;text-align:left}.resume-nav button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.resume-nav button:hover,.resume-nav button.active{color:var(--blue);background:#edf2ff}.resume-nav button.unused{color:#9a5b00;background:#fff5df}.resume-nav b{display:none;margin-top:2px;color:#b26a00;font-size:8px;line-height:1.2}.resume-nav button.unused b{display:block}.resume-preview{padding:8px;overflow:auto;scroll-behavior:smooth}.resume-section{margin:0 0 9px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:10px;scroll-margin-top:8px}.resume-section h3{display:flex;align-items:center;justify-content:space-between;margin:0 0 7px;font-size:12px}.resume-section h3 span{color:#98a2b3;font-size:9px;font-weight:600}.resume-item+.resume-item{margin-top:8px;padding-top:8px;border-top:1px dashed #dce3ee}.resume-item-title{margin:0 0 5px;color:#7a8496;font-size:9px;font-weight:750}.value-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.manual-value{min-width:0;padding:6px;background:#f8faff;border:1px solid #e1e7f3;border-radius:7px;cursor:pointer;text-align:left}.manual-value:hover{border-color:#9db1f2;background:#f0f4ff}.manual-value.matched-title{border-color:#3157d5;background:#eaf0ff;box-shadow:0 0 0 3px rgba(49,87,213,.16)}.manual-value.unused-entry{border-color:#e7b65e;background:#fff8e8}.manual-value.filling{opacity:.55}.manual-value.filled{border-color:#5ec48d;background:#effbf4}.manual-value.copied{border-color:#5ec48d;background:#effbf4}.value-label,.manual-value strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.value-label{margin-bottom:1px;color:#667085;font-size:10px;font-weight:700}.manual-value strong{color:#26354f;font-size:9px;font-weight:600}.custom-manual-section .value-list{grid-template-columns:1fr}.custom-manual-section .manual-value strong{white-space:normal;overflow-wrap:anywhere;word-break:break-word}.empty-section{padding:7px;color:#98a2b3;background:#fafbfc;border-radius:7px;font-size:10px;text-align:center}.empty-profile{display:grid;place-items:center;align-content:center;height:100%;color:#98a2b3}.empty-profile strong{color:#475467;font-size:13px}.empty-profile span{margin-top:4px;font-size:10px}",
-    ".bookmarks-panel{display:flex;flex-direction:column;overflow:hidden}.bm-form{display:grid;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid var(--line)}.bm-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bm-form label{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form input,.bm-form select{width:100%;padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-form input:focus,.bm-form select:focus{outline:none;border-color:#9db1f2;box-shadow:0 0 0 3px rgba(49,87,213,.12)}.bm-form-actions{display:flex;align-items:center;gap:8px;margin-top:2px}.bm-form-actions .primary{padding:8px 12px;color:#fff;background:var(--blue);border:0;border-radius:8px;cursor:pointer;font-weight:750}.bm-form-actions button:not(.primary){padding:8px 10px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:8px;cursor:pointer;font-weight:700}.bm-form-actions span{margin-left:auto;color:#98a2b3;font-size:10px}.bm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;padding:10px 14px 8px}.bm-toolbar input,.bm-toolbar select{padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-toolbar input:focus,.bm-toolbar select:focus{outline:none;border-color:#9db1f2}.bm-list{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start;padding:0 14px 12px}.bm-item{display:grid;gap:4px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:10px}.bm-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bm-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bm-status{flex:0 0 auto;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:750}.bm-status.s-collected{color:#6d4fe0;background:#efe9ff}.bm-status.s-submitted{color:#3056d3;background:#eef2ff}.bm-status.s-screening{color:#0f766e;background:#e6f7f4}.bm-status.s-assessment{color:#9a5b00;background:#fdf3e0}.bm-status.s-interview{color:#7c3aed;background:#f3edff}.bm-status.s-offer{color:#157f4c;background:#e9faf1}.bm-sub{color:#475467;font-size:10px}.bm-meta{color:#98a2b3;font-size:9px;overflow-wrap:anywhere}.bm-note{padding:6px;color:#5b6472;background:#f8f9fc;border-radius:7px;font-size:10px}.bm-actions{display:flex;gap:6px;margin-top:2px}.bm-actions button{padding:4px 9px;color:#475467;background:#fff;border:1px solid #dbe3f3;border-radius:7px;cursor:pointer;font-size:10px;font-weight:650}.bm-actions button.armed,.bm-actions button.danger:hover{color:#b23b3b;border-color:#f0c9c9;background:#fdf4f4}.bm-empty{padding:18px 10px;color:#98a2b3;background:#fff;border:1px dashed #d7deea;border-radius:10px;font-size:11px;text-align:center}",
+    ".bookmarks-panel{display:flex;flex-direction:column;overflow:hidden}.bm-tabs{display:grid;grid-template-columns:1fr 1fr;flex-shrink:0;gap:4px;margin:12px 14px 0;padding:4px;background:#e9eef7;border-radius:10px}.bm-tabs button{min-width:0;padding:8px 6px;border:0;border-radius:7px;background:transparent;color:#667085;cursor:pointer;font-size:12px;font-weight:750}.bm-tabs button.active{color:var(--blue);background:#fff;box-shadow:0 1px 4px #17203312}.bm-tabs button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}.bm-view{display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}.bm-view[hidden]{display:none}.bm-form{display:grid;flex:1;min-height:0;align-content:start;overflow:auto;gap:8px;padding:12px 14px;background:#fff}.bm-list-count{flex-shrink:0;padding:0 14px 8px;color:#98a2b3;font-size:10px}.bm-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bm-note-field{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form label{display:grid;gap:4px;color:#667085;font-size:10px;font-weight:700}.bm-form input,.bm-form select{width:100%;padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-form input:focus,.bm-form select:focus{outline:none;border-color:#9db1f2;box-shadow:0 0 0 3px rgba(49,87,213,.12)}.bm-form-actions{display:flex;align-items:center;gap:8px;margin-top:2px}.bm-form-actions .primary{padding:8px 12px;color:#fff;background:var(--blue);border:0;border-radius:8px;cursor:pointer;font-weight:750}.bm-form-actions button:not(.primary){padding:8px 10px;color:#344054;background:#fff;border:1px solid #d7deea;border-radius:8px;cursor:pointer;font-weight:700}.bm-toolbar{display:grid;flex-shrink:0;grid-template-columns:minmax(0,1fr) 108px;gap:8px;padding:10px 14px 8px}.bm-toolbar input,.bm-toolbar select{padding:7px 9px;color:var(--ink);background:#fff;border:1px solid #d7deea;border-radius:8px}.bm-toolbar input:focus,.bm-toolbar select:focus{outline:none;border-color:#9db1f2}.bm-list{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;align-content:start;padding:0 14px 12px}.bm-item{display:grid;gap:4px;padding:10px;background:#fff;border:1px solid var(--line);border-radius:10px}.bm-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bm-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bm-status{flex:0 0 auto;padding:2px 8px;border-radius:999px;font-size:9px;font-weight:750}.bm-status.s-collected{color:#6d4fe0;background:#efe9ff}.bm-status.s-submitted{color:#3056d3;background:#eef2ff}.bm-status.s-screening{color:#0f766e;background:#e6f7f4}.bm-status.s-assessment{color:#9a5b00;background:#fdf3e0}.bm-status.s-interview{color:#7c3aed;background:#f3edff}.bm-status.s-offer{color:#157f4c;background:#e9faf1}.bm-sub{color:#475467;font-size:10px}.bm-meta{color:#98a2b3;font-size:9px;overflow-wrap:anywhere}.bm-note{padding:6px;color:#5b6472;background:#f8f9fc;border-radius:7px;font-size:10px}.bm-actions{display:flex;gap:6px;margin-top:2px}.bm-actions button{padding:4px 9px;color:#475467;background:#fff;border:1px solid #dbe3f3;border-radius:7px;cursor:pointer;font-size:10px;font-weight:650}.bm-actions button.armed,.bm-actions button.danger:hover{color:#b23b3b;border-color:#f0c9c9;background:#fdf4f4}.bm-empty{padding:18px 10px;color:#98a2b3;background:#fff;border:1px dashed #d7deea;border-radius:10px;font-size:11px;text-align:center}",
     ".bm-types{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.bm-type{padding:2px 6px;color:#3056d3;background:#eef2ff;border-radius:999px;font-size:9px;font-weight:700}",
     "footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;color:var(--muted);background:#fff;border-top:1px solid var(--line);font-size:11px}[data-message].error{color:#c23b3b}.runtime-version{flex:0 0 auto;color:#98a2b3;font-size:9px}",
     "select:not([multiple]):not([size]), select:not([multiple])[size=\"1\"] {appearance: none;background-image: url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%20viewBox%3D%270%200%2016%2016%27%3E%3Cpath%20d%3D%27m4%206%204%204%204-4%27%20fill%3D%27none%27%20stroke%3D%27%23667085%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E\");background-repeat: no-repeat;background-position: right 12px center;background-size: 16px 16px;padding-right: 40px;}@media (forced-colors: active) {select:not([multiple]):not([size]), select:not([multiple])[size=\"1\"] { appearance: auto; background-image: none; }}",

@@ -44,7 +44,7 @@ async function request(type, payload = {}) {
     if (type !== 'STATE') {
       try { const snapshot = await backgroundRequest('STATE'); if (snapshot.job?.id === operationId) response = { accepted: true, operationId }; } catch {}
     }
-    if (!response) throw new Error('插件后台连接中断。请在扩展管理页重新加载 OfferRich，再重新打开好友共享页；无需重做飞书授权。');
+    if (!response) throw new Error('插件后台连接中断。请在扩展管理页重新加载 OfferRich，再重新打开岗位共享页；无需重做飞书授权。');
   }
   if (!response?.accepted) return response;
   return waitForJob(operationId);

@@ -16,7 +16,7 @@ const jobs = globalThis.OfferFeishuJobs.createJobs({ service,
   set: values => call(done => chrome.storage.local.set(values, done))
 });
 function trusted(sender) {
-  if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('feishu.html')) throw new Error('请在插件的好友共享页操作。');
+  if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('feishu.html')) throw new Error('请在插件的岗位共享页操作。');
 }
 const handlers = {
   OFFER_FEISHU_STATE: (_payload, sender) => { trusted(sender); return jobs.state(); },

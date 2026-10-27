@@ -1,0 +1,188 @@
+{
+  "encoder": "sharp",
+  "version": "0.35.5",
+  "format": "webp",
+  "quality": 95,
+  "effort": 6,
+  "resized": false,
+  "images": [
+    {
+      "source": "assets/feishu-guide/01-app-credentials.jpg",
+      "output": "assets/feishu-guide/01-app-credentials.webp",
+      "width": 1462,
+      "height": 787,
+      "sourceBytes": 184934,
+      "outputBytes": 68552,
+      "psnrDb": 48.35,
+      "sourceSha256": "5a211fa4bd4253006065ba2e2cfb0cb17b9187985699e6e416b8d14e10488501",
+      "outputSha256": "7e112513da2f8aa764ae275fae3c3648ce3fb7f4bec36cf4b6d0e0216180b7a5"
+    },
+    {
+      "source": "assets/feishu-guide/02-required-permission.jpg",
+      "output": "assets/feishu-guide/02-required-permission.webp",
+      "width": 1462,
+      "height": 787,
+      "sourceBytes": 224175,
+      "outputBytes": 95054,
+      "psnrDb": 47.06,
+      "sourceSha256": "13b55576e610d23ea933e8bd07e01fbfd345b2fc2722a3879b2d879df0c33023",
+      "outputSha256": "e1f94ff9f23b7eb783f5dac2de7401fe6731fd68f7b04e675dc5d12d00d8044a"
+    },
+    {
+      "source": "assets/feishu-guide/03-app-published.jpg",
+      "output": "assets/feishu-guide/03-app-published.webp",
+      "width": 1462,
+      "height": 787,
+      "sourceBytes": 181951,
+      "outputBytes": 67858,
+      "psnrDb": 48.4,
+      "sourceSha256": "32c73e08c278f4e3abd2556deb9528cdc2d793ba3381a9ed9dd317b8e3557fed",
+      "outputSha256": "27274b790fc51c516f817bbd8ccc15e78777066bcc2611ff3de2177dd1588219"
+    },
+    {
+      "source": "assets/feishu-guide/04-document-app-menu.jpg",
+      "output": "assets/feishu-guide/04-document-app-menu.webp",
+      "width": 1462,
+      "height": 838,
+      "sourceBytes": 194041,
+      "outputBytes": 70080,
+      "psnrDb": 49,
+      "sourceSha256": "61ba001f0b3b668cbf68fbbc8740d17c7782bae2cee0c34fa4f562ab94a9fd1b",
+      "outputSha256": "acb3b1685994d00fb4f68aa8217b4f6c47571f6bd5d407b1f6adaa8d2d261969"
+    },
+    {
+      "source": "assets/feishu-guide/05-document-app-search.jpg",
+      "output": "assets/feishu-guide/05-document-app-search.webp",
+      "width": 1462,
+      "height": 791,
+      "sourceBytes": 145747,
+      "outputBytes": 46324,
+      "psnrDb": 49.02,
+      "sourceSha256": "dde45bf49b2ae0315007935d7784ad1d315afe599173cc778f4a584ffdc74107",
+      "outputSha256": "2cfdbba39f130fe4d35cb7e74319157ffb18d5b224f15bc26b875d6972f9a345"
+    },
+    {
+      "source": "assets/feishu-guide/06-document-app-edit.jpg",
+      "output": "assets/feishu-guide/06-document-app-edit.webp",
+      "width": 1462,
+      "height": 791,
+      "sourceBytes": 151703,
+      "outputBytes": 51884,
+      "psnrDb": 49.18,
+      "sourceSha256": "77f5cbc833fad8f0c1551edda6599830c40d0e6b8d4daf75d9bca886f0686af1",
+      "outputSha256": "cdefcb532d435585c0d4bb41a8b44554c4fdb8f9bdffeaa4fb9a9413129349b8"
+    },
+    {
+      "source": "assets/feishu-guide/07-document-app-added.jpg",
+      "output": "assets/feishu-guide/07-document-app-added.webp",
+      "width": 1462,
+      "height": 787,
+      "sourceBytes": 141622,
+      "outputBytes": 47336,
+      "psnrDb": 49.88,
+      "sourceSha256": "da51cbb78035d9dbb799a1d22fe491cabceb9fbe9ae74598e012ee9065014d46",
+      "outputSha256": "eab90e42155b7b80840f47c995747d4d20de5205858ae62fa147ee14e035c33a"
+    },
+    {
+      "source": "assets/feishu-guide/08-permission-import-menu.jpg",
+      "output": "assets/feishu-guide/08-permission-import-menu.webp",
+      "width": 1462,
+      "height": 787,
+      "sourceBytes": 251085,
+      "outputBytes": 110488,
+      "psnrDb": 46.97,
+      "sourceSha256": "b978f28063c2af444113861eb557e590f93c1a9ddff18c651b396f2a1d10d705",
+      "outputSha256": "7c57811c850482358b0736c3c543125e2ffc9bda336ca36e8ecd25ce8c404591"
+    },
+    {
+      "source": "assets/feishu-guide/09-permission-import-dialog.jpg",
+      "output": "assets/feishu-guide/09-permission-import-dialog.webp",
+      "width": 1462,
+      "height": 791,
+      "sourceBytes": 190250,
+      "outputBytes": 74410,
+      "psnrDb": 48.13,
+      "sourceSha256": "54074c0ec5af6fc4355fb079003693a31b59f458cc96a68d0d23f53ebf692286",
+      "outputSha256": "c35797fb05a50a1b5a7f853eb8ab67be9601dab49c43370023a9cf8ea1519593"
+    },
+    {
+      "source": "assets/feishu-guide/10-document-app-permissions.jpg",
+      "output": "assets/feishu-guide/10-document-app-permissions.webp",
+      "width": 1462,
+      "height": 791,
+      "sourceBytes": 152548,
+      "outputBytes": 51562,
+      "psnrDb": 49.37,
+      "sourceSha256": "125cc4017e87cd2a6aff45e99a2bf7a77bfb3908a5e7fa10cbcd5bec7b00c458",
+      "outputSha256": "ccc74f401e2ee2d3621b8602e93be531f541e17b3e712dccae566aedd585fbd0"
+    },
+    {
+      "source": "assets/feishu-guide/11-document-app-managed.jpg",
+      "output": "assets/feishu-guide/11-document-app-managed.webp",
+      "width": 1462,
+      "height": 791,
+      "sourceBytes": 148204,
+      "outputBytes": 49258,
+      "psnrDb": 49.63,
+      "sourceSha256": "0a0aef3cfdcc252956aa833241eb4d7863a4e211310f3e67e41009d83ed26bee",
+      "outputSha256": "4c87eaba060537553152a7e2c1764e14a678ff20492b71d6773c55ea3f21d768"
+    },
+    {
+      "source": "assets/feishu-guide/12-invitee-published.jpg",
+      "output": "assets/feishu-guide/12-invitee-published.webp",
+      "width": 2940,
+      "height": 1664,
+      "sourceBytes": 589935,
+      "outputBytes": 194512,
+      "psnrDb": 49.14,
+      "sourceSha256": "7cb9db3fdb52b045e4a97980f406ff81017b5cf8f5b516d538254183354c0f98",
+      "outputSha256": "a371014fd6aecd745260fb8ea5907fa39f6ff03838f7923a71ddf04ae81a1b35"
+    },
+    {
+      "source": "assets/feishu-guide/13-invitee-search-own-app.jpg",
+      "output": "assets/feishu-guide/13-invitee-search-own-app.webp",
+      "width": 2940,
+      "height": 1664,
+      "sourceBytes": 517128,
+      "outputBytes": 171180,
+      "psnrDb": 49,
+      "sourceSha256": "59e9c8cd482d8efabdadc33bab76e994b1f9891ce1870eb691119b4da8b3d7b3",
+      "outputSha256": "f7d8c7ed08a032f3fe959df6697d5e7386c9713994dfa4a561e9a12c3cc7338e"
+    },
+    {
+      "source": "assets/feishu-guide/14-invitee-app-edit-confirm.jpg",
+      "output": "assets/feishu-guide/14-invitee-app-edit-confirm.webp",
+      "width": 2940,
+      "height": 1664,
+      "sourceBytes": 505157,
+      "outputBytes": 167142,
+      "psnrDb": 49.82,
+      "sourceSha256": "2e26828fb6ed45fdc8d9bef61b06c7eab26fe63e9641f5d2488534dbdb1f156a",
+      "outputSha256": "5962d564ac901fea20104157d86e96640bfa1bd3858eebe0b60c6e229897afa0"
+    },
+    {
+      "source": "assets/feishu-guide/15-invitee-app-added.jpg",
+      "output": "assets/feishu-guide/15-invitee-app-added.webp",
+      "width": 2940,
+      "height": 1664,
+      "sourceBytes": 503101,
+      "outputBytes": 168710,
+      "psnrDb": 49.46,
+      "sourceSha256": "aa2f87a0efdcb4a2a8f439f2becaa5cf1515d7879c75cd88a570ed004996b393",
+      "outputSha256": "e3eee17bbf4ab0c2aa186ec511795f204bebf3aca23e5c16206f7fea8e28b304"
+    },
+    {
+      "source": "assets/feishu-guide/16-account-policy-denied.jpg",
+      "output": "assets/feishu-guide/16-account-policy-denied.webp",
+      "width": 2940,
+      "height": 1664,
+      "sourceBytes": 726520,
+      "outputBytes": 268700,
+      "psnrDb": 48.62,
+      "sourceSha256": "dc0c21fecf7dab183cdd2654f6b960fbce8e912d8974883ed5fe6b0d82941619",
+      "outputSha256": "6e5e0b86f879994d13c2ef5990681a851a991139ffb25b0c28ade564e11b7fc9"
+    }
+  ],
+  "sourceBytes": 4808101,
+  "outputBytes": 1703050
+}

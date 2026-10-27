@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const JOB_KEY = 'offerFeishuJob';
-const INTERRUPTED = '插件后台在操作期间中断，请重新加载 OfferRich 并重新打开好友共享页，再手动重试。已完成的飞书操作可能保留，下次会先核对记录。';
+const INTERRUPTED = '插件后台在操作期间中断，请重新加载 OfferRich 并重新打开岗位共享页，再手动重试。已完成的飞书操作可能保留，下次会先核对记录。';
 function createJobs({ service, get, set }) {
   let current = null, queue = Promise.resolve();
   async function state() {
@@ -17,7 +17,7 @@ function createJobs({ service, get, set }) {
   }
   async function accept(type, payload, action) {
     const id = payload.operationId;
-    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(id)) throw new Error('操作标识无效，请重新打开好友共享页。');
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(id)) throw new Error('操作标识无效，请重新打开岗位共享页。');
     const previous = current || (await get([JOB_KEY]))[JOB_KEY];
     if (previous?.id === id && previous.type === type) return { accepted: true, operationId: id };
     if (current?.phase === 'running') {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import "../company-bookmarks.js";
+import "../bookmark-notes.js";
 
 const {
   GROUPS_STORAGE_KEY, STORAGE_KEY, normalizeBookmarkGroups, nameBookmarkGroup,
@@ -124,7 +125,7 @@ test("分组存储错误拒绝 Promise，不误报保存成功", async () => {
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 function groupUiContext(groups, extra = {}) {
   const context = vm.createContext({
-    bookmarkGroups: groups, groupBookmarks, assignBookmarkGroup, reorderBookmarkGroups, nameBookmarkGroup,
+    OfferBookmarkNotes: globalThis.OfferBookmarkNotes, bookmarkGroups: groups, groupBookmarks, assignBookmarkGroup, reorderBookmarkGroups, nameBookmarkGroup,
     bookmarks: cards(), BOOKMARK_GROUP_COLOR_OPTIONS: GROUP_COLOR_OPTIONS,
     BOOKMARK_STAGE_OPTIONS: STAGE_OPTIONS, upsertBookmark,
     bookmarkGroupSaveQueue: Promise.resolve(true), bookmarkGroupsSaving: false,
@@ -247,7 +248,10 @@ test("在任意阶段拖到其他组或未分组内都只改进度，银行记�
   assert.equal(await context.moveBookmarkToStage("a", "offer", "tech"), true);
   assert.equal(context.bookmarkGroupId("a"), "bank");
   assert.equal(context.bookmarks.find((item) => item.id === "a").stage, "offer");
+  assert.equal(context.bookmarks.find((item) => item.id === "a").history.at(-1).to, "offer");
+  const offerHistorySize = context.bookmarks.find((item) => item.id === "a").history.length;
   assert.equal(await context.moveBookmarkToStage("a", "offer", ""), true);
+  assert.equal(context.bookmarks.find((item) => item.id === "a").history.length, offerHistorySize);
   assert.equal(context.bookmarkGroupId("a"), "bank");
   // 阶段栏标题与空白仍支持原来的跨阶段拖动，保留原分组。
   assert.equal(await context.moveBookmarkToStage("d", "interview"), true);
@@ -269,11 +273,13 @@ test("拖放失败或目标阶段不存在时保留原有阶段和分组，后�
   assert.equal(await context.moveBookmarkToStage("a", "offer", "tech"), false);
   assert.equal(context.bookmarkGroupId("a"), "bank");
   assert.equal(context.bookmarks.find((item) => item.id === "a").stage, "submitted");
+  assert.equal(context.bookmarks.find((item) => item.id === "a").history.length, 0);
   fail = false;
   assert.equal(await context.moveBookmarkToStage("a", "missing"), false);
   assert.equal(context.bookmarks.find((item) => item.id === "a").stage, "submitted");
   assert.equal(await context.moveBookmarkToStage("a", "offer", "tech"), true);
   assert.equal(context.bookmarkGroupId("a"), "bank");
+  assert.equal(context.bookmarks.find((item) => item.id === "a").history.length, 1);
 });
 
 test("扩展看板拖动只写记录，不写入或覆盖分组存储", async () => {
@@ -513,11 +519,16 @@ function attachEditor(context) {
   const fields = { focus() {} };
   const bodyClasses = new Set();
   Object.assign(context, {
-    editingBookmarkId: "", bookmarkEditDrawerTitle: {}, bookmarkEditDrawerSubtitle: {},
+    OfferBookmarkNotes: { ...globalThis.OfferBookmarkNotes, mount() {} },
+    OfferInterviewFlow: { mount() {} },
+    editingBookmarkId: "", bookmarkEditDrawerAvatar: { dataset: {}, classList: { remove() {} }, querySelector: () => null }, bookmarkEditDrawerSummary: {},
     bookmarkEditDrawer: { hidden: true, addEventListener: (type, callback) => drawerListeners.set(type, callback) },
+    bookmarkEditDrawerPanel: { focus() {} },
     bookmarkEditDrawerContent: { innerHTML: "", querySelector: () => fields, replaceChildren() { this.innerHTML = ""; } },
     document: { body: { classList: { add: (value) => bodyClasses.add(value), remove: (value) => bodyClasses.delete(value) } } },
-    closeAllCardMenus() {}, editorFormMarkup: (bookmark) => `<form>${bookmark.company}</form>`
+    closeAllCardMenus() {}, editorFormMarkup: (bookmark) => `<form>${bookmark.company}</form>`,
+    bookmarkDetailHeroMarkup: (bookmark) => `<div>${bookmark.company}</div>`,
+    bookmarkIconMarkup: (bookmark) => `<span>${bookmark.company.charAt(0)}</span>`
   });
   vm.runInContext(app.slice(app.indexOf("function openBookmarkEditor("), app.indexOf("function bookmarkDropTarget(")), context);
   vm.runInContext(app.slice(app.indexOf('bookmarkEditDrawer.addEventListener("submit"'), app.indexOf('bookmarkView.addEventListener("submit"')), context);
@@ -535,7 +546,7 @@ test("分组页点击公司卡片打开共享编辑面板，保存更新记录�
   listeners.get("click")({ target: { closest: (selector) => selector === "[data-group-record]" ? card : null } });
   assert.equal(context.editingBookmarkId, "a");
   assert.equal(context.bookmarkEditDrawer.hidden, false);
-  assert.equal(context.bookmarkEditDrawerSubtitle.textContent, "甲银行");
+  assert.equal(context.bookmarkEditDrawerAvatar.innerHTML, "<span>甲</span>");
   assert.equal(bodyClasses.has("drawer-open"), true);
   const originalGroups = JSON.stringify(context.bookmarkGroups);
   const notices = [];
@@ -557,10 +568,63 @@ test("分组页点击公司卡片打开共享编辑面板，保存更新记录�
   assert.equal(savedRecords.find((record) => record.id === "a").company, "新银行名称");
   assert.equal(savedRecords.find((record) => record.id === "a").stage, "interview");
   assert.equal(updatedCompany, "新银行名称");
-  assert.equal(context.bookmarkEditDrawer.hidden, true);
-  assert.equal(bodyClasses.has("drawer-open"), false);
+  assert.equal(context.bookmarkEditDrawer.hidden, false);
+  assert.equal(bodyClasses.has("drawer-open"), true);
   assert.equal(JSON.stringify(context.bookmarkGroups), originalGroups);
-  assert.match(notices.at(-1), /已更新/);
+  assert.equal(notices.length, 0);
+});
+
+test("设置页编辑同公司不同岗位保留原ID，相同岗位冲突不会覆盖", async () => {
+  const { context } = groupingDragContext();
+  context.bookmarks = [
+    normalizeBookmark({ id: "a", company: "甲公司", position: "前端开发", createdAt: 100 }),
+    normalizeBookmark({ id: "b", company: "甲公司", position: "后端开发", createdAt: 200 })
+  ];
+  let saves = 0;
+  const errors = [];
+  Object.assign(context, {
+    findSameBookmark: globalThis.OfferCompanyBookmarks.findSameBookmark,
+    saveBookmarks: async () => { saves++; }, closeBookmarkEditor() {}, renderBookmarks() {}, setBookmarkMessage() {},
+    setBookmarkEditorMessage: (_form, message) => errors.push(message)
+  });
+  vm.runInContext(app.slice(app.indexOf("async function saveBookmarkEdit("), app.indexOf("async function handleCardAction(")), context);
+  const values = { company: "甲公司", position: "算法开发", location: "北京", stage: "interview", phase: "active", companyType: "private", applicationType: "autumn_recruitment", url: "", note: "更新" };
+  const form = { dataset: { editForm: "a" }, elements: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }])) };
+  await context.saveBookmarkEdit(form);
+  assert.equal(saves, 1);
+  assert.equal(context.bookmarks.length, 2);
+  assert.equal(context.bookmarks.find((item) => item.id === "a").position, "算法开发");
+  assert.equal(context.bookmarks.find((item) => item.id === "a").createdAt, 100);
+  form.elements.position.value = "后端开发";
+  await context.saveBookmarkEdit(form);
+  assert.equal(saves, 1);
+  assert.match(errors.at(-1), /相同岗位已收藏过/);
+  assert.equal(context.bookmarks.find((item) => item.id === "a").position, "算法开发");
+});
+
+test("设置页添加申请允许同公司新岗位，重复岗位拒绝且不清空输入", async () => {
+  let resets = 0;
+  let saves = 0;
+  const messages = [];
+  const values = { Company: "甲公司", Position: "后端开发", Location: "北京", Status: "submitted", CompanyType: "", ApplicationType: "", Url: "", Note: "" };
+  const context = vm.createContext({
+    OfferBookmarkNotes: globalThis.OfferBookmarkNotes,
+    ...Object.fromEntries(Object.entries(values).map(([key, value]) => [`bookmark${key}`, { value }])),
+    bookmarks: [normalizeBookmark({ id: "a", company: "甲公司", position: "前端开发" })],
+    findSameBookmark: globalThis.OfferCompanyBookmarks.findSameBookmark, upsertBookmark,
+    saveBookmarks: async () => { saves++; }, bookmarkForm: { reset() { resets++; } },
+    closeBookmarkModal() {}, renderBookmarks() {}, setBookmarkMessage() {}, setModalMessage: (message) => messages.push(message)
+  });
+  vm.runInContext(app.slice(app.indexOf("async function saveBookmarkFromForm("), app.indexOf("function openBookmarkModal(")), context);
+  await context.saveBookmarkFromForm();
+  assert.equal(context.bookmarks.length, 2);
+  assert.equal(saves, 1);
+  assert.equal(resets, 1);
+  await context.saveBookmarkFromForm();
+  assert.equal(context.bookmarks.length, 2);
+  assert.equal(saves, 1);
+  assert.equal(resets, 1);
+  assert.match(messages.at(-1), /相同岗位已收藏过/);
 });
 
 test("分组卡片拖动不会误开编辑，拖动结束后点击恢复，遮罩和Escape可关闭", () => {

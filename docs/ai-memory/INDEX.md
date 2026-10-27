@@ -6,7 +6,9 @@
 | --- | --- | --- |
 | “这个项目是什么、现在做到哪了、下一步是什么” | [`CURRENT.md`](CURRENT.md) | 当前进度、基线、已验证与待验证边界 |
 | 项目目标、范围、与 OfferLink 的区别 | [`PROJECT.md`](PROJECT.md) | 身份、数据边界、权威来源 |
+| 包体、图片优化、构建、打包与发布校验 | [`../build.md`](../build.md) | 固定运行时清单、图片源/产物、版本与构建校验 |
 | 修改字段、模块、数据流或注入流程 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | 文件职责、模块关系、关键契约 |
+| 岗位详情、面试流程图、节点与连线 | [`../bookmark-detail.md`](../bookmark-detail.md)、[`../interview-flow.md`](../interview-flow.md) | 概览内部编辑、面试图创建与本地保存边界 |
 | 修改登录账号、自动填写、手动填写、匹配、附件或 AI | [`BEHAVIOR.md`](BEHAVIOR.md) | 用户可见行为和隐私边界 |
 | 需要知道“为什么这样设计” | [`DECISIONS.md`](DECISIONS.md) | 已确认的长期决策及影响 |
 | 遇到回归、误匹配、验证边界问题 | [`LESSONS.md`](LESSONS.md) | 已证实的失败原因与预防措施 |

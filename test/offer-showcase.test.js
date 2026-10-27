@@ -23,6 +23,7 @@ function harness() {
     bodyClasses,
     bookmarks: fixtures(), bookmarkGroups: [], bookmarkPhase: 'active', bookmarkViewMode: 'board', bookmarkStageVisibility: null,
     bookmarkView: { classList: { toggle() {} } },
+    bookmarkGroupsView: { hidden: true },
     document: { body: { classList: { toggle(name, enabled) { enabled ? bodyClasses.add(name) : bodyClasses.delete(name); } } } },
     BOOKMARK_STAGE_OPTIONS: STAGE_OPTIONS, BOOKMARK_PHASE_OPTIONS: PHASE_OPTIONS,
     BOOKMARK_BOARD_STAGES: STAGE_OPTIONS.filter(option => option.value !== 'offer'), filterBookmarks,

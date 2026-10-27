@@ -8,7 +8,7 @@ const { getReleaseHistory, getUpdateLog } = globalThis.OfferUpdateLog;
 
 test('逐版本日志按数字倒序、无重复，包含早期与当前记录', () => {
   const logs = getReleaseHistory();
-  assert.equal(logs[0].version, '1.28.0');
+  assert.equal(logs[0].version, '1.34.1');
   assert.ok(logs.some(log => log.version === '1.24.0'));
   assert.ok(!logs.some(log => log.version === '1.16.1'));
   assert.doesNotMatch([logs[0].title, logs[0].summary, ...logs[0].items].join('\n'), /待发布|尚未发布/);
@@ -59,9 +59,11 @@ test('更新日志与分组设置视图独立切换和保存，离开时恢复�
     localStorage: { setItem(key, value) { saved.push([key, value]); } },
     closeBookmarkDatePicker() {}, closeBookmarkEditor() {}, closeResumeModal() {}, closeResumeDatePickers() {},
     cancelBookmarkPhaseTransition() { cancelled++; }, bookmarkPhase: 'active',
+    renderNav() {}, render() {}, renderResumeLibrary() {}, syncDateRangeDisplay() {}, renderDatePicker() {},
     renderBookmarks() {}, renderInsights() {}, renderReleaseHistory() {}, renderBookmarkGroupManager() { groupsRendered += 1; }
   });
   vm.runInContext(app.slice(app.indexOf('const VIEW_META ='), app.indexOf('function releaseHistoryMarkup(')), context);
+  vm.runInContext('viewDataReady = true', context);
   context.showView('workbench');
   assert.equal(views.workbench.hidden, false);
   assert.equal(context.pageEyebrow.textContent, 'LOCAL WORKSPACE');

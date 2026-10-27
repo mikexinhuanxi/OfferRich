@@ -272,12 +272,12 @@ test('后台所有飞书消息仅接受扩展好友页，网页伪装popup也被
   });
   vm.runInContext(source, context);
   assert.equal(handlers.OFFER_FEISHU_PAUSE, undefined);
-  for (const handler of Object.values(handlers)) assert.throws(() => handler({}, { id: 'extension-id', url: 'https://jobs.test' }), /好友共享页/);
+  for (const handler of Object.values(handlers)) assert.throws(() => handler({}, { id: 'extension-id', url: 'https://jobs.test' }), /岗位共享页/);
   assert.deepEqual(await handlers.OFFER_FEISHU_STATE({}, { id: 'extension-id', url: 'chrome-extension://extension-id/feishu.html' }), { safe: true });
   const exported = await handlers.OFFER_FEISHU_INVITE({}, { id: 'extension-id', url: 'chrome-extension://extension-id/feishu.html' });
   assert.equal((await F.decryptInvitation(exported.invitation)).secret, config().secret);
   for (const sender of [{ id: 'extension-id', url: 'chrome-extension://extension-id/index.html' },
-    { id: 'other-extension', url: 'chrome-extension://extension-id/feishu.html' }]) assert.throws(() => handlers.OFFER_FEISHU_INVITE({}, sender), /好友共享页/);
+    { id: 'other-extension', url: 'chrome-extension://extension-id/feishu.html' }]) assert.throws(() => handlers.OFFER_FEISHU_INVITE({}, sender), /岗位共享页/);
 });
 test('后台刷新好友也同步自己，自动触发传入自动标记，撤销权限仅中止在途请求', async () => {
   const source = await readFile(new URL('../feishu-background.js', import.meta.url), 'utf8');
@@ -383,7 +383,7 @@ test('16张打码截图在同页弹窗预览，关闭按钮和Esc清理图片并
   for (const shot of h.shots) {
     shot.events.click();
     assert.equal(dialog.open, true); assert.ok(h.body.classes.has('image-preview-open'));
-    assert.equal(image.src, shot.image.src); assert.match(image.src, /^assets\/feishu-guide\/[^?]+\.jpg\?privacy=20261015$/);
+    assert.equal(image.src, shot.image.src); assert.match(image.src, /^assets\/feishu-guide\/[^?]+\.webp\?privacy=20261015$/);
     assert.equal(image.alt, shot.image.alt); assert.equal(h.nodes.get('#image-preview-caption').textContent, shot.image.alt);
     await h.click('image-preview-close');
     assert.equal(dialog.open, false); assert.equal(image.src, undefined); assert.equal(shot.focused, true);

@@ -40,6 +40,11 @@ const APPLICATION_TYPE_OPTIONS = [
 ];
 const STAGE_VALUES = new Set(STAGE_OPTIONS.map((option) => option.value));
 const PHASE_VALUES = new Set(PHASE_OPTIONS.map((option) => option.value));
+const INTERVIEW_STATUS_OPTIONS = [
+  { value: "pending", label: "待安排" }, { value: "scheduled", label: "已安排" },
+  { value: "completed", label: "已面试" }, { value: "passed", label: "通过" },
+  { value: "failed", label: "未通过" }, { value: "cancelled", label: "已取消" }
+];
 const COMPANY_TYPE_VALUES = new Set(COMPANY_TYPE_OPTIONS.map((option) => option.value));
 const APPLICATION_TYPE_VALUES = new Set(APPLICATION_TYPE_OPTIONS.map((option) => option.value));
 const COMPANY_TITLE_MARKERS = [
@@ -66,6 +71,13 @@ const LEGACY_STATUS_MAP = {
 
 function cleanText(value, maximum = 80) {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, maximum);
+}
+
+// Notes are user-authored documents. Never normalize their whitespace or length.
+function normalizeNoteImages(value) {
+  return Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {})
+    .filter(([id, data]) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)
+      && typeof data === "string" && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)));
 }
 
 function comparableCompanyText(value) {
@@ -239,8 +251,55 @@ function resolvePhase(raw) {
   return "active";
 }
 
+function isBookmarkTimestamp(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 8640000000000000;
+}
+
+function normalizeBookmarkHistory(raw) {
+  return (Array.isArray(raw) ? raw : []).flatMap((event) => {
+    const choices = event?.type === "stage" ? STAGE_VALUES : event?.type === "phase" ? PHASE_VALUES : null;
+    return choices && choices.has(event.from) && choices.has(event.to) && event.from !== event.to && isBookmarkTimestamp(event.at)
+      ? [{ type: event.type, from: event.from, to: event.to, at: event.at }] : [];
+  });
+}
+
+function normalizeInterviewFlow(raw) {
+  const ids = new Set();
+  const statuses = new Set(INTERVIEW_STATUS_OPTIONS.map(option => option.value));
+  const nodes = (Array.isArray(raw?.nodes) ? raw.nodes : []).slice(0, 50).flatMap((node, index) => {
+    if (!node || typeof node.id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(node.id) || ids.has(node.id)) return [];
+    ids.add(node.id);
+    const date = String(node.scheduledAt || "");
+    const match = date.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+    const [year, month, day, hour, minute] = match ? match.slice(1).map(Number) : [];
+    const days = [31, year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const scheduledAt = match && year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] && hour < 24 && minute < 60 ? date : "";
+    return [{
+      id: node.id, title: cleanText(node.title, 80) || "未命名面试",
+      status: statuses.has(node.status) ? node.status : "pending", scheduledAt,
+      note: String(node.note ?? "").slice(0, 10000),
+      x: Math.max(24, Math.min(6000, Number.isFinite(node.x) ? node.x : 60 + index % 3 * 280)),
+      y: Math.max(24, Math.min(10000, Number.isFinite(node.y) ? node.y : 60 + Math.floor(index / 3) * 180))
+    }];
+  });
+  const pairs = new Set();
+  const edges = (Array.isArray(raw?.edges) ? raw.edges : []).slice(0, 200).flatMap((edge) => {
+    if (!ids.has(edge?.from) || !ids.has(edge?.to) || edge.from === edge.to) return [];
+    const key = `${edge.from}:${edge.to}`;
+    if (pairs.has(key)) return [];
+    pairs.add(key);
+    const ports = {};
+    for (const key of ["fromPort", "toPort"]) {
+      if (["top", "right", "bottom", "left"].includes(edge[key])) ports[key] = edge[key];
+    }
+    return [{ from: edge.from, to: edge.to, ...ports }];
+  });
+  return { nodes, edges };
+}
+
 function normalizeBookmark(raw, now = Date.now()) {
   const createdAt = Number.isFinite(raw?.createdAt) ? raw.createdAt : now;
+  const history = normalizeBookmarkHistory(raw?.history);
   return {
     id: typeof raw?.id === "string" && raw.id ? raw.id : bookmarkId(now),
     company: cleanText(raw?.company),
@@ -251,7 +310,11 @@ function normalizeBookmark(raw, now = Date.now()) {
     phase: resolvePhase(raw),
     companyType: resolveChoice(raw?.companyType, COMPANY_TYPE_VALUES),
     applicationType: resolveChoice(raw?.applicationType, APPLICATION_TYPE_VALUES),
-    note: cleanText(raw?.note, 300),
+    note: String(raw?.note ?? ""),
+    noteImages: normalizeNoteImages(raw?.noteImages),
+    interviewFlow: normalizeInterviewFlow(raw?.interviewFlow),
+    history,
+    historyStartedAt: isBookmarkTimestamp(raw?.historyStartedAt) ? raw.historyStartedAt : history[0]?.at ?? null,
     createdAt,
     updatedAt: Number.isFinite(raw?.updatedAt) ? raw.updatedAt : createdAt
   };
@@ -382,20 +445,31 @@ function computeInsights(list, now = Date.now()) {
 
 function findSameBookmark(list, raw) {
   const company = cleanText(raw?.company).toLowerCase();
+  const position = cleanText(raw?.position).toLowerCase();
   if (!company) return null;
   return (Array.isArray(list) ? list : [])
-    .find((bookmark) => bookmark.company.toLowerCase() === company) || null;
+    .find((bookmark) => cleanText(bookmark.company).toLowerCase() === company
+      && cleanText(bookmark.position).toLowerCase() === position) || null;
 }
 
 function upsertBookmark(list, raw, now = Date.now()) {
   const normalized = normalizeBookmark(raw, now);
   const source = Array.isArray(list) ? list : [];
-  if (normalized.id && source.some((bookmark) => bookmark.id === normalized.id)) {
-    return source.map((bookmark) => bookmark.id === normalized.id
-      ? { ...normalized, createdAt: bookmark.createdAt, updatedAt: now }
-      : bookmark);
+  const existing = source.find((bookmark) => bookmark.id === normalized.id);
+  if (existing) {
+    const previous = normalizeBookmark(existing, now);
+    const history = [...previous.history];
+    for (const type of ["stage", "phase"]) {
+      if (previous[type] !== normalized[type]) history.push({ type, from: previous[type], to: normalized[type], at: now });
+    }
+    const updated = {
+      ...normalized,
+      interviewFlow: Object.hasOwn(raw || {}, "interviewFlow") ? normalized.interviewFlow : previous.interviewFlow,
+      createdAt: previous.createdAt, updatedAt: now, history, historyStartedAt: previous.historyStartedAt ?? now
+    };
+    return source.map((bookmark) => bookmark.id === normalized.id ? updated : bookmark);
   }
-  return [...source, normalized];
+  return [...source, { ...normalized, history: [], historyStartedAt: now }];
 }
 
 function removeBookmark(list, id) {
@@ -539,15 +613,13 @@ function loadBookmarks() {
 }
 
 function saveBookmarks(list) {
-  const normalized = (Array.isArray(list) ? list : []).map((item) => normalizeBookmark(item));
-  if (globalThis.chrome?.storage?.local) {
-    return new Promise((resolve) => globalThis.chrome.storage.local.set({ [STORAGE_KEY]: normalized }, resolve));
-  }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  return Promise.resolve();
+  return saveBookmarkBoardState(list);
 }
 
 globalThis.OfferCompanyBookmarks = {
+  INTERVIEW_STATUS_OPTIONS,
+  normalizeInterviewFlow,
+  normalizeNoteImages,
   APPLICATION_TYPE_OPTIONS,
   COMPANY_TYPE_OPTIONS,
   STORAGE_KEY,

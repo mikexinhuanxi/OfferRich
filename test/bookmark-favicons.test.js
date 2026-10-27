@@ -105,3 +105,49 @@ test('尚未重新加载扩展导致favicon权限缺失时给出明确指引', (
   ready.context.checkBookmarkFaviconPermission();
   assert.equal(ready.status.hidden, true);
 });
+
+test('详情沿用卡片图标，改公司名或切标签保留已加载图像，换链接才重载', () => {
+  const { context } = harness();
+  const classes = new Set();
+  let fallback = null; let markup = ''; let renders = 0;
+  context.bookmarkEditDrawerAvatar = {
+    dataset: {}, classList: { add: value => classes.add(value), remove: value => classes.delete(value) },
+    querySelector: () => fallback,
+    set innerHTML(value) { markup = value; renders++; fallback = { textContent: '' }; }
+  };
+  vm.runInContext(app.slice(app.indexOf('function renderBookmarkDetailIcon('), app.indexOf('function refreshBookmarkDetail(')), context);
+  const record = { company: '甲公司', url: 'https://jobs.example.com/job' };
+  context.renderBookmarkDetailIcon(record, true);
+  assert.equal(markup, context.bookmarkIconMarkup(record));
+  assert.match(markup, /class="bookmark-favicon"/);
+  classes.add('has-favicon');
+  context.renderBookmarkDetailIcon({ ...record, company: '乙公司' });
+  context.renderBookmarkDetailIcon({ ...record, company: '乙公司' });
+  assert.equal(renders, 1); assert.equal(fallback.textContent, '乙');
+  assert.equal(classes.has('has-favicon'), true);
+  context.renderBookmarkDetailIcon({ ...record, url: 'https://other.example.com/job' });
+  assert.equal(renders, 2); assert.equal(classes.has('has-favicon'), false);
+  assert.match(markup, /other.example.com/);
+  context.renderBookmarkDetailIcon({ company: '丙公司', url: '' });
+  assert.match(markup, />丙<\/span>/); assert.doesNotMatch(markup, /<img/);
+});
+
+test('卡片与独立详情抽屉共用捕获阶段加载和错误处理，显示图标并保留失败回退', async () => {
+  const { context, image } = harness();
+  const board = new Map(); const drawer = new Map();
+  const container = listeners => ({ addEventListener(type, callback, capture) { assert.equal(capture, true); listeners.set(type, callback); } });
+  context.bookmarkView = container(board); context.bookmarkEditDrawer = container(drawer);
+  vm.runInContext(app.slice(app.indexOf('for (const container of [bookmarkView, bookmarkEditDrawer])'), app.indexOf('bookmarkView.addEventListener("dragstart"')), context);
+  const icons = [image(), image()];
+  icons.forEach(icon => { icon.matches = selector => selector === 'img.bookmark-favicon'; });
+  board.get('load')({ target: icons[0] }); drawer.get('load')({ target: icons[1] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(icons[0].hidden, false); assert.equal(icons[1].hidden, false);
+  drawer.get('error')({ target: icons[1] });
+  assert.equal(icons[1].src, 'https://jobs.example.com/favicon.ico');
+  assert.equal(icons[1].hidden, true);
+  drawer.get('error')({ target: icons[1] });
+  assert.equal(icons[1].removed, true);
+  assert.equal(icons[1].parentElement.classList.contains('has-favicon'), false);
+  drawer.get('load')({ target: {} }); drawer.get('error')({ target: {} });
+});

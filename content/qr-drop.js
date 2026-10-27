@@ -106,7 +106,17 @@ function bind(root, host) {
           if (visibility) host.style.setProperty('visibility', visibility, priority); else host.style.removeProperty('visibility');
         }
       }
-      if (own === sequence) render(result);
+      if (own !== sequence) return;
+      render(result);
+      const urls = [...new Set(result.values.map(value => globalThis.OfferQr.linkFor(value)).filter(Boolean))];
+      if (urls.length) {
+        try {
+          await request('OFFER_QR_DROP_OPEN', { urls });
+          if (own === sequence) show(`已识别内容，并打开 ${urls.length} 个链接`);
+        } catch {
+          if (own === sequence) show('已识别内容，自动打开失败，请点击下方链接打开。');
+        }
+      }
     } catch (error) { if (own === sequence) show(error.message || '识别失败，请重新拖入二维码图片。'); }
     finally { if (own === sequence) busy = false; }
   }

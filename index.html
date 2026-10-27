@@ -166,15 +166,13 @@
             </nav>
           </div>
           <div class="tracker-toolbar-right" data-page-node-id="6EM37yYu8dh3ljSb9FwUaA">
-            <button id="login-accounts" class="tracker-export" type="button">登录账号</button>
-            <a href="feishu.html" target="_blank" rel="noopener" class="tracker-export">好友共享</a>
+            <a href="feishu.html" target="_blank" rel="noopener" class="tracker-export">岗位共享</a>
             <button id="bookmark-manage-groups" class="tracker-export" type="button">设置分组</button>
             <button id="bookmark-export" class="tracker-export" type="button" title="导出当前筛选结果为 CSV 表格" data-page-node-id="u3k6Sx4h3tR8pJ2mN9vQeL"><span aria-hidden="true">↓</span>导出表格</button>
             <button id="bookmark-add" class="tracker-add" type="button" data-page-node-id="PnpAnVXQbBlhAEcVQ8vXs6"><span aria-hidden="true" data-page-node-id="F7UZZ5GccHodaCvK1oiDgu">＋</span>添加申请</button>
           </div>
         </div>
 
-        <p id="login-entry-status" class="bookmarks-message" role="status" hidden></p>
         <p id="bookmark-icon-status" class="bookmarks-message" role="status" hidden></p>
 
         <div class="tracker-filters" id="tracker-filters" data-page-node-id="VosL7X2WfZ8rOrhDxVUxE5">
@@ -301,7 +299,7 @@
               <label><span>企业类型</span><select id="bookmark-company-type"></select></label>
               <label><span>投递类型</span><select id="bookmark-application-type"></select></label>
               <label class="bookmarks-full" data-page-node-id="2xR5EBAWSi9KS5k21onFzv"><span data-page-node-id="qGmszbjGcah3JHmkzPO4Un">投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" data-page-node-id="d10Qd3AzxXWD3S3ATLuVWf" /></label>
-              <label class="bookmarks-full" data-page-node-id="vynf419G0YKaaZz97tB4fW"><span data-page-node-id="oJq8LkQjtJPKS03Wz0eMa3">备注</span><input id="bookmark-note" type="text" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" data-page-node-id="jaMpe5onXjcwLQYqLetusc" /></label>
+              <div class="bookmarks-full bookmark-note-field" data-page-node-id="vynf419G0YKaaZz97tB4fW"><span data-page-node-id="oJq8LkQjtJPKS03Wz0eMa3">备注</span><textarea id="bookmark-note" aria-label="备注" rows="4" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off" data-page-node-id="jaMpe5onXjcwLQYqLetusc"></textarea></div>
               <div class="bookmarks-form-actions bookmarks-full" data-page-node-id="FTlmQxXBm5mdGRGeIndpxs">
                 <button id="bookmark-save" class="save-button" type="submit" data-page-node-id="MsCgdIY2zDMFPzDXBa5LKe">添加申请</button>
                 <button class="ghost-button" type="button" data-modal-close data-page-node-id="DRgdoPDLYCk9zyqr84uFLs">取消</button>
@@ -346,12 +344,11 @@
 
       <div class="tracker-drawer" id="bookmark-edit-drawer" hidden data-page-node-id="QHTuHMzj5aoVKKSVKK3abt">
         <div class="tracker-drawer-mask" data-edit-drawer-close data-page-node-id="g6ESCBpALSwXXL4t2HMBMb"></div>
-        <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="bookmark-edit-drawer-title" aria-describedby="bookmark-edit-drawer-subtitle" data-page-node-id="87e9962NZC3JEnVnvyV7Cw">
+        <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-label="岗位详情" tabindex="-1" data-page-node-id="87e9962NZC3JEnVnvyV7Cw">
           <header class="tracker-drawer-head" data-page-node-id="2CgPzle9kwF2VqyBEHxUyp">
-            <div data-page-node-id="mv4BH9bSsUw5ywRYvKbcKa">
-              <span class="section-kicker" data-page-node-id="yTPlavfDW4KiBVugnpDXXZ">APPLICATION DETAIL</span>
-              <h3 id="bookmark-edit-drawer-title" data-page-node-id="p4gUhNAWY7FGdrEqqeJ3ac">编辑投递记录</h3>
-              <p id="bookmark-edit-drawer-subtitle" data-page-node-id="pnrbguzlvchyyM3W9HdL8o"></p>
+            <div class="detail-head-identity">
+              <div class="stage-avatar detail-company-avatar" id="bookmark-edit-drawer-avatar" aria-hidden="true"></div>
+              <div class="detail-head-summary" id="bookmark-edit-drawer-summary"></div>
             </div>
             <button class="tracker-drawer-close" type="button" data-edit-drawer-close aria-label="关闭编辑面板" data-page-node-id="QB4EE7RKgOWbcQ6bKjS6NR">×</button>
           </header>
@@ -659,12 +656,13 @@
     <script defer src="./resume-schema.js"></script>
     <script defer src="./resume-library.js"></script>
     <script defer src="./company-bookmarks.js"></script>
+    <script defer src="./interview-flow.js"></script>
+    <script defer src="./bookmark-notes.js"></script>
     <script defer src="./ai-permissions.js"></script>
     <script defer src="./about-effects.js"></script>
     <script defer src="./message-protocol.js"></script>
     <script defer src="./floating-ball-settings.js"></script>
     <script defer src="./app.js"></script>
-    <script defer src="./login-entry.js"></script>
     <script src="./workbench-word-core.js"></script>
     <script type="module" src="./workbench.js"></script>
   </body>

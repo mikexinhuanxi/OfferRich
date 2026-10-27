@@ -1,15 +1,19 @@
 # 架构与数据流
 
+1.34.1加载/构建：启动保留原数据读取与迁移；prepareView只在首次进入简历页时创建导航/表单/简历清单，切回保留草稿；投递日历首次进入初始化，renderBookmarks仅更新可见投递/分组页面。浮窗SCRIPT_FILES移除未使用的update-log.js，后台/设置页保留。教程使用16张原尺寸WebP，源JPEG不进包。scripts/release-files.json是发布白名单，自有JS/CSS仅压缩空白，完整保留vendor资源/许可证，构建与验证命令见docs/build.md。
+
 ## 模块职责
 
-二维码拖入（1.28.0）：`background.js`在浮窗前注入`qr-core.js`与`content/qr-drop.js`，`content/floating-ui.js`绑定整个浮窗拖放接收与内联结果。`content/qr-drop.js`仅接受真实图片拖放，优先使用同页IMG.currentSrc而非外层链接、本地文件在drop事件同步取得；按任务序号忽略收起/关闭后的旧结果。`qr-background.js`读取用户拖入的图片后，用createImageBitmap/OffscreenCanvas及内置jsQR在后台解码，位图与Canvas在finally释放。网页原图无法直接读取时，仅对同页拖动来源的可见矩形执行内部本地截图裁切兜底，限定当前聚焦顶层页并在读取前后核对tab/URL；不提供截图、框选或新窗口操作。无新增权限或持久存储，远程原图读取省略凭据与referrer；普通HTTP(S)结果由用户点击打开。资源与边界见`docs/qr-scanner.md`。
+二维码拖入（1.34.0）：`background.js`在浮窗前注入`qr-core.js`与`content/qr-drop.js`，`content/floating-ui.js`绑定整个浮窗拖放接收与内联结果。`content/qr-drop.js`仅接受真实图片拖放，优先使用同页IMG.currentSrc而非外层链接、本地文件在drop事件同步取得；按任务序号忽略收起/关闭后的旧结果。`qr-background.js`读取用户拖入的图片后，用createImageBitmap/OffscreenCanvas及内置jsQR在后台解码，位图与Canvas在finally释放。网页原图无法直接读取时，仅对同页拖动来源的可见矩形执行内部本地截图裁切兜底，限定当前聚焦顶层页并在读取前后核对tab/URL；不提供截图、框选或新窗口操作。无新增权限或持久存储，远程原图读取省略凭据与referrer；识别任务仍有效时，内容脚本将去重的普通HTTP(S)链接通过OFFER_QR_DROP_OPEN交给后台，校验来源/协议/最多12项后chrome.tabs.create直接打开，首个激活、其余后台打开，无需二次点击且不依赖网页弹窗权限。结果、复制与手动链接保留，自动打开失败不重新解码或截图。资源与边界见`docs/qr-scanner.md`。
 
 | 文件 | 职责 | 修改时通常要联动 |
 | --- | --- | --- |
 | `resume-schema.js` | 简历字段、分区、选项、默认值和重复结构的唯一数据源 | `app.js`、`content/matcher.js`、字段测试、README |
 | `resume-library.js` | 多份简历的清单模型：存储键、归一化、旧单份简历迁移、默认简历、上锁和新建/复制/重命名/删除；本地 JSON 导入导出包络、校验和名称安全化 | `app.js`、`index.html`、简历管理测试、README |
 | `attachment-schema.js` | 三类附件的存储迁移、格式限制和上传控件标识 | `app.js`、`content/content.js`、附件测试 |
-| `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移 | `app.js`、`content/floating-ui.js`、投递记录测试 |
+| `company-bookmarks.js` | 投递记录数据模型、本地存取和状态迁移；note原文不清理，noteImages保存本地图片，所有保存检查storage.lastError | `app.js`、`content/floating-ui.js`、投递记录测试 |
+| `interview-flow.js` | 设置页面试流程图的模板、节点编辑、有向连线、拖动/键盘移动、自动排版及持久草稿；只通过统一详情保存写入岗位 | `company-bookmarks.js`、`app.js`、`index.html`、流程测试 |
+| `bookmark-notes.js` | 共用多行备注编辑/Markdown子集预览、剪贴板图片本地读取与按引用保存、异步草稿保护；设置页和Shadow浮窗共用 | `company-bookmarks.js`、`app.js`、`index.html`、`background.js`、`content/floating-ui.js`、备注测试 |
 | `update-log.js` | 当前版本弹窗getUpdateLog、逐版本历史getReleaseHistory及待展示日志存储键 | `background.js`、`index.html`、`app.js`、版本测试 |
 | `index.html` / `app.js` / `styles.css` | 设置页、简历管理、简历编辑（含起止日期双月历弹层）、附件管理、投递记录、返回顶部悬浮按钮、锁定动态提醒和顶部独立的 offer 可视化 | schema、多简历清单、README、静态测试 |
 | `background.js` | 小球可选脚本注册、点击入口后的按需注入、悬浮窗切换、AI 映射调度和不支持页面处理 | manifest、AI 权限逻辑 |
@@ -34,6 +38,8 @@
 1.15.0增加顶部updates视图，沿用VIEW_META/showView、offerOptionsView及#updates恢复；getReleaseHistory提供按数字版本倒序排列的独立版本记录，1.9.0提取本版条目，原getUpdateLog累计弹窗逻辑保留。历史内容来自静态日志，早期版本补录依据仓库CHANGELOG与Git；页面渲染统一转义，不请求网络或读取简历。
 
 ## 网申登录账号（1.20.0）
+
+- 1.32.1起因功能尚不完善，index.html暂时移除登录账号按钮、login-entry-status及login-entry.js加载；账号实现与本地数据保留，后台/自动填写注册和配置不变，便于后续恢复。以下入口描述为历史实现。
 
 - `login-vault.js`提供HTTPS origin规范化、网站权限模式和后台专用IndexedDB账号库。账号 / 密码通过AES-GCM加密（origin作为AAD），非可导出CryptoKey同存于扩展本地；账号摘要只返回origin / username / autoFill，不返回密码。串行读写避免首次密钥创建和并发保存冲突；密码留空保留已有值。
 - `login-background.js`由background末尾importScripts加载，所有消息沿用OfferMessages协议。管理读写与手动填充仅接受精确的扩展`login-accounts.html`发送者；网页只能请求自己顶层文档的自动填写，来源origin从sender.url取得，忽略网页payload的origin。
@@ -61,9 +67,15 @@
 11. 用户启用并选择Jev后，规则无法确认的字段和标题通过background调用官方System One接口。白名单包含字段ID、sectionId、显示名、控件结构与选项，不包含资料值；同类字段跨多条经历合并为一个候选，解码返回可绑定资料键，由matcher决定具体记录。每批12问、最多2并发、全程25秒超时；字段/分区阈值0.88/0.92及领先差0.2，严格验证概率分布。缓存携带提示词版本、完整结构指纹和24小时有效期，最多30条，缓存写失败仍返回当前映射。上传后复核重新构建上下文；半自动保持用户指定范围与纯规则。
 12. 设置页顶部将“编辑简历 / 投递记录 / offer可视化”作为三个独立视图；可视化页面从本地投递记录计算求职漏斗、趋势、阶段分布和最后的推进/流失桑基图，不加载外部图表库。
 13. 投递记录看板中的卡片通过原生拖放跨阶段移动；放置后只更新记录的 `stage`，复用 `upsertBookmark()` 和 `chrome.storage.local` 保存，成功后在看板消息区提示用户。有投递链接的卡牌标题用原生链接在新标签页打开页面；点击卡片其他主体或菜单编辑会打开右侧编辑抽屉，表单覆盖基本信息、`companyType`、`applicationType`、`stage`、`phase` 和备注，保存仍复用同一套更新逻辑；新增申请和网页浮窗共用同一组分类选项。设置页的“导出表格”复用 `filterBookmarks()` 得到当前筛选结果，由 `exportBookmarksCsv()` 生成带 UTF-8 BOM 的 CSV 下载，不新增远程数据流。
+13a. 1.31.0岗位详情：头栏整合卡片共用公司图标、公司/岗位/地点/状态摘要及关闭控件，dialog通过aria-label命名，表单直接从tablist开始；摘要通过bookmarkEditDrawerSummary在打开和草稿更新时安全渲染，renderBookmarkDetailIcon复用bookmarkIconMarkup和缓存→原站→首字回退，卡片与drawer均捕获load/error；同URL仅更新首字并保留已加载图像，换URL重建，打开时重新初始化，无独立正文hero块。共用drawer固定75vw宽屏，最小680px（≤900px铺满）；容器查询将概览主栏/260px侧栏和阶段分类适配为单栏/三列。`editorFormMarkup`保留一份form、两个持久顶层tabpanel：overview/interviews；information/progress/notes为overview中的data-detail-subview内部页，由概览卡片入口进入并返回，顶栏仅两个Tab。`setBookmarkDetailTab`同步顶层hidden/ARIA/tabIndex与内部页可见性，进入内部页聚焦h3，不销毁字段、备注或流程编辑器；`refreshBookmarkDetail`更新头部/当前阶段，返回概览时安全渲染草稿与本地图片。概览的bookmarkRecordHistoryMarkup由createdAt生成添加事件，并展示已保存history中的阶段/状态变更和updatedAt，时间精确到秒；草稿不生成时间线，分类图仍只高亮当前阶段，不推断已完成节点。`saveBookmarkEdit`复用原本地保存/去重/图片规则，空公司或重复岗位先显示information再聚焦。底栏常驻，初开聚焦tabindex=-1的dialog容器且仅容器隐藏outline，避免首个Tab出现默认蓝框；按钮/面板focus-visible保留，支持标签方向键/Home/End、Tab首尾循环、关闭恢复入口焦点。原文链接仅HTTP(S)且拒绝含凭据地址，文本转义，备注沿用安全Markdown；详情以OfferBookmarkNotes.mount(note,{layout:"split"})启用持久双区，reset即时回显文字/本地图片，input事件同步预览（粘图复用input），原文独立保存；新增/浮窗默认tabs保持切换模式，详情容器≤720px上下排列，两区同时可见，预览role=region/tabindex=0支持键盘滚动。历史字段兼容追加，无破坏性迁移、新权限、岗位抓取或额外远程数据流。详见docs/bookmark-detail.md，未浏览器验收。
+13b. 1.31.0记录历史字段为history: { type: stage|phase, from, to, at }[]和historyStartedAt: number|null。normalizeBookmark只保留有效枚举/差异值/有效时间，读取旧数据返回空历史和null起点，不写回或推断旧阶段；upsertBookmark对新记录以当前时间建立起点，对旧记录保留已有createdAt/history/起点，只有stage/phase变化才追加事件，首次保存旧记录时建立追踪边界。同毫秒往返不去重，事件按保存顺序保留；普通资料编辑、同值和分组操作不新增变更。saveBookmarkBoardState归一化并随记录一并写入，本地Chrome和回退存储保留历史；saveBookmarkEdit/浮窗/串行看板只在成功后替换内存，菜单phase同样改为保存成功后提交，失败不留下幽灵历史。创建事件由createdAt展示，history不存简历值或备注正文，CSV与飞书字段投影不扩展。
+13c. 1.31.0面试流程：interviewFlow: {nodes: {id,title,status,scheduledAt,note,x,y}[], edges: {from,to,fromPort?,toPort?}[]}；company-bookmarks导出normalizeInterviewFlow与6种状态，限50节点/200连线、ID去重、无悬空/自连/重复边、有效当地日期时间、坐标范围与字符串上限。normalizeBookmark保留流程，upsert在raw省略流程时沿用原流程。interview-flow.js在设置页company-bookmarks后/app前加载，WeakMap按DOM根维护草稿，公开mount/read与纯操作/渲染辅助；根事件委托处理创建/选择/编辑/有向连线、删除/自动布局及整节点指针捕获/键盘移动，四边中点圆球点击启动跟随指针的预览箭头，点击目标节点/圆球连接、空白/Escape取消；fromPort/toPort仅接受top/right/bottom/left，旧边自动选方向，预览不入库，SVG连接路径随坐标更新且保留指定边缘，无新库或远程请求。app注入简历单日期日历适配器，复用年月/日期导航与渲染，时分独立输入。onChange仅真实流程变更触发；详情表单默认500ms防抖自动保存，form.offerEditSave维护revision/dirty/running/saved快照与串行写入，后续修改再次保存；相同快照不重复写。自动校验不抢焦点/切页，立即保存或关闭时定位问题；关闭先flush，失败保留面板与草稿，成功保存不关闭详情。dispose移除日历外部点击监听。流程节点状态/日期独立于总体stage/phase历史，不扩展CSV/AI/飞书字段投影。详见docs/interview-flow.md，未浏览器验收。
 14. 浮窗投递记录的公司识别优先读取职位页公司节点和 `JobPosting.hiringOrganization`，再从职位标题/元数据提取；招聘平台名称会被排除，无法可靠识别时保持公司字段为空，不使用 hostname 作为公司名。
 14a. 自定义投递分组独立存于 `offerCompanyBookmarkGroups`，结构为 `{ id, name, color, collapsed, bookmarkIds }[]`；同一记录最多属于一组，浮窗表单通过 `data-bm-group` 回显并选择归属，打开浮窗或投递页时加载最新组；保存前重新读取记录与分组，用 `assignBookmarkGroup` 更新归属，`saveBookmarkBoardState(list, groups)` 一次写入两键，成功后才更新内存和界面。保存失败保留编辑值，重复保存受互斥标记保护；已删组 / 已删记录不覆盖，编辑保留最新地点及phase等未展示字段。记录归一化不会清掉归属。颜色为受控调色板键，旧组归一化时补色。`groups` / `#groups` 为独立设置视图，包含创建表单、默认收起的管理表单和全状态公司卡片网格；归属使用 `data-group-record` 公司按钮与 `data-group-target` 彩色大组容器，搜索保留空组接收区域，独立于看板折叠状态。设置页组容器采用独立瀑布流：`calculateBookmarkGroupMasonry` 按320px最小列宽 / 16px间距，未分组占满顶行，其余按保存顺序落到最短列；先设宽再测自然高度，以绝对定位和显式容器高度避免重叠。`ResizeObserver`观察容器与各卡片，变化合并到requestAnimationFrame，渲染时断开旧观察 / 取消旧帧；隐藏页宽度为0时跳过测量，窗口resize也触发重排。无测量时CSS多列提供回退。设置页公司拖动使用 `application/x-offerrich-group-record` 专用载荷；大组容器通过 `data-group-sort` / `application/x-offerrich-group-order` 独立排序，`reorderBookmarkGroups` 只重排数组，保持颜色 / collapsed / bookmarkIds，按目标左右半区域插入之前 / 之后。未分组不参与排序，公司拖动优先识别，名称输入 / 删除按钮不触发组拖动。`data-group-title` 打开内联 `data-group-rename` 表单，复用名称校验 / 串行保存，仅改名称时保留颜色。删除只移除分组元数据，组内记录按分组查找自然回到未分组，不写记录存储。设置页这些操作仅保存分组；创建 / 修改 / 删除 / 拖动归属和卡片点击编辑事件只委托给 `bookmarkGroupsView`，不接纳看板载荷或普通文本。 `bookmark-edit-drawer` 位于main下，与投递 / 分组视图同级，共用 `openBookmarkEditor` / `saveBookmarkEdit`；编辑抽屉自身处理submit / 关闭 / Escape，避免依赖被隐藏的投递页。设置页点击卡片直接编辑，独立拖动抑制标记在dragend / drop后的下一事件循环解除。看板组节点没有 `data-drop-group`，`bookmarkDropTarget()` 返回进度栏或专用Offer落点（见1.23.0专题），`moveBookmarkToStage(id, stage)` 无分组参数；`saveBookmarkBoardState(list)` 只写记录键，避免阶段移动覆盖分组元数据。分组操作继续串行保存，失败保留原状态。`groupBookmarks(..., { includeEmpty: true })` 保留五个看板阶段空组展示；未分组提示按当前筛选总量>=6显示并打开独立设置。删组不删记录，折叠不改变筛选、CSV或统计。未浏览器验证。
 14b. 1.27.3分组拖动跳顶修复：renderBookmarkGroupRecords保留现有bookmark-assignment-grid节点及显式height，只替换组内容并更新独立空状态提示；首次创建外壳才写bookmarkGroupRecords.innerHTML。layoutBookmarkGroupMasonry先测宽高、写定位和容器最终height，最后添加is-masonry-positioned，避免绝对定位先移除文档流、布局测量将滚动夹到顶部。不捕获拖动开始的旧滚动值，不调用scrollTo，保留保存等待期间的用户滚动；最终内容真正缩短时仍遵循浏览器可滚动范围。保存失败不重绘，串行保存与观察器断开/重建规则保留。Node布局模型回归，不等于浏览器验收。
+14c. 1.29.0浮窗连续收藏：`lastCollectedBookmark`仅在内存保存最近成功的ID与清理后的岗位快照；非显式编辑且岗位未变时复用该ID，岗位改变才走新增。显式编辑仍使用`editingBookmarkId`，保存成功后更新关联并通过`setBookmarkForm(saved)`回显归属；重置、进入其他记录编辑、删除关联记录时清理快照。保存失败不推进关联，原条被外部删除时拒绝复活。`findSameBookmark`按清理后忽略大小写的公司+岗位判断重复，设置页新增/编辑与浮窗共用，编辑检查排除自身ID；不同岗位独立记录，无存储结构变更或旧记录自动合并。飞书共享仍按公司去重，不变更共享范围。
+14d. 1.32.0浮窗投递记录：`data-bm-tab="collect|saved"`与`data-bm-view`划分持久表单和列表，`showBookmarkTab`仅同步hidden/active、aria-selected和tabIndex，不重建内容或清理草稿。表单和列表各占剩余高度，表单不再限制65%；点击与方向键/Home/End共用切换，进入saved刷新记录并清除待删除确认，`editBookmark`回到collect并聚焦标签。内层标签使用独立属性，不混入顶层`data-tab`/`data-panel`。
+
 15. `background.js` 在扩展更新事件中把当前版本的更新内容写入 `offerPendingUpdateLog`，随后打开设置页；`app.js` 读取并监听该记录，按当前manifest版本重新获取单版本内容后展示弹窗，兼容旧累计记录；用户确认后删除待展示记录。全部历史保留在更新日志页。
 
 ## 不可破坏的契约
@@ -114,6 +126,8 @@ currentSectionScope只在startSection开始新一轮时恢复已关闭/隐藏的
 
 
 ## 1.21.0 飞书好友共享
+
+- 1.32.1界面统一更名「岗位共享」，仅调整入口、标题和提示；feishu-core.js的TABLE_NAME仍为`OfferRich 好友共享 v1`，避免重复建表，不改变邀请格式、连接配置或共享字段。
 
 - `feishu.html` / `feishu.css` / `feishu-ui.js` 是独立可信扩展页，从投递记录入口打开；`feishu-core.js` 负责配置/邀请投影、固定飞书API客户端、分页、专用表schema和比较；`feishu-service.js` 管理串行自动同步、缓存、撤回退出；`feishu-jobs.js` 管理任务接受/状态和最近操作标识查重；`feishu-background.js` 注册受信页面消息及本地投递变化监听。后台不导入简历或账号库数据，仅读取offerCompanyBookmarks。截图入口为data-shot-preview按钮，feishu-ui.js将同一脱敏资源填入原生image-preview dialog；遮罩/按钮/Esc关闭后清图与恢复焦点，run只禁用共享操作按钮，预览不受后台任务等待影响。
 - `feishu-vault.js` 使用独立offerrich-feishu-vault IndexedDB存AES-GCM配置与非可导出密钥；令牌仅内存。offerFeishuCache / offerFeishuStatus / offerFeishuJob位于chrome.storage.local，不含凭证；任务仅存id/type/phase/时间/错误信息，不持久化请求载荷。只在用户连接时申请open.feishu.cn可选权限，复用现有HTTPS可选权限声明；权限撤销仅中止在途请求，后续同步先检查授权，不持久化暂停开关。

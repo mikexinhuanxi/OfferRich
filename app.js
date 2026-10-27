@@ -152,8 +152,9 @@ const bookmarkModal = document.querySelector("#bookmark-modal");
 const bookmarkModalTitle = document.querySelector("#bookmark-modal-title");
 const bookmarkForm = document.querySelector("#bookmark-form");
 const bookmarkEditDrawer = document.querySelector("#bookmark-edit-drawer");
-const bookmarkEditDrawerTitle = document.querySelector("#bookmark-edit-drawer-title");
-const bookmarkEditDrawerSubtitle = document.querySelector("#bookmark-edit-drawer-subtitle");
+const bookmarkEditDrawerPanel = bookmarkEditDrawer.querySelector(".tracker-drawer-panel");
+const bookmarkEditDrawerAvatar = document.querySelector("#bookmark-edit-drawer-avatar");
+const bookmarkEditDrawerSummary = document.querySelector("#bookmark-edit-drawer-summary");
 const bookmarkEditDrawerContent = document.querySelector("#bookmark-edit-drawer-content");
 const bookmarkCompany = document.querySelector("#bookmark-company");
 const bookmarkPosition = document.querySelector("#bookmark-position");
@@ -163,6 +164,7 @@ const bookmarkCompanyType = document.querySelector("#bookmark-company-type");
 const bookmarkApplicationType = document.querySelector("#bookmark-application-type");
 const bookmarkUrl = document.querySelector("#bookmark-url");
 const bookmarkNote = document.querySelector("#bookmark-note");
+globalThis.OfferBookmarkNotes.mount(bookmarkNote);
 const bookmarkCompanyTypeFilter = document.querySelector("#bookmark-company-type-filter");
 const bookmarkApplicationTypeFilter = document.querySelector("#bookmark-application-type-filter");
 const stageVisibleCount = document.querySelector("#stage-visible-count");
@@ -204,6 +206,7 @@ let bookmarkGroups = [];
 let bookmarkGroupSaveQueue = Promise.resolve(true);
 let bookmarkGroupsSaving = false;
 let editingBookmarkId = "";
+let bookmarkEditorReturnFocus = null;
 let bookmarkPhase = "active";
 let bookmarkStageFilter = "";
 let bookmarkStageVisibility = null;
@@ -442,6 +445,25 @@ const VIEW_META = {
   about: { title: "OfferRich", eyebrow: "ABOUT OFFERRICH" }
 };
 const VIEW_STORAGE_KEY = "offerOptionsView";
+let viewDataReady = false;
+let resumeViewReady = false;
+let bookmarkViewReady = false;
+
+function prepareView(current) {
+  // 首次读取完成前的切页只切换外壳；boot 完成后再使用已加载的数据渲染。
+  if (!viewDataReady) return;
+  if (current === "resume" && !resumeViewReady) {
+    renderNav();
+    render();
+    renderResumeLibrary();
+    resumeViewReady = true;
+  }
+  if (current === "bookmarks" && !bookmarkViewReady) {
+    syncDateRangeDisplay();
+    renderDatePicker();
+    bookmarkViewReady = true;
+  }
+}
 
 function showView(view) {
   cancelBookmarkPhaseTransition();
@@ -480,6 +502,8 @@ function showView(view) {
   if (current === "groups" || Object.hasOwn(VIEW_META, window.location.hash.replace(/^#/, ""))) {
     window.history.replaceState(null, "", `#${current}`);
   }
+  prepareView(current);
+  if (!viewDataReady) return;
   if (current === "bookmarks") renderBookmarks();
   if (current === "groups") renderBookmarkGroupManager();
   if (current === "visualization") renderInsights(bookmarks);
@@ -1652,35 +1676,123 @@ function cardMenuMarkup(bookmark) {
   return `<div class="card-menu" hidden>${items.join("")}</div>`;
 }
 
+function bookmarkDetailLabel(options, value, fallback = "未设置") {
+  return options.find((option) => option.value === value)?.label || fallback;
+}
+
+function bookmarkDetailDate(value) {
+  const date = new Date(value);
+  return Number.isFinite(value) && Number.isFinite(date.getTime())
+    ? date.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "暂无记录";
+}
+
+function bookmarkDetailUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function bookmarkDetailHeroMarkup(bookmark) {
+  return `<div class="detail-hero-copy"><p class="detail-company-name">${escapeHtml(bookmark.company || "未命名公司")}</p>
+      <h2>${escapeHtml(bookmark.position || "待补充岗位名称")}</h2>
+      <div class="detail-hero-meta"><span class="detail-location">${PIN_SVG}${escapeHtml(bookmark.location || "地点待补充")}</span>${stageBadge(bookmark.stage)}<span class="detail-phase">${escapeHtml(bookmarkDetailLabel(BOOKMARK_PHASE_OPTIONS, bookmark.phase))}</span></div>
+    </div>`;
+}
+
+function bookmarkDetailStagesMarkup(stage) {
+  return `<ol class="detail-stage-map" aria-label="投递阶段">${BOOKMARK_STAGE_OPTIONS.map((option, index) => `<li${option.value === stage ? ' class="is-current" aria-current="step"' : ""}><span class="detail-stage-number">${String(index + 1).padStart(2, "0")}</span><strong>${escapeHtml(option.label)}</strong><small>${option.value === stage ? "当前阶段" : ""}</small></li>`).join("")}</ol>`;
+}
+
+function bookmarkRecordHistoryMarkup(bookmark) {
+  const events = [{ type: "created", at: bookmark.createdAt }, ...(Array.isArray(bookmark.history) ? bookmark.history : [])];
+  const timeline = events.map((event) => {
+    const options = event.type === "stage" ? BOOKMARK_STAGE_OPTIONS : BOOKMARK_PHASE_OPTIONS;
+    const label = event.type === "created" ? "添加记录" : `${event.type === "stage" ? "阶段改为" : "状态改为"} ${bookmarkDetailLabel(options, event.to)}`;
+    const previous = event.type === "created" ? "" : `<span class="detail-history-from">原${event.type === "stage" ? "阶段" : "状态"}：${escapeHtml(bookmarkDetailLabel(options, event.from))}</span>`;
+    return `<li><span class="detail-history-dot" aria-hidden="true"></span><div><strong>${escapeHtml(label)}</strong>${previous}<span class="detail-history-time">${escapeHtml(bookmarkDetailDate(event.at))}</span></div></li>`;
+  }).join("");
+  const started = bookmark.historyStartedAt;
+  const gap = started == null
+    ? "此前的阶段与状态变更未保存，将从下一次修改开始记录。"
+    : started > bookmark.createdAt ? `变更历史从 ${bookmarkDetailDate(started)} 开始记录，更早的变更未保存。` : "";
+  return `<ol class="detail-record-timeline" aria-label="投递记录时间线">${timeline}</ol>${gap ? `<p class="detail-history-note">${escapeHtml(gap)}</p>` : ""}<p class="detail-history-updated">最近更新 <span>${escapeHtml(bookmarkDetailDate(bookmark.updatedAt))}</span></p>`;
+}
+
+function bookmarkDetailOverviewMarkup(bookmark) {
+  const group = bookmarkGroups.find((item) => item.bookmarkIds.includes(bookmark.id));
+  const url = bookmarkDetailUrl(bookmark.url);
+  const facts = [
+    ["公司名称", bookmark.company || "待补充"], ["投递岗位", bookmark.position || "待补充"],
+    ["工作地点", bookmark.location || "待补充"], ["企业类型", bookmarkDetailLabel(BOOKMARK_COMPANY_TYPE_OPTIONS, bookmark.companyType)],
+    ["投递类型", bookmarkDetailLabel(BOOKMARK_APPLICATION_TYPE_OPTIONS, bookmark.applicationType)], ["所属分组", group?.name || "未分组"]
+  ];
+  return `<div class="detail-overview-grid"><div class="detail-overview-main">
+      <section class="detail-card detail-profile-card"><div class="detail-card-heading"><div><h4>岗位档案</h4><p>公司、岗位与招聘信息，一眼掌握。</p></div><button class="detail-text-button" type="button" data-detail-goto="information">编辑信息 <span aria-hidden="true">↗</span></button></div>
+        <dl class="detail-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+        <div class="detail-source"><span>岗位原文</span>${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}<span aria-hidden="true"> ↗</span></a>` : '<p>还没有投递链接，可在「岗位信息」中补充。</p>'}</div>
+      </section>
+      <section class="detail-card"><div class="detail-card-heading"><div><h4>备注与资料</h4><p>岗位描述、面试准备与沟通记录。</p></div><button class="detail-text-button" type="button" data-detail-goto="notes">查看 / 编辑 <span aria-hidden="true">↗</span></button></div>
+        <div class="bookmark-note-preview detail-note-excerpt">${bookmark.note ? globalThis.OfferBookmarkNotes.render(bookmark.note, bookmark.noteImages) : '<div class="detail-empty"><span aria-hidden="true">✎</span><strong>给这个机会留下一点线索</strong><p>记录岗位职责、任职要求、HR 联系方式，或粘贴面试通知截图。</p><button class="ghost-button" type="button" data-detail-goto="notes">添加备注</button></div>'}</div>
+      </section>
+    </div><div class="detail-overview-aside">
+      <section class="detail-card detail-status-card"><span class="detail-eyebrow">APPLICATION STATUS</span><h4>当前投递进展</h4><strong class="detail-current-stage">${escapeHtml(bookmarkDetailLabel(BOOKMARK_STAGE_OPTIONS, bookmark.stage))}</strong><span class="detail-status-label">${escapeHtml(bookmarkDetailLabel(BOOKMARK_PHASE_OPTIONS, bookmark.phase))}</span><button class="detail-text-button" type="button" data-detail-goto="progress">管理投递进展 <span aria-hidden="true">→</span></button></section>
+      <section class="detail-card"><div class="detail-card-heading"><h4>记录信息</h4></div>${bookmarkRecordHistoryMarkup(bookmark)}<p class="detail-local-hint">时间线在保存成功后更新，资料保存在本机。</p></section>
+    </div></div>`;
+}
+
 function editorFormMarkup(bookmark) {
+  const tabs = [["overview", "岗位概览"], ["interviews", "面试进展"]];
   return `
     <form class="bookmark-edit-form" data-edit-form="${escapeHtml(bookmark.id)}" novalidate>
-      <section class="bookmark-edit-section">
-        <h4>基本信息</h4>
+      <div class="detail-tabs" role="tablist" aria-label="岗位详情内容">${tabs.map(([id, label], index) => `<button type="button" role="tab" id="bookmark-detail-tab-${id}" data-detail-tab="${id}" aria-controls="bookmark-detail-panel-${id}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span class="detail-tab-index" aria-hidden="true">0${index + 1}</span>${label}</button>`).join("")}</div>
+      <div class="detail-scroll" data-detail-scroll>
+      <section class="detail-tab-panel" role="tabpanel" id="bookmark-detail-panel-overview" data-detail-panel="overview" aria-labelledby="bookmark-detail-tab-overview" tabindex="0">
+      <div data-detail-subview="summary"><div data-detail-overview>${bookmarkDetailOverviewMarkup(bookmark)}</div></div>
+      <section data-detail-subview="information" aria-labelledby="bookmark-detail-heading-information" hidden>
+      <button class="detail-back-button" type="button" data-detail-goto="overview">← 返回岗位概览</button>
+      <div class="detail-panel-intro"><span class="detail-eyebrow">JOB INFORMATION</span><h3 id="bookmark-detail-heading-information" tabindex="-1">把岗位信息整理清楚</h3><p>补充公司的基本信息和招聘分类，方便后续查找与比较。</p></div>
+      <section class="bookmark-edit-section detail-card">
+        <div class="detail-card-heading"><h4>基本信息</h4><span class="detail-required-hint">* 为必填项</span></div>
         <div class="bookmark-edit-grid">
-          <label class="edit-field-full"><span>公司名称 *</span><input name="company" type="text" value="${escapeHtml(bookmark.company)}" autocomplete="off" /></label>
-          <label><span>投递岗位</span><input name="position" type="text" value="${escapeHtml(bookmark.position)}" autocomplete="off" /></label>
-          <label><span>地点</span><input name="location" type="text" value="${escapeHtml(bookmark.location)}" autocomplete="off" /></label>
-          <label class="edit-field-full"><span>投递链接</span><input name="url" type="url" value="${escapeHtml(bookmark.url)}" autocomplete="off" /></label>
-        </div>
-      </section>
-      <section class="bookmark-edit-section">
-        <h4>状态</h4>
-        <div class="bookmark-edit-grid">
-          <label><span>当前阶段</span><select name="stage">${stageSelectMarkup(bookmark.stage)}</select></label>
-          <label><span>记录状态</span><select name="phase">${phaseSelectMarkup(bookmark.phase)}</select></label>
+          <label class="edit-field-full"><span>公司名称 *</span><input name="company" type="text" value="${escapeHtml(bookmark.company)}" autocomplete="off" aria-required="true" placeholder="填写完整公司名称" /></label>
+          <label><span>投递岗位</span><input name="position" type="text" value="${escapeHtml(bookmark.position)}" autocomplete="off" placeholder="如：前端开发工程师" /></label>
+          <label><span>工作地点</span><input name="location" type="text" value="${escapeHtml(bookmark.location)}" autocomplete="off" placeholder="如：上海 / 远程" /></label>
+          <label class="edit-field-full"><span>投递链接</span><input name="url" type="url" value="${escapeHtml(bookmark.url)}" autocomplete="off" placeholder="https://" /><small class="detail-field-hint">保留招聘页面链接，方便回看岗位职责与任职要求。</small></label>
           <label><span>企业类型</span><select name="companyType">${bookmarkTypeSelectMarkup(BOOKMARK_COMPANY_TYPE_OPTIONS, bookmark.companyType)}</select></label>
           <label><span>投递类型</span><select name="applicationType">${bookmarkTypeSelectMarkup(BOOKMARK_APPLICATION_TYPE_OPTIONS, bookmark.applicationType)}</select></label>
         </div>
       </section>
-      <section class="bookmark-edit-section">
-        <h4>备注</h4>
-        <label><span>补充信息</span><textarea name="note" rows="5" placeholder="记录内推人、HR 联系方式、面试安排等">${escapeHtml(bookmark.note)}</textarea></label>
       </section>
+      <section data-detail-subview="progress" aria-labelledby="bookmark-detail-heading-progress" hidden>
+      <button class="detail-back-button" type="button" data-detail-goto="overview">← 返回岗位概览</button>
+      <div class="detail-panel-intro"><span class="detail-eyebrow">APPLICATION PROGRESS</span><h3 id="bookmark-detail-heading-progress" tabindex="-1">每一次推进，都心中有数</h3><p>更新当前所处的阶段，区分进行中、已结束和已归档的机会。</p></div>
+      <section class="bookmark-edit-section detail-card"><div class="detail-card-heading"><h4>阶段一览</h4></div><div data-detail-stages>${bookmarkDetailStagesMarkup(bookmark.stage)}</div><p class="detail-field-hint">高亮表示当前阶段，其他节点仅展示阶段分类。</p></section>
+      <section class="bookmark-edit-section detail-card">
+        <div class="detail-card-heading"><h4>更新进展</h4></div>
+        <div class="bookmark-edit-grid">
+          <label><span>当前阶段</span><select name="stage">${stageSelectMarkup(bookmark.stage)}</select></label>
+          <label><span>记录状态</span><select name="phase">${phaseSelectMarkup(bookmark.phase)}</select></label>
+        </div>
+        <p class="detail-field-hint">更详细的笔试安排、面试轮次和反馈，可以写在「备注资料」中。</p>
+      </section>
+      </section>
+      <section data-detail-subview="notes" aria-labelledby="bookmark-detail-heading-notes" hidden>
+      <button class="detail-back-button" type="button" data-detail-goto="overview">← 返回岗位概览</button>
+      <div class="detail-panel-intro"><span class="detail-eyebrow">NOTES & MATERIALS</span><h3 id="bookmark-detail-heading-notes" tabindex="-1">留住关于这个岗位的细节</h3><p>从岗位描述到面试复盘，把文字与截图放在一起。</p></div>
+      <section class="bookmark-edit-section detail-card detail-notes-card"><div class="detail-card-heading"><h4>备注与资料</h4><span class="detail-required-hint">支持 Markdown 与图片</span></div>
+        <div class="bookmark-note-field"><textarea name="note" aria-label="备注" rows="12" placeholder="可以记录：&#10;&#10;## 岗位职责与要求&#10;粘贴岗位描述、技能要求或招聘截图…&#10;&#10;## 沟通与面试安排&#10;记录 HR 联系方式、面试时间、准备事项…&#10;&#10;## 面试复盘&#10;留下问题、反馈和下一步计划…">${escapeHtml(bookmark.note)}</textarea></div>
+      </section></section>
+      </section>
+      <section class="detail-tab-panel" role="tabpanel" id="bookmark-detail-panel-interviews" data-detail-panel="interviews" aria-labelledby="bookmark-detail-tab-interviews" tabindex="0" hidden>
+      <div data-interview-flow></div>
+      </section>
+      </div>
       <div class="bookmark-edit-actions">
-        <button class="save-button" type="submit">保存修改</button>
-        <button class="ghost-button" type="button" data-edit-drawer-close>取消</button>
-        <span class="bookmarks-message" data-edit-message></span>
+        <span class="detail-save-hint">修改后自动保存在本机</span>
+        <span class="bookmarks-message" data-edit-message role="status" aria-live="polite"></span>
+        <button class="ghost-button" type="button" data-edit-drawer-close>关闭</button>
+        <button class="save-button" type="submit">立即保存</button>
       </div>
     </form>`;
 }
@@ -2767,7 +2879,9 @@ function exportVisibleBookmarks() {
 }
 
 function renderBookmarks() {
-  renderBookmarkGroupManager();
+  // 分组页的数据更新仍要反映到当前页面，隐藏页不创建卡片或启动布局观察器。
+  if (!bookmarkGroupsView.hidden) renderBookmarkGroupManager();
+  if (bookmarkView.hidden) return;
   const isOffer = bookmarkPhase === "offer";
   bookmarkView.classList.toggle("is-offer-view", isOffer);
   document.body.classList.toggle("offer-page-active", isOffer && !bookmarkView.hidden);
@@ -2818,10 +2932,11 @@ function renderBookmarkGroupingHint(visible) {
 }
 
 function setBookmarkEditorMessage(form, text, error = false) {
-  const message = form.querySelector("[data-edit-message]");
-  if (!message) return;
-  message.textContent = text;
-  message.classList.toggle("error", error);
+  for (const message of [form.querySelector("[data-edit-message]"), form.querySelector("[data-flow-save-message]")]) {
+    if (!message) continue;
+    message.textContent = text;
+    message.classList.toggle("error", error);
+  }
 }
 
 function funnelMarkup(data) {
@@ -3059,28 +3174,85 @@ function renderInsights(list) {
     </section>`;
 }
 
-async function saveBookmarkEdit(form) {
+async function saveBookmarkEdit(form, { automatic = false } = {}) {
+  const state = bookmarkEditSaveState(form);
+  if (state.timer != null) clearTimeout(state.timer);
+  state.timer = null;
+  state.requested = true;
+  if (state.running) return state.running;
+  state.running = (async () => {
+    let saved = false;
+    while (state.requested) {
+      state.requested = false;
+      if (state.timer != null) clearTimeout(state.timer);
+      state.timer = null;
+      const revision = state.revision;
+      saved = await persistBookmarkEdit(form, automatic);
+      if (!saved) { state.dirty = true; break; }
+      state.dirty = state.revision !== revision;
+      if (state.dirty) state.requested = true;
+    }
+    return saved;
+  })();
+  try { return await state.running; }
+  finally { state.running = null; }
+}
+
+function bookmarkEditSaveState(form) {
+  return form.offerEditSave ||= { dirty: false, revision: 0, timer: null, running: null, requested: false, saved: null };
+}
+
+function scheduleBookmarkEditSave(form) {
+  const state = bookmarkEditSaveState(form);
+  state.dirty = true; state.revision++;
+  if (state.timer != null) clearTimeout(state.timer);
+  setBookmarkEditorMessage(form, "等待自动保存…");
+  state.timer = setTimeout(() => { state.timer = null; void saveBookmarkEdit(form, { automatic: true }); }, 500);
+}
+
+async function persistBookmarkEdit(form, automatic) {
   const id = form.dataset.editForm;
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) {
-    closeBookmarkEditor();
-    renderBookmarks();
-    return;
+    setBookmarkEditorMessage(form, "记录已不存在，无法保存。请关闭详情后重新查看。", true);
+    return false;
   }
   const fields = form.elements;
+  let note;
+  try { note = globalThis.OfferBookmarkNotes.read(fields.note); }
+  catch (error) { setBookmarkEditorMessage(form, error.message, true); return false; }
+  const interviewRoot = form.querySelector?.("[data-interview-flow]");
+  let interviewFlow = bookmark.interviewFlow;
+  if (interviewRoot) {
+    try { interviewFlow = globalThis.OfferInterviewFlow.read(interviewRoot, { focusErrors: !automatic }); }
+    catch (error) {
+      setBookmarkEditorMessage(form, error.message, true);
+      if (!automatic) {
+        setBookmarkDetailTab(form, "interviews", true);
+        interviewRoot.querySelector('[data-flow-field="title"]')?.focus();
+      }
+      return false;
+    }
+  }
   const company = fields.company.value.trim();
   if (!company) {
     setBookmarkEditorMessage(form, "请填写公司名称。", true);
-    fields.company.focus();
-    return;
+    if (!automatic) {
+      if (fields.company.closest?.("[data-detail-panel]")) setBookmarkDetailTab(form, "information");
+      fields.company.focus();
+    }
+    return false;
   }
-  const same = findSameBookmark(bookmarks, { company });
-  if (same && same.id !== id) {
-    setBookmarkEditorMessage(form, `“${company}”已收藏过，公司名不能重复。`, true);
-    return;
+  const same = findSameBookmark(bookmarks.filter((item) => item.id !== id), { company, position: fields.position.value });
+  if (same) {
+    setBookmarkEditorMessage(form, `“${company}”的相同岗位已收藏过，请检查公司和岗位。`, true);
+    if (!automatic && fields.position.closest?.("[data-detail-panel]")) {
+      setBookmarkDetailTab(form, "information");
+      fields.position.focus();
+    }
+    return false;
   }
-  bookmarks = upsertBookmark(bookmarks, {
-    ...bookmark,
+  const draft = {
     company,
     position: fields.position.value,
     location: fields.location.value,
@@ -3089,12 +3261,25 @@ async function saveBookmarkEdit(form) {
     companyType: fields.companyType.value,
     applicationType: fields.applicationType.value,
     url: fields.url.value,
-    note: fields.note.value
-  });
-  await saveBookmarks(bookmarks);
-  closeBookmarkEditor();
+    ...note,
+    interviewFlow
+  };
+  const state = bookmarkEditSaveState(form);
+  const snapshot = JSON.stringify(draft);
+  if (state.saved === snapshot) { setBookmarkEditorMessage(form, "已自动保存"); return true; }
+  const nextBookmarks = upsertBookmark(bookmarks, { ...bookmark, ...draft });
+  setBookmarkEditorMessage(form, "正在自动保存…");
+  try { await saveBookmarks(nextBookmarks); }
+  catch {
+    setBookmarkEditorMessage(form, "保存失败，内容仍保留。请检查本地存储空间，或缩小备注图片后重试。", true);
+    return false;
+  }
+  bookmarks = nextBookmarks;
+  state.saved = snapshot;
+  setBookmarkEditorMessage(form, "已自动保存");
+  if (form.querySelector?.("[data-detail-stages]")) refreshBookmarkDetail(form, true);
   renderBookmarks();
-  setBookmarkMessage(`已更新“${company}”的投递记录`);
+  return true;
 }
 
 async function handleCardAction(action, id) {
@@ -3108,34 +3293,77 @@ async function handleCardAction(action, id) {
     if (!window.confirm(`确定删除“${bookmark.company || "未命名公司"}”的投递记录吗？`)) return;
     bookmarks = removeStoredBookmark(bookmarks, id);
     await saveBookmarks(bookmarks);
-    if (editingBookmarkId === id) closeBookmarkEditor();
+    if (editingBookmarkId === id) closeBookmarkEditor({ force: true });
     renderBookmarks();
     setBookmarkMessage(`已删除“${bookmark.company || "未命名公司"}”`);
     return;
   }
   const phaseMap = { end: "ended", archive: "archived", reactivate: "active" };
   if (!phaseMap[action]) return;
-  bookmarks = upsertBookmark(bookmarks, { ...bookmark, phase: phaseMap[action] });
-  await saveBookmarks(bookmarks);
+  const nextBookmarks = upsertBookmark(bookmarks, { ...bookmark, phase: phaseMap[action] });
+  try { await saveBookmarks(nextBookmarks); }
+  catch {
+    setBookmarkMessage("状态保存失败，原记录与变更历史仍保留，请重试。", true);
+    return;
+  }
+  bookmarks = nextBookmarks;
   renderBookmarks();
   const notices = { end: `已结束“${bookmark.company}”的投递`, archive: `已归档“${bookmark.company}”`, reactivate: `“${bookmark.company}”已恢复为进行中` };
   setBookmarkMessage(notices[action] || "");
 }
 
 function openBookmarkEditor(id) {
+  const current = bookmarkEditDrawerContent.querySelector("[data-edit-form]");
+  if (!bookmarkEditDrawer.hidden && current?.offerEditSave) {
+    if (current.dataset.editForm === id) { bookmarkEditDrawerPanel.focus({ preventScroll: true }); return; }
+    if (current.offerEditSave.dirty || current.offerEditSave.running) {
+      void saveBookmarkEdit(current).then(saved => { if (saved && bookmarkEditDrawerContent.querySelector("[data-edit-form]") === current) { closeBookmarkEditor({ force: true }); openBookmarkEditor(id); } });
+      return;
+    }
+  }
   const bookmark = bookmarks.find((item) => item.id === id);
   if (!bookmark) return;
   editingBookmarkId = id;
+  bookmarkEditorReturnFocus = document.activeElement;
   closeAllCardMenus();
-  bookmarkEditDrawerTitle.textContent = "编辑投递记录";
-  bookmarkEditDrawerSubtitle.textContent = bookmark.company || "未命名公司";
+  renderBookmarkDetailIcon(bookmark, true);
+  bookmarkEditDrawerSummary.innerHTML = bookmarkDetailHeroMarkup(bookmark);
+  globalThis.OfferInterviewFlow.dispose?.(bookmarkEditDrawerContent.querySelector("[data-interview-flow]"));
   bookmarkEditDrawerContent.innerHTML = editorFormMarkup(bookmark);
+  const note = bookmarkEditDrawerContent.querySelector('textarea[name="note"]');
+  globalThis.OfferBookmarkNotes.mount(note, { layout: "split" });
+  globalThis.OfferBookmarkNotes.reset(note, bookmark);
+  const form = bookmarkEditDrawerContent.querySelector("[data-edit-form]");
+  if (form?.dataset?.editForm) bookmarkEditSaveState(form);
+  globalThis.OfferInterviewFlow.mount(bookmarkEditDrawerContent.querySelector("[data-interview-flow]"), bookmark.interviewFlow, {
+    onChange: () => scheduleBookmarkEditSave(form),
+    calendar: {
+      markup: () => RESUME_DAY_PICKER_MARKUP,
+      make: value => makeCalendarPanelState(parseDateInputValue(value) || new Date()),
+      handle: (event, panel) => handleCalendarPanelViewClick(event, { single: panel }),
+      render(picker, panel, value) {
+        const grid = picker.querySelector('[data-resume-calendar-grid="single"]');
+        grid.innerHTML = calendarPanelBodyMarkup({ side: "single", panel, startValue: value, endValue: "" });
+        syncCalendarPanelChrome({ panelElement: grid.closest(".date-picker-panel"), grid, panel });
+        picker.querySelector("[data-resume-picker-hint]").textContent = value || "请选择日期";
+        picker.querySelector("[data-resume-picker-clear]").disabled = !value;
+      },
+      align: (picker, container) => alignDatePicker(picker, container)
+    }
+  });
   bookmarkEditDrawer.hidden = false;
   document.body.classList.add("drawer-open");
-  bookmarkEditDrawerContent.querySelector('input[name="company"]')?.focus();
+  bookmarkEditDrawerPanel.focus({ preventScroll: true });
 }
 
-function closeBookmarkEditor({ render = false } = {}) {
+function closeBookmarkEditor({ render = false, force = false } = {}) {
+  const form = bookmarkEditDrawerContent.querySelector("[data-edit-form]");
+  const state = form?.offerEditSave;
+  if (!force && state && (state.dirty || state.running)) {
+    void saveBookmarkEdit(form).then(saved => { if (saved && !state.dirty && bookmarkEditDrawerContent.querySelector("[data-edit-form]") === form) closeBookmarkEditor({ render, force: true }); });
+    return;
+  }
+  if (state?.timer != null) clearTimeout(state.timer);
   if (!bookmarkEditDrawer || bookmarkEditDrawer.hidden) {
     editingBookmarkId = "";
     document.body.classList.remove("drawer-open");
@@ -3143,9 +3371,63 @@ function closeBookmarkEditor({ render = false } = {}) {
   }
   editingBookmarkId = "";
   bookmarkEditDrawer.hidden = true;
+  globalThis.OfferInterviewFlow.dispose?.(bookmarkEditDrawerContent.querySelector("[data-interview-flow]"));
   bookmarkEditDrawerContent.replaceChildren();
   document.body.classList.remove("drawer-open");
+  if (bookmarkEditorReturnFocus?.isConnected) bookmarkEditorReturnFocus.focus({ preventScroll: true });
+  bookmarkEditorReturnFocus = null;
   if (render) renderBookmarks();
+}
+
+function renderBookmarkDetailIcon(bookmark, reset = false) {
+  const url = bookmark.url || "";
+  const fallback = bookmarkEditDrawerAvatar.querySelector(".bookmark-icon-fallback");
+  if (reset || !fallback || bookmarkEditDrawerAvatar.dataset.iconUrl !== url) {
+    bookmarkEditDrawerAvatar.classList.remove("has-favicon");
+    bookmarkEditDrawerAvatar.dataset.iconUrl = url;
+    bookmarkEditDrawerAvatar.innerHTML = bookmarkIconMarkup(bookmark);
+  } else {
+    // Keep a loaded favicon while editing the company name or navigating tabs.
+    fallback.textContent = (bookmark.company || "未命名公司").charAt(0);
+  }
+}
+
+function refreshBookmarkDetail(form, overview = false) {
+  const bookmark = bookmarks.find((item) => item.id === form.dataset.editForm);
+  if (!bookmark) return;
+  const fields = form.elements;
+  const draft = { ...bookmark };
+  for (const name of ["company", "position", "location", "url", "stage", "phase", "companyType", "applicationType"]) draft[name] = fields[name].value;
+  renderBookmarkDetailIcon(draft);
+  bookmarkEditDrawerSummary.innerHTML = bookmarkDetailHeroMarkup(draft);
+  form.querySelector("[data-detail-stages]").innerHTML = bookmarkDetailStagesMarkup(draft.stage);
+  if (overview) {
+    // Switching tabs never resets or remounts the editor, including an in-flight image paste.
+    try { Object.assign(draft, globalThis.OfferBookmarkNotes.read(fields.note)); }
+    catch { draft.note = fields.note.value; }
+    form.querySelector("[data-detail-overview]").innerHTML = bookmarkDetailOverviewMarkup(draft);
+  }
+}
+
+function setBookmarkDetailTab(form, id, focus = false) {
+  const subview = ["information", "progress", "notes"].includes(id) ? id : "summary";
+  const topLevel = subview === "summary" ? id : "overview";
+  const tabs = [...form.querySelectorAll("[data-detail-tab]")];
+  const selected = tabs.find((tab) => tab.dataset.detailTab === topLevel);
+  if (!selected) return;
+  tabs.forEach((tab) => {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
+  form.querySelectorAll("[data-detail-panel]").forEach((panel) => { panel.hidden = panel.dataset.detailPanel !== topLevel; });
+  form.querySelectorAll("[data-detail-subview]").forEach((panel) => { panel.hidden = panel.dataset.detailSubview !== subview; });
+  refreshBookmarkDetail(form, id === "overview");
+  form.querySelector("[data-detail-scroll]").scrollTop = 0;
+  if (focus) {
+    const heading = subview === "summary" ? null : form.querySelector(`[data-detail-subview="${subview}"] h3`);
+    (heading || selected).focus({ preventScroll: true });
+  }
 }
 
 function bookmarkDropTarget(target) {
@@ -3176,6 +3458,9 @@ async function moveBookmarkToStage(id, stage) {
 }
 
 async function saveBookmarkFromForm() {
+  let note;
+  try { note = globalThis.OfferBookmarkNotes.read(bookmarkNote); }
+  catch (error) { setModalMessage(error.message, true); return; }
   const values = {
     company: bookmarkCompany.value,
     position: bookmarkPosition.value,
@@ -3184,7 +3469,7 @@ async function saveBookmarkFromForm() {
     companyType: bookmarkCompanyType.value,
     applicationType: bookmarkApplicationType.value,
     url: bookmarkUrl.value,
-    note: bookmarkNote.value
+    ...note
   };
   if (!values.company.trim()) {
     setModalMessage("请先填写公司名称。", true);
@@ -3193,11 +3478,16 @@ async function saveBookmarkFromForm() {
   }
   const same = findSameBookmark(bookmarks, values);
   if (same) {
-    setModalMessage(`“${values.company.trim()}”已收藏过，可在看板卡片里直接编辑。`, true);
+    setModalMessage(`“${values.company.trim()}”的相同岗位已收藏过，可在看板卡片里直接编辑。`, true);
     return;
   }
-  bookmarks = upsertBookmark(bookmarks, values);
-  await saveBookmarks(bookmarks);
+  const nextBookmarks = upsertBookmark(bookmarks, values);
+  try { await saveBookmarks(nextBookmarks); }
+  catch {
+    setModalMessage("保存失败，内容仍保留。请检查本地存储空间，或缩小备注图片后重试。", true);
+    return;
+  }
+  bookmarks = nextBookmarks;
   bookmarkForm.reset();
   closeBookmarkModal();
   renderBookmarks();
@@ -3207,6 +3497,7 @@ async function saveBookmarkFromForm() {
 function openBookmarkModal() {
   bookmarkModalTitle.textContent = "添加申请";
   bookmarkForm.reset();
+  globalThis.OfferBookmarkNotes.reset(bookmarkNote);
   if (bookmarkPhase === "offer") bookmarkStatus.value = "offer";
   setModalMessage("");
   bookmarkModal.hidden = false;
@@ -3263,12 +3554,45 @@ bookmarkEditDrawer.addEventListener("submit", (event) => {
   void saveBookmarkEdit(editForm);
 });
 bookmarkEditDrawer.addEventListener("click", (event) => {
-  if (event.target.closest("[data-edit-drawer-close]")) closeBookmarkEditor();
+  if (event.target.closest("[data-edit-drawer-close]")) { closeBookmarkEditor(); return; }
+  const tab = event.target.closest("[data-detail-tab], [data-detail-goto]");
+  if (tab) setBookmarkDetailTab(tab.closest("form"), tab.dataset.detailTab || tab.dataset.detailGoto, true);
+});
+bookmarkEditDrawer.addEventListener("input", (event) => {
+  const editForm = event.target.closest("[data-edit-form]");
+  if (editForm && event.target.name && event.target.name !== "note") refreshBookmarkDetail(editForm);
+  if (editForm && event.target.name) scheduleBookmarkEditSave(editForm);
+});
+bookmarkEditDrawer.addEventListener("change", (event) => {
+  const editForm = event.target.closest("[data-edit-form]");
+  if (editForm && event.target.name && event.target.name !== "note") refreshBookmarkDetail(editForm);
+  if (editForm && event.target.name) scheduleBookmarkEditSave(editForm);
 });
 bookmarkEditDrawer.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.preventDefault();
     closeBookmarkEditor();
+    return;
+  }
+  const tab = event.target.closest("[data-detail-tab]");
+  if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+    event.preventDefault();
+    const form = tab.closest("form");
+    const tabs = [...form.querySelectorAll("[data-detail-tab]")];
+    const current = tabs.indexOf(tab);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    setBookmarkDetailTab(form, tabs[next].dataset.detailTab, true);
+    return;
+  }
+  if (event.key === "Tab") {
+    const focusable = [...bookmarkEditDrawer.querySelectorAll('a[href], button, input, select, textarea, [tabindex="0"]')]
+      .filter((node) => !node.disabled && node.getClientRects().length);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (first && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
   }
 });
 
@@ -3353,15 +3677,14 @@ bookmarkView.addEventListener("click", (event) => {
   closeAllCardMenus();
 });
 
-bookmarkView.addEventListener("error", (event) => {
-  if (event.target.matches?.("img.bookmark-favicon")) {
-    tryNextBookmarkFavicon(event.target);
-  }
-}, true);
-
-bookmarkView.addEventListener("load", (event) => {
-  if (event.target.matches?.("img.bookmark-favicon")) revealBookmarkFavicon(event.target);
-}, true);
+for (const container of [bookmarkView, bookmarkEditDrawer]) {
+  container.addEventListener("error", (event) => {
+    if (event.target.matches?.("img.bookmark-favicon")) tryNextBookmarkFavicon(event.target);
+  }, true);
+  container.addEventListener("load", (event) => {
+    if (event.target.matches?.("img.bookmark-favicon")) revealBookmarkFavicon(event.target);
+  }, true);
+}
 
 bookmarkView.addEventListener("dragstart", (event) => {
   const card = event.target.closest("[data-drag-card]");
@@ -3610,12 +3933,7 @@ async function boot() {
   aiEnabled.checked = Boolean(jevConfig?.enabled);
   aiAccessToken.placeholder = storedAiAccessToken ? "Jev API Key 已保存；留空保留" : "填写 Jev API Key";
   aiSaveStatus.textContent = jevConfig?.enabled ? "已启用 Jev · jev-latest" : "填写 Jev API Key 后启用";
-  renderNav();
-  render();
-  renderResumeLibrary();
-  syncDateRangeDisplay();
-  renderDatePicker();
-  renderBookmarks();
+  viewDataReady = true;
   let savedView = "resume";
   try {
     savedView = localStorage.getItem(VIEW_STORAGE_KEY) || "resume";

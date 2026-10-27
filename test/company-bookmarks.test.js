@@ -151,9 +151,15 @@ test("等待天数按投递时间计算且不为负", () => {
   assert.equal(daysSince(0, now), 0);
 });
 
-test("同一公司不会重复收藏", () => {
-  const list = [normalizeBookmark({ id: "a", company: "Alibaba" }, 1)];
+test("同一公司相同岗位去重，不同岗位与未填岗位分别收藏", () => {
+  const list = [
+    normalizeBookmark({ id: "a", company: "Alibaba" }, 1),
+    normalizeBookmark({ id: "b", company: "Alibaba", position: "Frontend Engineer" }, 2)
+  ];
   assert.equal(findSameBookmark(list, { company: " alibaba " })?.id, "a");
+  assert.equal(findSameBookmark(list, { company: "ALIBABA", position: " frontend\n engineer " })?.id, "b");
+  assert.equal(findSameBookmark(list, { company: "Alibaba", position: "后端工程师" }), null);
+  assert.equal(findSameBookmark([{ company: "旧公司" }], { company: "旧公司", position: " " })?.company, "旧公司");
   assert.equal(findSameBookmark(list, { company: "腾讯" }), null);
   assert.equal(findSameBookmark(list, { company: "  " }), null);
   assert.equal(findSameBookmark([], { company: "腾讯" }), null);

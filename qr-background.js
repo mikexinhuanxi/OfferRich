@@ -76,6 +76,17 @@ async function run(message, sender, capture) {
 }
 globalThis.OfferMessages.listen({
   OFFER_QR_DROP_DECODE: (message, sender) => run(message, sender, false),
-  OFFER_QR_DROP_CAPTURE: (message, sender) => run(message, sender, true)
+  OFFER_QR_DROP_CAPTURE: (message, sender) => run(message, sender, true),
+  async OFFER_QR_DROP_OPEN({ urls }, sender) {
+    checkSender(sender);
+    if (!Array.isArray(urls) || !urls.length || urls.length > 12) throw new Error('二维码链接无效。');
+    const links = urls.map(value => globalThis.OfferQr.linkFor(value));
+    if (links.some(url => !url)) throw new Error('二维码链接无效。');
+    const unique = [...new Set(links)];
+    for (const [index, url] of unique.entries()) {
+      await call(done => chrome.tabs.create({ url, active: index === 0, windowId: sender.tab.windowId, openerTabId: sender.tab.id }, done));
+    }
+    return { opened: unique.length };
+  }
 }, ['content']);
 })();

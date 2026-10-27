@@ -10,7 +10,7 @@ const SCRIPT_FILES = [
   "content/matcher.js", "content/page-dom.js", "content/task-planner.js", "content/site-mappings.js", "content/control-adapters.js",
   "content/content.js",
   "company-bookmarks.js",
-  "update-log.js",
+  "bookmark-notes.js",
   "qr-core.js",
   "content/qr-drop.js",
   "content/floating-ui.js"
