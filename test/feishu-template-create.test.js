@@ -93,15 +93,12 @@ function harness(options = {}) {
     }
   };
   const context = vm.createContext({
-    document: {
-      querySelector: selector => selector === 'meta[name="offerrich-local-template"]' && !options.noTemplate,
-      querySelectorAll: () => []
-    },
     chrome, navigator: { locks: { request: (key, opts, fn) => fn(options.locked ? null : {}) } }, URL, crypto,
     Date: { now: () => clock }, setTimeout: (fn, ms) => { clock += ms; fn(); },
     fetch: async url => {
       assert.equal(url, 'chrome-extension://example/assets/feishu-guide/offerrich-job.base');
-      return new Response(native);
+      events.push('read-template');
+      return options.missing ? new Response(null, { status: 404 }) : new Response(native);
     }
   });
   vm.runInContext(script, context);
@@ -116,7 +113,7 @@ test('从登录页等到飞书主页才导入，原文件逐字节上传一次�
   const [file] = h.uploads;
   assert.match(file.name, /^OfferRich 求职管理 [0-9a-f]{8}\.base$/);
   assert.ok(native.equals(Buffer.from(await file.arrayBuffer())));
-  assert.deepEqual(h.events, ['request:https://*.feishu.cn/*', 'tab', 'open', 'dragenter', 'dragover', 'preparing', 'drop', 'result:' + file.name.slice(0, -5), 'focus:12', 'removed']);
+  assert.deepEqual(h.events, ['request:https://*.feishu.cn/*', 'read-template', 'tab', 'open', 'dragenter', 'dragover', 'preparing', 'drop', 'result:' + file.name.slice(0, -5), 'focus:12', 'removed']);
 });
 
 test('等待手动点开成功项时不再触发上传或弹窗，保留原有站点权限', async () => {
@@ -155,17 +152,27 @@ test('提交回执丢失、同名结果不唯一或中止时不用旧链接，�
   }
 });
 
-test('未配置模板时不会主动读取模板、申请站点权限或打开飞书导入页', async () => {
-  const h = harness({ noTemplate: true });
-  await assert.rejects(h.create(), /普通空白表/);
+test('打开设置不读模板或请求权限，拒绝后不读文件，文件缺失时释放新增授权且不打开飞书', async () => {
+  const h = harness({ missing: true });
   assert.deepEqual(h.events, []);
+  const denied = harness({ denied: true });
+  await assert.rejects(denied.create(), /未获飞书站点访问权限/);
+  assert.deepEqual(denied.events, ['request:https://*.feishu.cn/*']);
+  await assert.rejects(h.create(), /无法读取内置模板/);
+  assert.deepEqual(h.events, ['request:https://*.feishu.cn/*', 'read-template', 'removed']);
   assert.deepEqual(h.uploads, []);
 });
 
-test('默认隐藏两个本地模板入口，保留普通表格和已有模板的连接方式', async () => {
+test('向导和已连接页面并列显示一键创建与下载，不依赖外部链接，保留普通表格选项', async () => {
   const html = await readFile(new URL('../feishu-personal.html', import.meta.url), 'utf8');
-  assert.doesNotMatch(html, /<meta[^>]+offerrich-local-template|href="[^"]+\.base"/);
-  assert.equal(html.match(/class="template-card" data-local-template hidden/g)?.length, 2);
+  const cards = html.split('<div class="template-card">').slice(1);
+  assert.equal(cards.length, 2);
+  for (const card of cards) {
+    const actions = card.split('<div class="template-actions">')[1].split('</div>')[0];
+    assert.match(actions, /<button [^>]*>一键创建求职表<\/button>/);
+    assert.match(actions, /href="assets\/feishu-guide\/offerrich-job\.base" download="OfferRich 求职管理\.base">下载空模板<\/a>/);
+    assert.doesNotMatch(actions, /https?:/);
+  }
   assert.match(html, /新建普通空白表/);
   assert.match(html, /id="use-template"/);
 });

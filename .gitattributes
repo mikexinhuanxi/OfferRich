@@ -5,3 +5,4 @@ vendor/** -text
 *.wasm binary
 *.ttf binary
 *.pfb binary
+*.base binary

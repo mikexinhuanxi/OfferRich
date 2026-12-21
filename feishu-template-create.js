@@ -1,12 +1,7 @@
 (() => {
 'use strict';
-// 签名模板含来源信息，发布包不附带。未配置模板时不读取文件或申请站点权限。
+// 与手动下载共用审核过的空模板。仅在用户点击并授权后读取原件。
 const asset = 'assets/feishu-guide/offerrich-job.base';
-const enabled = Boolean(document.querySelector('meta[name="offerrich-local-template"]'));
-if (enabled) {
-  for (const link of document.querySelectorAll('[data-template-download]')) link.href = asset;
-  for (const card of document.querySelectorAll('[data-local-template]')) card.hidden = false;
-}
 const home = 'https://www.feishu.cn/base';
 const access = { origins: ['https://*.feishu.cn/*'] };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -199,7 +194,6 @@ async function importTemplate(report, signal) {
 }
 
 async function create(report, signal) {
-  if (!enabled) throw new Error('未配置求职模板，请使用普通空白表或已有表格。');
   // 在用户点击时发起授权，不能从后台或打开设置页时自动申请。
   const [existing, granted] = await Promise.all([chrome.permissions.contains(access), chrome.permissions.request(access)]);
   if (!granted) throw new Error('未获飞书站点访问权限。可以改用下方的手动导入。');

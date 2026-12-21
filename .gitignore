@@ -17,6 +17,7 @@ docs/ai-memory/
 assets/store/
 assets/reward-code.*
 *.base
+!/assets/feishu-guide/offerrich-job.base
 *.jpg
 *.jpeg
 *.png

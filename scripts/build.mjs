@@ -11,6 +11,9 @@ export const root = fileURLToPath(new URL('../', import.meta.url));
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
 export const releaseFiles = JSON.parse(await readFile(new URL('./release-files.json', import.meta.url), 'utf8'));
 const stamp = new Date(2000, 0, 1);
+// 只允许这份已核对的结构导出件。替换模板须重新检查记录、自动化和来源信息。
+const jobTemplate = 'assets/feishu-guide/offerrich-job.base';
+const jobTemplateSha256 = '1a471149fb78721735a2cc82a81a1c23caa50eb3299e14a624e4881534b77701';
 
 export function validatePaths(files) {
   if (!files.length || new Set(files).size !== files.length) throw new Error('发布清单为空或重复');
@@ -18,7 +21,7 @@ export function validatePaths(files) {
     if (!/^[a-zA-Z0-9_./-]+$/.test(name) || name.startsWith('/') || name.split('/').some(p => p === '.' || p === '..' || !p)) throw new Error(`非法发布路径：${name}`);
     const messages = /^_locales\/[\w-]+\/messages\.json$/.test(name);
     const localData = /\.(?:base|jpe?g|webp|png|zip|pem|key|p12|pfx|pdf|docx?|xlsx?|csv|har|sqlite3?)$/i;
-    if (localData.test(name) || (/\.json$/i.test(name) && name !== 'manifest.json' && !messages)) throw new Error('禁止附带个人模板、截图、文档、配置或密钥文件');
+    if ((localData.test(name) && name !== jobTemplate) || (/\.json$/i.test(name) && name !== 'manifest.json' && !messages)) throw new Error('禁止附带个人模板、截图、文档、配置或密钥文件');
     if (/^(?:node_modules|docs|test|server|scripts|dist|assets\/store)\//.test(name) || /(?:^|\/)\./.test(name) || name === 'AGENTS.md') throw new Error(`禁止打包开发文件：${name}`);
   }
 }
@@ -87,6 +90,9 @@ async function zipRelease(entries) {
 }
 
 export async function compileFile(name, source) {
+  if (name === jobTemplate && sha256(source) !== jobTemplateSha256) {
+    throw new Error('飞书空模板内容已变化，请先核对来源和隐私，禁止打包未经审核的表格');
+  }
   const isQr = name === 'vendor/jsqr/jsQR.js';
   if (!isQr && (name.startsWith('vendor/') || !/\.(?:js|css)$/.test(name))) return source;
   const result = await transform(source.toString(), { loader: name.endsWith('.css') ? 'css' : 'js',

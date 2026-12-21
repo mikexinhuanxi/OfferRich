@@ -27,11 +27,12 @@
         <button type="button" id="disconnect" class="ghost-button">断开连接</button>
       </div>
     </div>
-    <div class="template-card" data-local-template hidden>
+    <div class="template-card">
       <div class="template-choice"><strong>另建带日历和仪表盘的求职表</strong></div>
       <p id="connected-info">无需断开连接。允许访问飞书网站后，会在当前登录账号下新建空表，已有投递仍同步到原表。</p>
       <div class="template-actions">
         <button type="button" id="create-connected" class="ghost-button" aria-describedby="connected-info">一键创建求职表</button>
+        <a class="guide-link" href="assets/feishu-guide/offerrich-job.base" download="OfferRich 求职管理.base">下载空模板</a>
         <button type="button" id="cancel-connected" class="guide-link" hidden>停止等待</button>
         <a id="open-connected-copy" class="guide-link" target="_blank" rel="noopener noreferrer" hidden>查看新表 ↗</a>
       </div>
@@ -39,7 +40,7 @@
       <details class="guide-help" id="connected-help">
         <summary>如何换表或手动导入？</summary>
         <p>仅在决定换表时，先同步并核对本机记录，再断开旧连接。本页会填入刚创建的链接，确认后才会连接。原表保留，额外字段和日程不会迁移。</p>
-        <p>也可以<a data-template-download download="OfferRich 求职管理.base">下载空模板</a>，在<a href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选「导入 Excel/在线表格 → 上传文件」。</p>
+        <p>手动导入时，先下载上方空模板，再到<a href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选「导入 Excel/在线表格 → 上传文件」，选择下载的 .base 文件。</p>
       </details>
     </div>
   </section>
@@ -53,7 +54,7 @@
       <div id="guide-screens">
         <section id="guide-base">
           <h3 tabindex="-1">先选一张个人多维表格</h3>
-          <div class="template-card" data-local-template hidden>
+          <div class="template-card">
             <div class="template-choice">
               <span>
                 <strong>新建 OfferRich 求职表</strong>
@@ -67,6 +68,7 @@
             </div>
             <div class="template-actions">
               <button id="create-template" type="button" class="save-button" aria-describedby="creation-info">一键创建求职表</button>
+              <a id="download-template" class="guide-link" href="assets/feishu-guide/offerrich-job.base" download="OfferRich 求职管理.base">下载空模板</a>
               <button id="cancel-template" type="button" class="guide-link" hidden>停止等待</button>
               <a id="open-template-copy" class="guide-link" target="_blank" rel="noopener noreferrer" hidden>查看新表 ↗</a>
             </div>
@@ -75,7 +77,7 @@
             <details id="manual-template" class="guide-help">
               <summary>改用手动导入</summary>
               <ol class="guide-directions">
-                <li><a id="download-template" data-template-download download="OfferRich 求职管理.base">下载空模板 .base</a>，到<a id="import-template" href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选择「导入 Excel/在线表格 → 上传文件」。</li>
+                <li>点上方「下载空模板」，到<a id="import-template" href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选择「导入 Excel/在线表格 → 上传文件」。</li>
                 <li>选择 <b>OfferRich 求职管理.base</b>，存到个人空间。打开新表，把链接粘贴到下方。</li>
               </ol>
             </details>
@@ -225,7 +227,7 @@
     <p class="muted">每轮投递单独一行。同一岗位再次投递时，请从插件新增。飞书新增其他岗位时填公司名称即可，默认已收藏、进行中。记录标识由插件填写，可隐藏，请勿修改。</p>
     <div class="personal-columns" id="columns"></div>
     <p class="muted">收录时间指首次保存时间。链接只保留常见岗位标识参数。备注、图片、面试详情、分组、简历和附件不上传。</p>
-    <p class="muted">如果已有兼容的求职模板，可切换「收录日历」「阶段看板」「已获 Offer」。左侧「求职总览」显示统计和日历，请在「OfferRich 面试与笔试」填写日程名称、环节和起止时间。</p>
+    <p class="muted">使用求职模板时，可切换「收录日历」「阶段看板」「已获 Offer」。左侧「求职总览」显示统计和日历，请在「OfferRich 面试与笔试」填写日程名称、环节和起止时间。</p>
     <p class="muted">两边修改同一字段时，在这里选择保留哪边。删除仅影响当前一端，需要两边都隐藏时可将记录状态改为「已归档」。</p>
   </section>
 </main>

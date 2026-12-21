@@ -8,7 +8,7 @@ import { createCMapReader } from '../workbench-pdf-cmaps.js';
 import { packPdfCMaps } from '../scripts/pack-pdf-cmaps.mjs';
 import vm from 'node:vm';
 import { unzipSync } from 'fflate';
-import { compileRelease, validatePaths, validateReferences, sha256, releaseFiles } from '../scripts/build.mjs';
+import { compileFile, compileRelease, validatePaths, validateReferences, sha256, releaseFiles } from '../scripts/build.mjs';
 
 const compiled = await compileRelease();
 
@@ -18,12 +18,26 @@ test('发布清单拒绝开发文件、路径穿越与重复文件，静态资�
     assert.throws(() => validatePaths([file]));
   }
   assert.throws(() => validatePaths(['app.js', 'app.js']));
-  for (const name of ['content/qr-drop.js', 'feishu-setup.js', 'feishu-template-create.js', 'feishu-check.js', 'feishu-share-setup.js', 'feishu-comparison.js', 'assets/feishu-guide/01-app-credentials.svg',
+  for (const name of ['content/qr-drop.js', 'feishu-setup.js', 'feishu-template-create.js', 'feishu-check.js', 'feishu-share-setup.js', 'feishu-comparison.js', 'assets/feishu-guide/01-app-credentials.svg', 'assets/feishu-guide/offerrich-job.base',
     'workbench-pdf-cmaps.js', 'vendor/pdfjs/cmaps/UniGB.bin', 'vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf']) {
     const broken = { ...compiled.entries };
     delete broken[name];
     assert.throws(() => validateReferences(broken), /资源缺失/);
   }
+});
+
+test('只打包核对过的飞书空模板，拒绝同名替换、其他导出件和修改过的文件', async () => {
+  const name = 'assets/feishu-guide/offerrich-job.base';
+  const original = await readFile(new URL('../' + name, import.meta.url));
+  const unpacked = unzipSync(compiled.zipped);
+  assert.deepEqual(Object.keys(unpacked).filter(file => /\.base$/i.test(file)), [name]);
+  assert.ok(original.equals(unpacked[name]));
+  assert.throws(() => validatePaths(['assets/feishu-guide/other.base']));
+  assert.throws(() => validatePaths(['assets/other/offerrich-job.base']));
+  await assert.rejects(compileFile(name, Buffer.from('{}')), /飞书空模板内容已变化/);
+  const changed = Buffer.from(original);
+  changed[0] ^= 1;
+  await assert.rejects(compileFile(name, changed), /飞书空模板内容已变化/);
 });
 
 test('关于页直接链接 GitHub 源码与公开反馈，不携带个人参数或加载外部素材', () => {
@@ -64,7 +78,7 @@ test('发布产物包含全部离线依赖与许可，排除源图、开发依�
     assert.ok(unpacked['vendor/pdfjs/wasm/' + file]);
   }
   assert.ok(unpacked.LICENSE);
-  assert.ok(!Object.keys(unpacked).some(n => /\.(?:base|webp|jpe?g|png|pem|key)$/i.test(n)));
+  assert.ok(!Object.keys(unpacked).some(n => /\.(?:webp|jpe?g|png|pem|key)$/i.test(n)));
   assert.ok(!Object.keys(unpacked).some(n => /^(?:docs|test|scripts|node_modules|server|assets\/store)\//.test(n) || n.startsWith('assets/feishu-guide/') && n.endsWith('.jpg')));
   for (const file of compiled.report.files) {
     assert.equal(sha256(unpacked[file.path]), file.sha256);
@@ -89,7 +103,7 @@ test('压缩后模型的换行备注、公司岗位与流程数据保持原语�
 });
 
 test('飞书教程使用本地 SVG 示意图，禁用内嵌截图、外链和脚本', () => {
-  const guides = releaseFiles.filter(name => name.startsWith('assets/feishu-guide/'));
+  const guides = releaseFiles.filter(name => name.startsWith('assets/feishu-guide/') && name !== 'assets/feishu-guide/offerrich-job.base');
   assert.equal(guides.length, 11);
   for (const name of guides) {
     assert.match(name, /\.svg$/);
