@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-// 签名模板含来源信息。只有私有构建显式提供本地文件时才启用导入。
+// 签名模板含来源信息，发布包不附带。未配置模板时不读取文件或申请站点权限。
 const asset = 'assets/feishu-guide/offerrich-job.base';
 const enabled = Boolean(document.querySelector('meta[name="offerrich-local-template"]'));
 if (enabled) {
@@ -199,7 +199,7 @@ async function importTemplate(report, signal) {
 }
 
 async function create(report, signal) {
-  if (!enabled) throw new Error('此版本未内置求职模板，请使用普通空白表或已有表格。');
+  if (!enabled) throw new Error('未配置求职模板，请使用普通空白表或已有表格。');
   // 在用户点击时发起授权，不能从后台或打开设置页时自动申请。
   const [existing, granted] = await Promise.all([chrome.permissions.contains(access), chrome.permissions.request(access)]);
   if (!granted) throw new Error('未获飞书站点访问权限。可以改用下方的手动导入。');

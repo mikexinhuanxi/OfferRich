@@ -13,7 +13,8 @@ import { compileRelease, validatePaths, validateReferences, sha256, releaseFiles
 const compiled = await compileRelease();
 
 test('发布清单拒绝开发文件、路径穿越与重复文件，静态资源缺失即失败', () => {
-  for (const file of ['../secret.js', '/tmp/secret.js', 'docs/a.js', 'test/a.js', 'server/a.js', 'node_modules/x.js', 'package.json', 'assets/store/a.png', 'assets/secret.base', 'assets/screen.webp', 'assets/private.pem']) {
+  for (const file of ['../secret.js', '/tmp/secret.js', 'docs/a.js', 'test/a.js', 'server/a.js', 'node_modules/x.js', 'package.json', 'assets/store/a.png', 'assets/secret.base', 'assets/screen.webp', 'assets/private.pem',
+    'export.json', 'assets/resume.pdf', 'bookmarks.csv', 'hidden/.env', '.git/config', '.npmrc', '.workbuddy/state.js', 'AGENTS.md']) {
     assert.throws(() => validatePaths([file]));
   }
   assert.throws(() => validatePaths(['app.js', 'app.js']));
@@ -23,6 +24,26 @@ test('发布清单拒绝开发文件、路径穿越与重复文件，静态资�
     delete broken[name];
     assert.throws(() => validateReferences(broken), /资源缺失/);
   }
+});
+
+test('关于页直接链接 GitHub 源码与公开反馈，不携带个人参数或加载外部素材', () => {
+  const html = Buffer.from(compiled.entries['index.html']).toString();
+  assert.match(html, /data-view-tab="about">关于</);
+  const about = html.split('id="view-about"')[1].split('</main>')[0];
+  const links = [...about.matchAll(/<a\s+([^>]+)>([\s\S]*?)<\/a>/g)];
+  const repo = 'https://github.com/mikexinhuanxi/OfferRich';
+  assert.deepEqual(links.map(([, attrs]) => attrs.match(/href="([^"]+)"/)?.[1]), [repo, repo + '/issues']);
+  for (const [, attrs] of links) {
+    assert.match(attrs, /target="_blank"/);
+    assert.match(attrs, /rel="noopener noreferrer"/);
+    assert.match(attrs, /referrerpolicy="no-referrer"/);
+    assert.doesNotMatch(attrs, /\b(?:ping|onclick|hidden)=?/);
+  }
+  assert.match(links[0][2], /查看源码/);
+  assert.ok(links[0][2].includes(new URL(repo).host + new URL(repo).pathname));
+  assert.match(about, /反馈公开可见.*虚构资料/);
+  assert.doesNotMatch(about, /(?:src|srcset)="https?:|<iframe|<script|reward-code|feishu\.cn/i);
+  assert.doesNotMatch(html, /<link[^>]*href="https?:/i);
 });
 
 test('发布产物包含全部离线依赖与许可，排除源图、开发依赖和用户数据', () => {

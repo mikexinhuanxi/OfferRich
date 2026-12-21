@@ -16,8 +16,10 @@ export function validatePaths(files) {
   if (!files.length || new Set(files).size !== files.length) throw new Error('发布清单为空或重复');
   for (const name of files) {
     if (!/^[a-zA-Z0-9_./-]+$/.test(name) || name.startsWith('/') || name.split('/').some(p => p === '.' || p === '..' || !p)) throw new Error(`非法发布路径：${name}`);
-    if (/\.(?:base|jpe?g|webp|png|zip|pem|key|p12|pfx)$/i.test(name)) throw new Error('禁止附带个人模板、截图或密钥文件');
-    if (/^(?:node_modules|docs|test|server|scripts|dist)\//.test(name) || /(?:^|\/)(?:\.env|package(?:-lock)?\.json)/.test(name) || name.startsWith('assets/store/')) throw new Error(`禁止打包开发文件：${name}`);
+    const messages = /^_locales\/[\w-]+\/messages\.json$/.test(name);
+    const localData = /\.(?:base|jpe?g|webp|png|zip|pem|key|p12|pfx|pdf|docx?|xlsx?|csv|har|sqlite3?)$/i;
+    if (localData.test(name) || (/\.json$/i.test(name) && name !== 'manifest.json' && !messages)) throw new Error('禁止附带个人模板、截图、文档、配置或密钥文件');
+    if (/^(?:node_modules|docs|test|server|scripts|dist|assets\/store)\//.test(name) || /(?:^|\/)\./.test(name) || name === 'AGENTS.md') throw new Error(`禁止打包开发文件：${name}`);
   }
 }
 

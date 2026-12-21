@@ -94,7 +94,7 @@ function harness(options = {}) {
   };
   const context = vm.createContext({
     document: {
-      querySelector: selector => selector === 'meta[name="offerrich-local-template"]' && !options.publicBuild,
+      querySelector: selector => selector === 'meta[name="offerrich-local-template"]' && !options.noTemplate,
       querySelectorAll: () => []
     },
     chrome, navigator: { locks: { request: (key, opts, fn) => fn(options.locked ? null : {}) } }, URL, crypto,
@@ -155,14 +155,14 @@ test('提交回执丢失、同名结果不唯一或中止时不用旧链接，�
   }
 });
 
-test('开源版不会主动读取模板、申请站点权限或打开飞书导入页', async () => {
-  const h = harness({ publicBuild: true });
+test('未配置模板时不会主动读取模板、申请站点权限或打开飞书导入页', async () => {
+  const h = harness({ noTemplate: true });
   await assert.rejects(h.create(), /普通空白表/);
   assert.deepEqual(h.events, []);
   assert.deepEqual(h.uploads, []);
 });
 
-test('开源版隐藏两个本地模板入口，保留普通表格和已有模板的连接方式', async () => {
+test('默认隐藏两个本地模板入口，保留普通表格和已有模板的连接方式', async () => {
   const html = await readFile(new URL('../feishu-personal.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /<meta[^>]+offerrich-local-template|href="[^"]+\.base"/);
   assert.equal(html.match(/class="template-card" data-local-template hidden/g)?.length, 2);
