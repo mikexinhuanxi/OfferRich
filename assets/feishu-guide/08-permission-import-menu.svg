@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 336" width="640" height="336">
+  <title>开发者后台 · 权限管理</title>
+  <rect width="640" height="336" fill="#fff"/>
+  <g font-family="system-ui, sans-serif">
+    <text x="36" y="47" fill="#345cc0" font-size="21">开发者后台</text>
+    <text x="36" y="94" font-size="32" font-weight="700" fill="#172946">权限管理</text>
+    <rect x="36" y="122" width="568" height="62" rx="10" fill="#f4f6fa"/>
+    <text x="62" y="162" fill="#36455f" font-size="26">批量处理</text>
+    <rect x="36" y="196" width="568" height="62" rx="10" fill="#eaf1ff"/>
+    <text x="62" y="236" fill="#224dbb" font-size="26">批量导入或导出权限</text>
+    <path d="M552 227h24m-10 -10 10 10-10 10" fill="none" stroke="#285ac7" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="36" y="304" fill="#50617a" font-size="22">先在插件内复制所需的权限配置。</text>
+  </g>
+</svg>

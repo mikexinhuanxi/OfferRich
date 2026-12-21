@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="OfferRich 简历助手资料设置" />
+    <title>OfferRich 简历资料</title>
+    <link rel="stylesheet" href="./ui.css">
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./bookmark-views.css" />
+    <link rel="stylesheet" href="./workbench.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title">
+          <p class="eyebrow" id="page-eyebrow">RESUME PROFILE</p>
+          <h1 id="page-title">OfferRich</h1>
+          <p class="app-version" id="app-version" aria-label="当前版本"></p>
+        </div>
+        <button class="lock-alert" id="lock-alert" type="button" aria-live="polite" title="点击上锁这份简历">
+          <span class="lock-alert-dot" aria-hidden="true"></span>
+          <svg class="lock-alert-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+          <span id="lock-alert-text">未锁定</span>
+          <span class="lock-alert-action" aria-hidden="true">上锁</span>
+        </button>
+      </div>
+      <nav class="view-tabs" aria-label="切换页面">
+        <button class="view-tab active" type="button" data-view-tab="resume">编辑简历</button>
+        <button class="view-tab" type="button" data-view-tab="bookmarks">投递记录</button>
+        <button class="view-tab" type="button" data-view-tab="visualization">Offer 可视化</button>
+        <button class="view-tab" type="button" data-view-tab="workbench">工作台</button>
+        <button class="view-tab more-views" type="button" popovertarget="more-views">更多</button>
+        <div class="action-popover" id="more-views" popover>
+          <button class="view-tab" type="button" data-view-tab="updates">更新日志</button>
+          <button class="view-tab" type="button" data-view-tab="about">关于</button>
+        </div>
+      </nav>
+      <div class="topbar-actions">
+        <button id="work-mailbox" class="work-mailbox-button" type="button" hidden title="打开已设置的工作邮箱">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          工作邮箱<span aria-hidden="true">↗</span>
+        </button>
+        <button id="work-mailbox-settings" class="work-mailbox-settings" type="button" hidden aria-label="设置工作邮箱" title="设置工作邮箱">⚙</button>
+        <div class="profile-save-stack">
+          <button id="save-profile" class="save-button" type="button" aria-describedby="save-status">保存资料</button>
+          <span id="save-status" class="save-status" role="status" aria-live="polite">正在载入…</span>
+        </div>
+        <span class="scope-badge">仅本地保存</span>
+      </div>
+    </header>
+
+    <main>
+      <div class="layout" id="view-resume">
+        <div class="action-notice">
+          <p id="resume-library-message" class="bookmarks-message" role="status" aria-atomic="true"></p>
+          <button type="button" class="dialog-close" aria-label="关闭操作提示">×</button>
+        </div>
+        <aside class="sidebar" aria-label="简历分区导航">
+          <div class="directory-overview">
+            <div class="sidebar-title">简历目录 <span id="resume-progress-text"></span></div>
+            <progress id="resume-progress" value="0" max="1" aria-label="已填写字段"></progress>
+            <label class="missing-filter">
+              <input type="checkbox" id="only-missing" aria-controls="resume-form section-nav" />
+              <span>仅看未填写</span><span id="missing-count"></span>
+            </label>
+          </div>
+          <nav id="section-nav"></nav>
+        </aside>
+
+        <div class="content">
+          <div class="resume-tools">
+            <details class="resume-library-card" id="resume-library">
+              <summary>
+                <span class="tool-title" id="resume-library-title">简历管理</span>
+                <strong id="resume-editing-name"></strong>
+                <span class="tool-meta" id="resume-library-count"></span>
+              </summary>
+              <div class="tool-body">
+                <div class="resume-library-actions">
+                  <button class="ghost-button" id="resume-import" type="button"><span aria-hidden="true">↑</span>导入 JSON</button>
+                  <input id="resume-import-input" type="file" accept=".json,application/json" hidden />
+                  <button class="ghost-button" id="resume-export" type="button"><span aria-hidden="true">↓</span>导出当前</button>
+                  <button class="save-button resume-create-button" id="resume-create" type="button"><span aria-hidden="true">＋</span>新建简历</button>
+                </div>
+                <p class="resume-library-description">「编辑」只切换当前查看的资料。设为默认后，网页填写才会使用这份简历。上锁后只能查看，不能删除。</p>
+                <div class="resume-library-list" id="resume-library-list"></div>
+              </div>
+            </details>
+            <details class="attachment-card">
+              <summary>
+                <span class="tool-title" id="attachment-title">附件材料</span>
+                <span class="tool-description">所有简历共用</span>
+                <span class="tool-meta" id="attachment-summary"></span>
+              </summary>
+              <div class="tool-body">
+                <p class="attachment-description">材料只保存在扩展本地；开始填写时会按网页上传控件的名称分别上传，不会发送到 AI 服务。</p>
+                <div class="attachment-list">
+                  <div class="attachment-row" data-attachment-row="resume">
+                    <div class="attachment-row-heading"><strong>附件简历</strong><button id="clear-attachment" class="ghost-button" data-clear-attachment="resume" type="button" hidden>移除</button></div>
+                    <div class="attachment-picker-row">
+                      <label class="file-picker"><span>选择文件</span><input id="resume-attachment" data-attachment-input="resume" type="file" accept=".pdf,.doc,.docx,image/*" /></label>
+                      <span id="attachment-status" data-attachment-status="resume" class="attachment-status" role="status">尚未选择附件</span>
+                    </div>
+                    <span class="attachment-format">支持 PDF、Word（.doc/.docx）或图片</span>
+                  </div>
+                  <div class="attachment-row" data-attachment-row="cetCertificate">
+                    <div class="attachment-row-heading"><strong>四六级证书</strong><button id="clear-cet-certificate" class="ghost-button" data-clear-attachment="cetCertificate" type="button" hidden>移除</button></div>
+                    <div class="attachment-picker-row">
+                      <label class="file-picker"><span>选择文件</span><input id="cet-certificate-attachment" data-attachment-input="cetCertificate" type="file" accept=".pdf,application/pdf" /></label>
+                      <span id="cet-certificate-status" data-attachment-status="cetCertificate" class="attachment-status" role="status">尚未选择附件</span>
+                    </div>
+                    <span class="attachment-format">仅支持 PDF</span>
+                  </div>
+                  <div class="attachment-row" data-attachment-row="studentStatusReport">
+                    <div class="attachment-row-heading"><strong>学籍在线验证报告</strong><button id="clear-student-status-report" class="ghost-button" data-clear-attachment="studentStatusReport" type="button" hidden>移除</button></div>
+                    <div class="attachment-picker-row">
+                      <label class="file-picker"><span>选择文件</span><input id="student-status-report-attachment" data-attachment-input="studentStatusReport" type="file" accept=".pdf,application/pdf" /></label>
+                      <span id="student-status-report-status" data-attachment-status="studentStatusReport" class="attachment-status" role="status">尚未选择附件</span>
+                    </div>
+                    <span class="attachment-format">仅支持 PDF</span>
+                  </div>
+                </div>
+                <p class="attachment-hint">每份材料最大 5 MB，请点击「选择文件」从本机添加。</p>
+              </div>
+            </details>
+            <details class="resume-preferences">
+              <summary>
+                <span class="tool-title">填写设置</span>
+                <span class="tool-description">网页浮窗小球、Jev 智能识别</span>
+              </summary>
+              <div class="tool-body">
+                <section class="ai-settings-card" aria-labelledby="floating-ball-title">
+                  <div class="ai-settings-heading">
+                    <h2 id="floating-ball-title">网页浮窗小球</h2>
+                    <label class="ai-switch"><input id="floating-ball-enabled" type="checkbox" /><span>自动显示</span></label>
+                  </div>
+                  <p class="ai-description">在招聘网页点击插件图标即可打开填写面板。也可以开启小球，拖动后自动贴边。</p>
+                  <p class="ai-description" id="floating-ball-status" role="status">正在读取设置…</p>
+                </section>
+
+                <section class="ai-settings-card" aria-labelledby="ai-settings-title" data-ai-feature>
+                  <div class="ai-settings-heading"><h2 id="ai-settings-title">Jev 智能识别</h2>
+                    <label class="ai-switch"><input id="ai-enabled" type="checkbox" /><span>启用</span></label>
+                  </div>
+                  <p class="ai-description">帮助识别自动填写中规则未确定的字段和分区。只发送字段名称与控件结构，简历内容和附件留在本机；填写结果仍由本地校验。半自动继续使用你选择的分区和资料。</p>
+                  <div class="ai-settings-grid"><label class="ai-settings-full"><span>Jev API Key</span><input id="ai-access-token" type="password" placeholder="填写 Jev API Key" autocomplete="off" /></label></div>
+                  <p class="ai-security-hint">密钥保存在当前扩展本地，仅发送至 Jev 官方 API。模型固定为 jev-latest，无需填写其他参数。</p>
+                  <div class="ai-settings-actions"><span id="ai-save-status" role="status">填写 Jev API Key 后启用</span>
+                    <button id="test-ai-settings" type="button">保存并测试</button><button id="save-ai-settings" type="button">保存设置</button>
+                  </div>
+                </section>
+              </div>
+            </details>
+          </div>
+          <div class="resume-guide">
+            <span id="resume-source-note"></span>
+            <span>浅红框表示未填写，可按需补充</span>
+          </div>
+
+          <div class="resume-locked-hint" id="form-locked-hint" hidden>
+            <svg class="resume-locked-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <div class="resume-locked-body">
+              <strong class="resume-locked-title" id="form-locked-title"></strong>
+              <span class="resume-locked-text" id="form-locked-text"></span>
+              <span class="lock-denied-message" id="lock-denied-message" aria-live="polite"></span>
+            </div>
+            <button class="lock-hint-action" id="lock-hint-action" type="button">去简历管理解锁</button>
+          </div>
+
+          <div class="resume-form-shell">
+            <form id="resume-form" novalidate></form>
+            <p class="resume-complete" role="status" id="resume-complete" hidden>当前没有未填写的字段。取消「仅看未填写」即可查看全部资料。</p>
+            <div class="resume-lock-catcher" id="resume-lock-catcher" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tracker-view" id="view-bookmarks" hidden>
+        <div class="tracker-toolbar">
+          <div class="tracker-toolbar-left" id="tracker-toolbar-left">
+            <span class="tracker-count-pill"><b id="bookmark-count">0</b><span>个职位</span></span>
+            <nav class="tracker-tabs" aria-label="投递记录分类">
+              <button class="tracker-tab active" type="button" data-phase-tab="active" aria-pressed="true">进行中</button>
+              <button class="tracker-tab" type="button" data-phase-tab="ended" aria-pressed="false">已结束</button>
+              <button class="tracker-tab" type="button" data-phase-tab="archived" aria-pressed="false">已归档</button>
+              <button class="tracker-tab tracker-offer-tab" type="button" data-phase-tab="offer" aria-pressed="false" data-drop-stage="offer">Offer <span id="bookmark-offer-count">0</span></button>
+            </nav>
+          </div>
+          <div class="tracker-toolbar-right">
+            <button id="bookmark-feishu" type="button" class="tracker-export" title="打开飞书原表或管理同步设置" aria-haspopup="dialog" aria-controls="personal-table-dialog">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M3 14.5h18M10 9v11"/></svg>
+              <span>飞书多维表格</span>
+              <span id="bookmark-sync-status" role="status"></span>
+            </button>
+            <button id="bookmark-tools-toggle" class="tracker-export" type="button" popovertarget="bookmark-tools">工具</button>
+            <div id="bookmark-tools" class="action-popover" popover role="group" aria-label="投递工具">
+              <button id="bookmark-manage-groups" type="button">设置分组</button>
+              <button id="bookmark-export" type="button" title="导出当前筛选结果为 CSV 表格，包含隐藏列中的记录">导出表格</button>
+              <a href="feishu.html" target="_blank" rel="noopener">岗位共享</a>
+            </div>
+            <button id="bookmark-add" class="save-button tracker-add" type="button"><span aria-hidden="true">＋</span>添加申请</button>
+          </div>
+        </div>
+
+        <p id="bookmark-icon-status" class="bookmarks-message" data-tone="warning" role="status" hidden></p>
+
+        <div class="tracker-meta" id="tracker-meta">
+          <label class="tracker-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" /><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            <input id="bookmark-search" type="search" aria-label="搜索投递记录" placeholder="公司、岗位、地点或备注" autocomplete="off" />
+          </label>
+          <button id="bookmark-filter-toggle" class="tracker-filter-btn" type="button" aria-expanded="false" aria-controls="tracker-filters">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.2v5.2L10.2 20v-7.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+            筛选<span id="bookmark-filter-count" hidden></span>
+          </button>
+          <span id="bookmark-result" class="tracker-result" role="status"></span>
+          <div class="tracker-meta-right">
+            <details class="stage-picker" id="stage-picker">
+              <summary>看板显示 <span id="stage-visible-count">5</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </summary>
+              <div class="stage-picker-panel">
+                <strong>显示阶段</strong>
+                <div class="stage-picker-menu" id="stage-picker-menu"></div>
+                <label class="stage-card-option"><input type="checkbox" id="bookmark-card-details" />显示地点和分类</label>
+                <label class="stage-card-option"><input type="checkbox" id="bookmark-compact" />紧凑卡片</label>
+                <label class="stage-card-option" id="bookmark-waiting-option" hidden><input type="checkbox" id="bookmark-waiting" />已投递按等待时间折叠</label>
+                <p class="tracker-drag-hint" id="tracker-drag-hint" role="note"><strong>拖动提示</strong>拖到其他列可更新阶段。拖到右侧金色区域可收下 Offer，分组保持不变。</p>
+              </div>
+            </details>
+            <div class="tracker-viewmode" role="group" aria-label="视图切换">
+              <button class="viewmode-btn active" type="button" data-viewmode="follow" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="5" rx="1.5"/><path d="M4 12v9m8-9v9m8-9v9"/></svg>跟进看板
+              </button>
+              <button class="viewmode-btn" type="button" data-viewmode="board" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" /></svg>
+                完整看板
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tracker-filters" id="tracker-filters" role="group" aria-label="筛选条件" hidden>
+          <div class="tracker-daterange" id="bookmark-date-range">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            <button id="bookmark-from-display" class="date-range-value" type="button" aria-label="选择开始日期">开始日期</button>
+            <span class="date-range-separator">至</span>
+            <button id="bookmark-to-display" class="date-range-value" type="button" aria-label="选择结束日期">结束日期</button>
+            <input id="bookmark-from" type="hidden" aria-hidden="true" />
+            <input id="bookmark-to" type="hidden" aria-hidden="true" />
+            <div id="bookmark-date-picker" class="date-range-picker" hidden>
+              <div class="date-range-picker-head">
+                <strong>选择投递日期</strong>
+                <button id="bookmark-date-picker-close" class="date-picker-close" type="button" aria-label="关闭日期选择器">×</button>
+              </div>
+              <div class="date-picker-panels"></div>
+              <div class="date-picker-footer">
+                <span id="bookmark-date-picker-hint">先选开始时间，再选结束时间</span>
+                <div>
+                  <button id="bookmark-date-picker-clear" class="ghost-button" type="button">清除日期</button>
+                  <button id="bookmark-date-picker-done" class="save-button" type="button">完成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <select id="bookmark-filter" aria-label="投递阶段"></select>
+          <select id="bookmark-company-type-filter" aria-label="企业类型"></select>
+          <select id="bookmark-application-type-filter" aria-label="投递类型"></select>
+        </div>
+        <div id="bookmark-active-filters" class="tracker-active-filters" role="group" aria-label="已选条件" hidden>
+          <div id="bookmark-filter-chips"></div>
+          <button id="filter-clear" class="tracker-reset" type="button">重置筛选</button>
+        </div>
+        <button id="bookmark-reveal-stages" class="tracker-reset" type="button" hidden>显示全部阶段</button>
+        <div id="bookmark-round-notice" class="round-notice" role="status" aria-atomic="true" hidden></div>
+        <div class="action-notice">
+          <p id="bookmark-message" class="bookmarks-message" role="status" aria-atomic="true"></p>
+          <button type="button" class="dialog-close" aria-label="关闭操作提示">×</button>
+        </div>
+
+        <div id="bookmark-grouping-hint" class="bookmark-grouping-hint" role="status" hidden>
+          <span><strong>温馨提示</strong><span data-grouping-hint-text></span></span>
+          <button class="ghost-button" type="button" data-grouping-hint-action>试试分组</button>
+        </div>
+
+        <div class="tracker-return" id="tracker-return" hidden><button type="button" class="tracker-reset" data-return-board>← 返回跟进看板</button></div>
+        <div id="bookmark-board-area" class="bookmark-board-area">
+          <div id="bookmark-board" class="tracker-board" aria-describedby="tracker-drag-hint"></div>
+        </div>
+        <div class="offer-edge-target offer-edge-right" data-offer-edge="right" data-drop-stage="offer" aria-label="右侧：松开卡片，收下 Offer">
+          <div class="offer-edge-label"><span class="offer-edge-symbol" aria-hidden="true">✦</span><strong>收下 Offer</strong><span class="offer-edge-idle">拖到这里</span><span class="offer-edge-ready">松开即可</span></div>
+        </div>
+        <section id="bookmark-offers" class="offer-showcase" aria-label="已获得的 Offer" hidden></section>
+
+        <dialog id="bookmark-modal" class="app-dialog tracker-modal" aria-labelledby="bookmark-modal-title">
+          <header class="dialog-head">
+            <h3 id="bookmark-modal-title">添加申请</h3>
+            <button type="button" class="dialog-close" data-dialog-close aria-label="关闭添加申请">×</button>
+          </header>
+          <form id="bookmark-form" novalidate>
+            <div class="dialog-body bookmarks-form">
+              <label><span>公司名称 <span class="required-mark">必填</span></span><input id="bookmark-company" required autofocus type="text" placeholder="例如：字节跳动" autocomplete="off" /></label>
+              <label><span>投递岗位</span><input id="bookmark-position" type="text" placeholder="例如：前端工程师" autocomplete="off" /></label>
+              <label><span>地点</span><input id="bookmark-location" type="text" placeholder="例如：北京" autocomplete="off" /></label>
+              <label><span>阶段</span><select id="bookmark-status"></select></label>
+              <label><span>企业类型</span><select id="bookmark-company-type"></select></label>
+              <label><span>投递类型</span><select id="bookmark-application-type"></select></label>
+              <label class="bookmarks-full"><span>投递链接</span><input id="bookmark-url" type="url" placeholder="https://…" autocomplete="off" /></label>
+              <div class="bookmarks-full bookmark-note-field"><span>备注</span><textarea id="bookmark-note" aria-label="备注" rows="4" placeholder="例如：内推人、HR 联系方式、面试安排" autocomplete="off"></textarea></div>
+            </div>
+            <div id="bookmark-round-choice" class="round-notice" role="status" aria-atomic="true" hidden></div>
+            <footer class="dialog-actions">
+              <p class="bookmarks-message" data-modal-message role="status" aria-atomic="true"></p>
+              <button class="ghost-button" type="button" data-dialog-close>取消</button>
+              <button id="bookmark-save" class="save-button" type="submit">添加申请</button>
+            </footer>
+          </form>
+        </dialog>
+      </div>
+
+      <div class="tracker-view tool-page" id="view-bookmark-groups" hidden>
+        <header class="page-intro">
+          <div><h2>设置分组</h2><p>按行业或关注程度整理公司。移动分组不会改变投递阶段。</p></div>
+          <button class="tracker-export tool-back" type="button" data-group-return><span aria-hidden="true">←</span> 返回投递记录</button>
+        </header>
+        <div class="action-notice">
+          <p id="bookmark-groups-message" class="bookmarks-message" role="status" aria-atomic="true"></p>
+          <button type="button" class="dialog-close" aria-label="关闭操作提示">×</button>
+        </div>
+        <section id="bookmark-group-manager" class="tool-panel bookmark-group-manager" aria-label="管理投递分组">
+          <form id="bookmark-group-create" class="bookmark-group-create">
+            <label for="bookmark-group-name">新建分组</label>
+            <input id="bookmark-group-name" name="groupName" type="text" maxlength="40" placeholder="例如：银行、运营商、重点关注" autocomplete="off" required />
+            <select id="bookmark-group-color" name="groupColor" aria-label="新分组颜色"></select>
+            <button class="save-button" type="submit">创建分组</button>
+          </form>
+        </section>
+        <section class="group-workspace" aria-label="整理投递分组">
+          <aside class="group-sidebar">
+            <h3>分组目录</h3>
+            <input id="group-directory-search" class="group-query" type="search" aria-label="搜索分组名称" placeholder="搜索分组名称" autocomplete="off" />
+            <div id="bookmark-group-manager-list" aria-label="分组列表"></div>
+            <p class="bookmark-group-hint">拖动组名排序，或选中分组后指定位置。</p>
+          </aside>
+          <div class="group-main">
+            <div id="group-current"></div>
+            <div class="group-tools">
+              <input id="bookmark-group-search" class="group-query" type="search" aria-label="搜索分组中的投递记录" placeholder="搜索公司、岗位或地点" autocomplete="off" />
+              <label><input type="checkbox" id="group-select-all" /> 全选结果</label>
+              <button type="button" id="group-batch" class="save-button" disabled>移至分组</button>
+              <button type="button" class="tracker-reset" data-tracker-undo hidden>撤销换组</button>
+            </div>
+            <div id="bookmark-group-records"></div>
+          </div>
+        </section>
+      </div>
+
+      <dialog id="personal-table-dialog" class="app-dialog" aria-labelledby="personal-table-title" aria-describedby="personal-table-status">
+        <header class="dialog-head">
+          <button type="button" class="tracker-export" data-dialog-close autofocus><span aria-hidden="true">←</span> 返回投递记录</button>
+          <h2 id="personal-table-title">飞书多维表格</h2>
+          <span id="personal-table-status" role="status"></span>
+          <button type="button" class="tracker-export" id="personal-table-reload">重新加载</button>
+          <button type="button" class="tracker-export" id="personal-table-settings">同步设置</button>
+        </header>
+        <div id="personal-table-host" class="dialog-body"></div>
+      </dialog>
+
+      <dialog id="group-move-dialog" class="app-dialog" aria-labelledby="group-move-title">
+        <header class="dialog-head"><h2 id="group-move-title">移至分组</h2><button type="button" class="dialog-close" data-dialog-close aria-label="关闭">×</button></header>
+        <div class="dialog-body">
+          <input type="search" class="group-query" id="group-move-search" aria-label="搜索目标分组" placeholder="搜索分组，按回车选择唯一结果" autocomplete="off" autofocus />
+          <div id="group-move-options"></div>
+          <p class="bookmarks-message" role="alert"></p>
+        </div>
+      </dialog>
+
+      <div class="tracker-drawer" id="bookmark-edit-drawer" hidden>
+        <div class="tracker-drawer-mask" data-edit-drawer-close></div>
+        <aside class="tracker-drawer-panel" role="dialog" aria-modal="true" aria-label="岗位详情" tabindex="-1">
+          <header class="tracker-drawer-head">
+            <div class="detail-head-identity">
+              <div class="stage-avatar detail-company-avatar" id="bookmark-edit-drawer-avatar" aria-hidden="true"></div>
+              <div class="detail-head-summary" id="bookmark-edit-drawer-summary"></div>
+            </div>
+            <button class="tracker-drawer-close" type="button" data-edit-drawer-close aria-label="关闭编辑面板">×</button>
+          </header>
+          <div class="tracker-drawer-body" id="bookmark-edit-drawer-content"></div>
+        </aside>
+      </div>
+
+      <section class="visualization-view" id="view-visualization" aria-labelledby="visualization-title" hidden>
+        <header class="page-intro">
+          <div>
+            <h2 id="visualization-title">Offer 可视化</h2>
+            <p>汇总全部未归档的投递记录，不受看板筛选条件影响。</p>
+          </div>
+          <span class="local-badge">本地数据 · 自动更新</span>
+        </header>
+        <div id="bookmark-insights" class="insights-view"></div>
+      </section>
+
+      <section class="workbench-view" id="view-workbench" aria-label="工作台" hidden>
+        <div id="wb-home">
+          <header class="page-intro">
+            <div><h2 id="workbench-title">工作台</h2><p>压缩或转换简历、证件照和证明材料。</p></div>
+            <span class="local-badge">本地处理 · 无需上传</span>
+          </header>
+          <p id="wb-task" role="status" hidden></p>
+          <section class="wb-tool-group" aria-labelledby="wb-compress-group-title">
+            <h3 id="wb-compress-group-title">文件压缩</h3>
+            <div class="wb-tools">
+              <button type="button" class="wb-tool wb-tool-compress" data-wb-tool="compress" aria-controls="wb-detail">
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M6 23l5 5-5 5M43 23l-5 5 5 5M19 23h11M19 29h8M19 35h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>文件压缩</strong></span>
+                <span class="wb-tool-description">自动识别 PDF 或图片，调整压缩参数并对比文件大小。</span>
+                <span class="wb-tool-tags">PDF、JPG、PNG、WebP</span>
+                <span class="wb-tool-footer"><span id="wb-action-compress">打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+            </div>
+          </section>
+          <section class="wb-tool-group" aria-labelledby="wb-convert-group-title">
+            <h3 id="wb-convert-group-title">格式转换</h3>
+            <div class="wb-tools wb-tools-convert">
+              <button type="button" class="wb-tool wb-tool-pdf" data-wb-tool="pdf" aria-controls="wb-detail">
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M13 5h15l9 9v27H13z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M28 5v10h9M19 23h12M19 29h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="32" width="20" height="11" rx="3" fill="currentColor"/><path d="M10 39v-3h2m2 3v-3h2m2 3v-3h3" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg></span><strong>PDF 转图片</strong></span>
+                <span class="wb-tool-description">选择全部或部分页面，逐页导出为图片。</span>
+                <span class="wb-tool-tags">JPG / PNG · 96–300 DPI</span>
+                <span class="wb-tool-footer"><span id="wb-action-pdf">打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="wb-tool wb-tool-image-pdf" data-wb-tool="image-pdf" aria-controls="wb-detail">
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M16 5h15l9 9v28H16zM31 5v10h9" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="5" y="17" width="24" height="22" rx="3" fill="var(--tool-tint)" stroke="currentColor" stroke-width="2"/><circle cx="22" cy="23" r="2" stroke="currentColor" stroke-width="2"/><path d="m6 34 8-9 8 9 3-3 4 5" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><strong>图片转 PDF</strong></span>
+                <span class="wb-tool-description">调整照片和证明材料的顺序，合并为一份 PDF。</span>
+                <span class="wb-tool-tags">最多 30 张 · 每张一页</span>
+                <span class="wb-tool-footer"><span id="wb-action-image-pdf">打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+              <button type="button" class="wb-tool wb-tool-word" data-wb-tool="word-pdf" aria-controls="wb-detail">
+                <span class="wb-tool-heading"><span class="wb-tool-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="M12 5h16l9 9v29H12zM28 5v10h9M18 22l3 12 4-9 4 9 3-12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong>Word 转 PDF</strong></span>
+                <span class="wb-tool-description">预览文档排版，在打印窗口中另存为 PDF。</span>
+                <span class="wb-tool-tags">DOCX · 25 MB 以内</span>
+                <span class="wb-tool-footer"><span id="wb-action-word-pdf">打开工具</span><span aria-hidden="true">→</span></span>
+              </button>
+            </div>
+          </section>
+        </div>
+        <div id="wb-detail" hidden>
+          <header class="wb-detail-header">
+            <button id="wb-back" class="wb-back" type="button"><span aria-hidden="true">←</span> 返回工作台</button>
+            <h2 id="wb-detail-title" tabindex="-1">PDF 转图片</h2>
+            <p id="wb-detail-description">选择 PDF，按需导出页面图片。</p>
+          </header>
+          <div class="wb-layout">
+            <form id="wb-form" class="wb-card">
+              <fieldset id="wb-settings">
+                <legend><span class="wb-step">01</span> 导入与设置</legend>
+                <label class="wb-drop" id="wb-drop"><span class="wb-drop-icon" aria-hidden="true">＋</span><strong>点击选择，或拖入文件</strong><span id="wb-file-hint">PDF 文件，最大 100 MB</span><input id="wb-files" aria-describedby="wb-file-hint wb-file-info" type="file" accept=".pdf,application/pdf" aria-label="选择待处理文件" /></label>
+                <p class="wb-file-info" id="wb-file-info">尚未选择文件</p>
+                <div id="wb-pdf-options" class="wb-options">
+                  <label>转换页码<input id="wb-pages" type="text" placeholder="留空转换全部，或填写 1-3,5" maxlength="1000" /><small>每批最多 200 页，按页码顺序导出。</small></label>
+                  <div class="wb-option-row"><label>清晰度<select id="wb-dpi"><option value="96">标准 · 96 DPI</option><option value="150" selected>清晰 · 150 DPI</option><option value="300">高清 · 300 DPI</option></select></label><label>输出格式<select id="wb-pdf-format"><option value="image/jpeg">JPG · 文件较小</option><option value="image/png">PNG · 无损编码</option></select></label></div>
+                </div>
+                <div id="wb-pdf-compress-options" class="wb-options" hidden>
+                  <label>压缩强度<select id="wb-pdf-compression"><option value="small">优先小文件 · 96 DPI / 55% 质量</option><option value="balanced" selected>均衡 · 120 DPI / 70% 质量</option><option value="clear">优先清晰 · 150 DPI / 85% 质量</option></select></label>
+                  <p class="wb-compression-notice">图片化压缩，适合扫描件。压缩版文字将无法复制或搜索，交互链接、表单、书签、附件和数字签名不保留；已填写内容是否完整请下载后检查。加密 PDF 需先输入密码，压缩版不再加密。请保留原件。</p>
+                  <p class="wb-note">保留全部页及显示尺寸，最多 200 页。不保证文件一定变小；未缩小时保留原文件供下载，可调整强度重试。</p>
+                </div>
+                <div id="wb-pdf-password-options" class="wb-options"><label>PDF 密码（如有）<input id="wb-password" type="password" autocomplete="off" placeholder="仅用于本次打开文件" /></label></div>
+                <div id="wb-image-options" class="wb-options" hidden>
+                  <div class="wb-option-row"><label>输出格式<select id="wb-image-format"><option value="image/jpeg">JPG</option><option value="image/webp">WebP</option><option value="image/png">PNG</option></select></label><label>最长边<select id="wb-max-edge"><option value="8192">保留尺寸（安全范围内）</option><option value="2560">最多 2560 px</option><option value="1920">最多 1920 px</option><option value="1280">最多 1280 px</option><option value="800">最多 800 px</option></select></label></div>
+                  <label>图片质量 <output id="wb-quality-value" for="wb-quality">80%</output><input id="wb-quality" type="range" min="10" max="100" value="80" /></label>
+                  <p class="wb-note" id="wb-format-hint">JPG / WebP 为有损压缩。JPG 会把透明背景变为白色；压缩后不一定更小。</p>
+                </div>
+                <div id="wb-image-pdf-options" class="wb-options" hidden>
+                  <div class="wb-option-row"><label>页面尺寸<select id="wb-pdf-page-size"><option value="a4">A4 纵向</option><option value="a4-landscape">A4 横向</option><option value="image">适应图片比例</option></select></label><label>图片质量<select id="wb-pdf-image-quality"><option value="0.8">较小文件 · 80%</option><option value="0.9" selected>清晰 · 90%</option><option value="1">高质量 · 100%</option></select></label></div>
+                  <p class="wb-note">每张图片一页，按下方顺序合并。A4 页面等比例居中，四周至少留白约 8.5 mm；适应图片比例时无留白。图片以 JPG 编码，透明底转白，不含可搜索文字。重选文件会替换整批。</p>
+                  <ol id="wb-image-order" class="wb-image-order" aria-label="PDF 图片顺序"></ol>
+                </div>
+                <div id="wb-word-options" class="wb-options" hidden>
+                  <p class="wb-note">支持普通 .docx，每次一个、最大 25 MB。旧版 .doc 请先在 Word / WPS 中另存为 .docx；不支持加密文档、宏和嵌入对象。</p>
+                  <p class="wb-compression-notice">先生成预览，再点击「导出 PDF」，在打印窗口中选择「另存为 PDF」。请关闭页眉和页脚，检查全部页的文字、图片和分页；复杂表格、公式、文本框、字体、修订或页眉页脚可能与 Word 不同。要求精确排版时，请使用 Word / WPS 的导出功能。</p>
+                </div>
+                <button class="save-button" id="wb-start" type="submit">开始转换</button>
+              </fieldset>
+              <div class="wb-progress">
+                <div>
+                  <p id="wb-status" data-tone="idle" role="status" aria-live="polite" aria-atomic="true">选择文件后即可开始。</p>
+                  <button id="wb-cancel" class="ghost-button" type="button" hidden>取消处理</button>
+                </div>
+                <progress id="wb-progress" value="0" max="1" aria-label="处理进度" hidden></progress>
+              </div>
+              <p class="wb-note" id="wb-resource-note">文件与结果仅留在当前页面内存中，刷新或关闭后清除。每张输出最多 1600 万像素、最长边 8192 px，超过时等比例缩小。单批结果最多 160 MB。</p>
+            </form>
+            <section class="wb-card wb-results" aria-labelledby="wb-results-title">
+              <div class="wb-results-heading"><h3 id="wb-results-title"><span class="wb-step">02</span> 预览与下载</h3><button id="wb-clear" class="ghost-button" type="button" disabled>清空</button></div>
+              <div id="wb-empty" class="wb-empty">
+                <strong id="wb-empty-title">等待转换</strong>
+                <p id="wb-empty-note">转换后可逐页预览，单独下载图片或打包下载。</p>
+              </div>
+              <div id="wb-preview" hidden>
+                <div class="wb-preview-grid">
+                  <figure id="wb-original-wrap" hidden><figcaption>原图</figcaption><img id="wb-original" alt="所选原图预览" /></figure>
+                  <figure>
+                    <figcaption id="wb-preview-label">处理后</figcaption>
+                    <button id="wb-enlarge" type="button" aria-haspopup="dialog" aria-describedby="wb-preview-label">
+                      <img id="wb-output" alt="所选处理结果预览" /><span>放大查看</span>
+                    </button>
+                  </figure>
+                </div>
+                <p id="wb-preview-info" class="wb-note"></p>
+              </div>
+              <div id="wb-word-preview" hidden></div>
+              <ul id="wb-result-list" class="wb-result-list" aria-label="处理结果"></ul>
+              <ul id="wb-errors" class="wb-errors" aria-label="处理失败的文件"></ul>
+              <div class="wb-download-bar"><span id="wb-total">暂无结果</span><button id="wb-word-print" class="save-button" type="button" hidden disabled>导出 PDF</button><button id="wb-zip" class="save-button" type="button" disabled>打包下载 ZIP</button></div>
+              <p id="wb-download-status" class="wb-note" role="status"></p>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="release-history-view" id="view-updates" aria-labelledby="release-history-title" hidden>
+        <header class="release-history-intro">
+          <div><p class="eyebrow">RELEASE NOTES</p><h2 id="release-history-title">更新日志</h2></div>
+          <span class="release-installed" id="release-current-version"></span>
+        </header>
+        <section class="release-highlights" aria-labelledby="release-highlights-title">
+          <header>
+            <h3 id="release-highlights-title" tabindex="-1">重点功能与适配进度</h3>
+            <button type="button" class="release-jump" data-release-version="">最新日志 <span aria-hidden="true">↓</span></button>
+          </header>
+          <ul id="release-highlight-list"></ul>
+        </section>
+        <details class="release-version-guide">
+          <summary id="release-version-guide-title">版本号 X.Y.Z 如何增长</summary>
+          <ul>
+            <li><strong>X · 主版本</strong>：不兼容的大改版时加 1，例如旧资料无法直接迁移或产品定位改变；Y、Z 归零。</li>
+            <li><strong>Y · 次版本</strong>：新增功能且兼容原有资料和用法时加 1；Z 归零。</li>
+            <li><strong>Z · 修订号</strong>：仅修复问题、调整文案或样式、优化性能时加 1。</li>
+          </ul>
+          <p>例如：1.27.0 → 1.27.1 是修订，1.27.1 → 1.28.0 是新增功能，1.28.0 → 2.0.0 是不兼容的大改版。</p>
+        </details>
+        <div class="release-history-list" id="release-history-list"></div>
+      </section>
+
+      <div class="about-view" id="view-about" hidden>
+        <div class="about-page">
+          <section class="about-hero" id="about-top" aria-labelledby="about-title">
+            <canvas class="about-canvas" id="about-canvas" aria-hidden="true"></canvas>
+            <div class="about-hero-body">
+              <div class="about-hero-copy">
+                <span class="about-index">01 / INTRODUCTION</span>
+                <h2 id="about-title">让每一次投递，<br/><em>都成为通往理想 Offer 的一场远征。</em></h2>
+                <p>OfferRich 把简历资料、网页识别与投递节奏，收束成一条清晰而坚定的路径。少一点重复操作，多一点专注，把每一次机会都交到自己手中。</p>
+              </div>
+              <div class="about-hero-figure" aria-hidden="true">
+                <span class="about-float-tag float-tag-blue" data-depth="26">页面识别</span>
+                <span class="about-float-tag float-tag-gold" data-depth="34">投递记录</span>
+                <span class="about-float-tag float-tag-mint" data-depth="40">顺序填写</span>
+                <span class="about-float-tag float-tag-rose" data-depth="30">逐项确认</span>
+                <span class="about-float-tag float-tag-indigo" data-depth="36">本地存储</span>
+                <span class="about-float-tag float-tag-small" data-depth="48">PROFILE</span>
+                <span class="about-float-blur float-blur-blue" data-depth="18"></span><span class="about-float-blur float-blur-gold" data-depth="24"></span><span class="about-float-blur float-blur-mint" data-depth="21"></span><span class="about-float-blur float-blur-soft" data-depth="15"></span>
+              </div>
+            </div>
+            <div class="about-signal-row" aria-label="OfferRich 核心特点">
+              <span><b>01</b>本地优先</span><span><b>02</b>顺序识别</span><span><b>03</b>逐项确认</span><span class="about-signal-end">OFFERRICH / 2026</span>
+            </div>
+          </section>
+        </div>
+
+        <aside class="about-support-dock" id="about-support" aria-label="意见反馈">
+          <div class="about-dock-label"><span>意见反馈</span><i aria-hidden="true"></i></div>
+          <div class="about-dock-body">
+            <p>请用虚构资料描述问题。请勿粘贴真实简历、登录信息、飞书链接或密钥。</p>
+            <a class="about-dock-link" href="https://github.com/mikexinhuanxi/OfferRich/issues" target="_blank" rel="noopener noreferrer"><span>查看 GitHub Issues</span><b aria-hidden="true">↗</b></a>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <button class="back-to-top" id="back-to-top" type="button" aria-label="一键返回顶部" hidden><span aria-hidden="true">↑</span>返回顶部</button>
+
+    <dialog id="wb-viewer" class="app-dialog" aria-labelledby="wb-viewer-title">
+      <header class="dialog-head">
+        <h3 id="wb-viewer-title">结果预览</h3>
+        <button type="button" class="dialog-close" data-dialog-close aria-label="关闭放大预览">×</button>
+      </header>
+      <div class="dialog-body" id="wb-viewport" tabindex="0" role="region" aria-label="放大预览，可滚动查看">
+        <img id="wb-full-image" alt="当前处理结果" />
+      </div>
+      <footer class="dialog-actions">
+        <button type="button" class="ghost-button" id="wb-zoom" autofocus>原始大小</button>
+        <div id="wb-switch">
+          <button type="button" class="ghost-button" id="wb-prev" aria-label="上一个结果">←</button>
+          <span id="wb-counter" role="status" aria-atomic="true"></span>
+          <button type="button" class="ghost-button" id="wb-next" aria-label="下一个结果">→</button>
+        </div>
+      </footer>
+    </dialog>
+
+    <dialog id="work-mailbox-dialog" class="app-dialog" aria-labelledby="work-mailbox-title" aria-describedby="work-mailbox-hint">
+      <header class="dialog-head">
+        <h3 id="work-mailbox-title">设置工作邮箱</h3>
+        <button class="dialog-close" type="button" data-dialog-close aria-label="关闭工作邮箱设置">×</button>
+      </header>
+      <form id="work-mailbox-form" novalidate>
+        <div class="dialog-body">
+          <label>工作邮箱地址<input id="work-mailbox-email" type="email" autocomplete="email" placeholder="例如：name@qq.com" autofocus required /></label>
+          <label>网页邮箱链接<input id="work-mailbox-url" type="url" placeholder="常见邮箱可留空，自动识别" /></label>
+          <p id="work-mailbox-hint" class="dialog-hint">企业或学校邮箱请填写完整的登录网址。保存后可从投递记录页一键打开。</p>
+        </div>
+        <footer class="dialog-actions">
+          <p id="work-mailbox-message" class="bookmarks-message" role="status" aria-atomic="true"></p>
+          <button id="work-mailbox-cancel" class="ghost-button" type="button" data-dialog-close>取消</button>
+          <button id="work-mailbox-save" class="save-button" type="submit">保存并打开</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="resume-modal" class="app-dialog" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-hint">
+      <header class="dialog-head">
+        <h3 id="resume-modal-title">新建简历</h3>
+        <button class="dialog-close" type="button" data-dialog-close aria-label="关闭简历命名">×</button>
+      </header>
+      <form id="resume-name-form" novalidate>
+        <div class="dialog-body">
+          <label for="resume-name-input"><span>简历名称</span><input id="resume-name-input" name="resumeName" type="text" maxlength="40" autocomplete="off" placeholder="例如：前端工程师 · 校招版" autofocus required /></label>
+          <p class="dialog-hint" id="resume-modal-hint"></p>
+        </div>
+        <footer class="dialog-actions">
+          <p class="bookmarks-message" id="resume-modal-message" role="status" aria-atomic="true"></p>
+          <button class="ghost-button" type="button" data-dialog-close>取消</button>
+          <button class="save-button" id="resume-modal-submit" type="submit">创建并切换</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" class="app-dialog" aria-labelledby="delete-title" aria-describedby="delete-detail">
+      <header class="dialog-head">
+        <h3 id="delete-title">确认删除</h3>
+        <button class="dialog-close" type="button" data-dialog-close aria-label="关闭删除确认">×</button>
+      </header>
+      <form method="dialog">
+        <div class="dialog-body"><p id="delete-detail"></p></div>
+        <footer class="dialog-actions">
+          <button class="ghost-button" type="button" data-dialog-close autofocus>取消</button>
+          <button class="danger-button" type="submit" value="delete">确认删除</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="update-log-modal" class="app-dialog update-log-card" aria-labelledby="update-log-title" aria-describedby="update-log-summary">
+      <header class="dialog-head">
+        <h2 id="update-log-title">更新日志</h2>
+        <button class="dialog-close" type="button" data-dialog-close aria-label="关闭更新日志">×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="update-log-meta"><span class="update-log-version" id="update-log-version"></span><span id="update-log-date"></span></div>
+        <p class="update-log-summary" id="update-log-summary"></p>
+        <ul class="update-log-list" id="update-log-list"></ul>
+      </div>
+      <footer class="dialog-actions">
+        <button class="ghost-button" type="button" id="update-log-highlights">查看重点功能</button>
+        <button class="save-button" type="button" data-dialog-close autofocus>知道了</button>
+      </footer>
+    </dialog>
+
+    <script defer src="./update-log.js"></script>
+    <script defer src="./attachment-schema.js"></script>
+    <script defer src="./resume-schema.js"></script>
+    <script defer src="./resume-library.js"></script>
+    <script defer src="./company-bookmarks.js"></script>
+    <script defer src="./interview-flow.js"></script>
+    <script defer src="./bookmark-notes.js"></script>
+    <script defer src="./ai-permissions.js"></script>
+    <script defer src="./about-effects.js"></script>
+    <script defer src="./message-protocol.js"></script>
+    <script defer src="./floating-ball-settings.js"></script>
+    <script defer src="./page-shell.js"></script>
+    <script defer src="./app.js"></script>
+    <script src="./workbench-word-core.js"></script>
+    <script type="module" src="./workbench.js"></script>
+  </body>
+</html>

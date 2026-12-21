@@ -1,0 +1,23 @@
+{
+  "name": "offerrich",
+  "version": "1.48.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check interview-flow.js && node --check bookmark-notes.js && node --check qr-core.js && node --check qr-background.js && node --check qr-permission.js && node --check content/qr-drop.js && node --check vendor/jsqr/jsQR.js && node --check workbench-core.js && node --check workbench-pdf-cmaps.js && node --check workbench-pdf.js && node --check workbench-word-core.js && node --check workbench-word.js && node --check workbench-word-preview.js && node --check workbench.js && node --check feishu-core.js && node --check feishu-vault.js && node --check feishu-service.js && node --check feishu-jobs.js && node --check feishu-background.js && node --check feishu-check.js && node --check feishu-share-setup.js && node --check feishu-comparison.js && node --check feishu-ui.js && node --check feishu-personal.js && node --check feishu-template-create.js && node --check feishu-setup.js && node --check feishu-personal-ui.js && node --check login-vault.js && node --check login-background.js && node --check login-accounts.js && node --check login-entry.js && node --check content/login-autofill.js && node --check content/floating-ball.js && node --check floating-ball-settings.js && node --check message-protocol.js && node --check attachment-schema.js && node --check resume-schema.js && node --check resume-library.js && node --check company-bookmarks.js && node --check ai-permissions.js && node --check jev-mapping.js && node --check update-log.js && node --check about-effects.js && node --check page-shell.js && node --check app.js && node --check background.js && node --check popup/popup.js && node --check popup/unsupported.js && node --check content/page-dom.js && node --check content/task-planner.js && node --check content/site-mappings.js && node --check content/recruitment-systems.js && node --check content/control-adapters.js && node --check content/matcher.js && node --check content/content.js && node --check content/floating-ui.js && node --check server/ai-proxy.js && node --check scripts/pack-pdf-cmaps.mjs && node --check scripts/build.mjs && node --check scripts/verify-build.mjs",
+    "ai-proxy": "node server/ai-proxy.js",
+    "test": "node --test",
+    "build": "node scripts/build.mjs",
+    "verify:build": "node scripts/verify-build.mjs",
+    "package": "npm run check && npm test && npm run build && npm run verify:build"
+  },
+  "devDependencies": {
+    "@gfx/zopfli": "1.0.15",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "GPL-3.0-only"
+}

@@ -1,0 +1,79 @@
+:root { color: var(--text); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* 工具栏弹窗按内容测量首屏宽度，避免用初始视口反过来限制内容。 */
+body { margin: 0; width: 372px; background: var(--bg); }
+button, select, input { font: inherit; }
+.popup { padding: 18px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.eyebrow { margin: 0 0 3px; color: var(--primary); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+h1 { margin: 0; font-size: 21px; }
+.icon-button { padding: 8px 11px; color: var(--primary); background: #eef2ff; border: 0; border-radius: var(--control-radius); cursor: pointer; font-weight: 700; }
+.status-card, .settings { padding: 14px; background: #fff; border: 1px solid var(--line); border-radius: var(--card-radius); }
+.status-line { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.status-line strong { font-size: 14px; }
+#progress-text { color: var(--muted); font-size: 12px; }
+.status-dot { width: 9px; height: 9px; background: #98a2b3; border-radius: 50%; }
+.status-dot.running { background: var(--primary); box-shadow: 0 0 0 4px #e9edff; }
+.status-dot.paused { background: #e9a23b; }
+.status-dot.reviewing { background: #e6a23c; box-shadow: 0 0 0 4px #fff4d9; }
+.status-dot.completed { background: var(--success); }
+.status-dot.stopped { background: var(--danger); }
+.progress { height: 7px; margin: 12px 0 10px; overflow: hidden; background: #edf0f5; border-radius: 999px; }
+.progress span { display: block; width: 0; height: 100%; background: var(--primary); border-radius: inherit; transition: width .25s; }
+#current-field { min-height: 38px; margin: 0; color: #475467; font-size: 13px; line-height: 1.45; }
+.result-text { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.settings { display: grid; gap: 12px; margin-top: 10px; }
+.settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #344054; font-size: 13px; }
+.settings select { padding: 6px 8px; background: #fff; border: 1px solid var(--control-line); border-radius: 8px; }
+.check-row { justify-content: flex-start !important; }
+.check-row input { accent-color: var(--primary); }
+.actions { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.actions button { padding: 10px 8px; color: #344054; background: #fff; border: 1px solid var(--control-line); border-radius: var(--control-radius); cursor: pointer; font-weight: 700; }
+.actions .primary { color: #fff; background: var(--primary); border-color: var(--primary); }
+.actions button:disabled { color: #98a2b3; background: #eef1f5; cursor: not-allowed; }
+.message { margin: 11px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.message.error { padding: 10px 12px; color: var(--danger); background: var(--danger-soft); border-radius: var(--control-radius); overflow-wrap: anywhere; }
+.review-card { display: grid; gap: 9px; margin-top: 10px; padding: 14px; background: #fffdf5; border: 1px solid #f0dfba; border-radius: var(--card-radius); }
+.review-card[hidden] { display: none; }
+.review-heading, .review-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-heading strong { color: #875b0b; font-size: 13px; }
+.review-heading span { color: #9b7a3a; font-size: 11px; }
+.review-warning { display: grid; gap: 3px; padding: 9px 10px; color: #6e4a00; background: #fff4cf; border: 1px solid #e8c976; border-radius: var(--control-radius); font-size: 10px; line-height: 1.5; }
+.review-warning strong { color: #754b00; font-size: 11px; }
+.review-warning span { color: #765f2f; }
+.review-card h2 { margin: 0; color: #344054; font-size: 13px; }
+.review-fields { display: grid; gap: 6px; }
+.review-fields div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 6px 8px; background: #fff; border: 1px solid #f2e8cf; border-radius: 8px; }
+.review-fields span, .review-fields strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-fields span { color: #8b7350; font-size: 10px; }
+.review-fields strong { color: #26354f; font-size: 10px; }
+.review-card button { padding: 7px 9px; color: #795e2c; background: #fff; border: 1px solid #e6d4a9; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 700; }
+.review-card button:hover { border-color: #cba85f; background: #fff9e8; }
+.review-card button:disabled { color: #b9aa8b; background: #f7f3e9; border-color: #eadfc8; cursor: not-allowed; }
+.review-continue { width: 100%; color: #fff !important; background: var(--primary) !important; border-color: var(--primary) !important; }
+
+#gate-retry { width: 100%; margin-top: 12px; }
+.actions button:hover:enabled { border-color: var(--primary); }
+.actions .primary:hover:enabled { background: var(--primary-hover); }
+@media (prefers-reduced-motion: reduce) { .progress span { transition: none; } }
+.gate-tip { margin: 0; color: #475467; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.gate-heading { margin: 0 0 7px; color: #172033; font-size: 15px; font-weight: 800; }
+.gate-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 13px; }
+.gate-actions button { padding: 10px 8px; color: #344054; background: #fff; border: 1px solid var(--control-line); border-radius: var(--control-radius); cursor: pointer; font-weight: 700; }
+.gate-actions button:hover { border-color: #9db1f2; color: var(--primary); }
+.gate-actions .primary { color: #fff; background: var(--primary); border-color: var(--primary); }
+.gate-actions .primary:hover { background: var(--primary-hover); color: #fff; }
+
+/* 统一单选下拉箭头的内边距，保留原生选择与键盘操作。 */
+select:not([multiple]):not([size]), select:not([multiple])[size="1"] {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2716%27%20height%3D%2716%27%20viewBox%3D%270%200%2016%2016%27%3E%3Cpath%20d%3D%27m4%206%204%204%204-4%27%20fill%3D%27none%27%20stroke%3D%27%23667085%27%20stroke-width%3D%271.5%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3C%2Fsvg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  padding-right: 40px;
+}
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]), select:not([multiple])[size="1"] { appearance: auto; background-image: none; }
+}

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>授权网页扫码 · OfferRich</title><link rel="stylesheet" href="./ui.css">
+  <link rel="stylesheet" href="qr-permission.css"><script defer src="qr-permission.js"></script></head>
+<body><main>
+  <p>OfferRich</p><h1>授权网页扫码</h1>
+  <p>允许后，从网页小球打开浮窗也能直接扫码，无需每次点击浏览器工具栏图标。</p>
+  <p>浏览器会请求访问所有网站，这是网页截图所需的权限。OfferRich 只在你拖动扫码或拖入图片需要截图时读取当前可见页面，在本机识别，不上传或保存截图。</p>
+  <p>你可以随时在浏览器扩展管理中撤销网站访问权限。不授权也可从电脑拖入图片识别，或点击当前网页的工具栏图标临时授权。</p>
+  <button id="authorize" class="save-button" type="button">允许网页扫码</button>
+  <button id="return" class="ghost-button" type="button">返回原网页</button>
+  <p id="status" role="status" aria-live="polite"></p>
+</main></body></html>

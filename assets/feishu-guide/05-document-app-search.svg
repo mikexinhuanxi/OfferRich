@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 336" width="640" height="336">
+  <title>文档应用 · 添加文档应用</title>
+  <rect width="640" height="336" fill="#fff"/>
+  <g font-family="system-ui, sans-serif">
+    <text x="36" y="47" fill="#345cc0" font-size="21">文档应用</text>
+    <text x="36" y="94" font-size="32" font-weight="700" fill="#172946">添加文档应用</text>
+    <rect x="36" y="122" width="568" height="62" rx="10" fill="#eaf1ff"/>
+    <text x="62" y="162" fill="#224dbb" font-size="26">搜索应用名称</text>
+    <path d="M552 153h24m-10 -10 10 10-10 10" fill="none" stroke="#285ac7" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="36" y="196" width="568" height="62" rx="10" fill="#f4f6fa"/>
+    <text x="62" y="236" fill="#36455f" font-size="26">选择刚发布的应用</text>
+    <text x="36" y="304" fill="#50617a" font-size="22">核对当前账号、组织和应用名称。</text>
+  </g>
+</svg>

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>飞书同步 · OfferRich</title>
+  <link rel="stylesheet" href="./ui.css">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./feishu.css">
+  <script defer src="./page-shell.js"></script>
+</head>
+<body class="personal">
+<header class="topbar" data-tool-header></header>
+<main class="tracker-view tool-page">
+  <header class="page-intro">
+    <div><h2>飞书同步</h2><p>选好表格后，可以直接打开原表，或跟着图解开启双向同步。</p></div>
+    <a href="index.html#bookmarks" class="tracker-export tool-back"><span aria-hidden="true">←</span> 返回投递记录</a>
+  </header>
+  <div id="notice" class="bookmarks-message tool-notice" data-tone="ready" role="status">正在读取连接状态…</div>
+  <div class="tool-panel" id="review" aria-label="待处理的同步问题" role="group" hidden></div>
+  <section class="tool-panel" id="connected" hidden>
+    <div class="tracker-toolbar">
+      <h3>个人多维表格</h3>
+      <div class="actions">
+        <button type="button" id="sync" class="save-button">立即同步</button>
+        <button type="button" id="open-table" class="ghost-button">查看投递专表</button>
+        <button type="button" id="disconnect" class="ghost-button">断开连接</button>
+      </div>
+    </div>
+    <div class="template-card" data-local-template hidden>
+      <div class="template-choice"><strong>另建带日历和仪表盘的求职表</strong></div>
+      <p id="connected-info">无需断开连接。允许访问飞书网站后，会在当前登录账号下新建空表，已有投递仍同步到原表。</p>
+      <div class="template-actions">
+        <button type="button" id="create-connected" class="ghost-button" aria-describedby="connected-info">一键创建求职表</button>
+        <button type="button" id="cancel-connected" class="guide-link" hidden>停止等待</button>
+        <a id="open-connected-copy" class="guide-link" target="_blank" rel="noopener noreferrer" hidden>查看新表 ↗</a>
+      </div>
+      <p id="connected-creation" role="status" hidden></p>
+      <details class="guide-help" id="connected-help">
+        <summary>如何换表或手动导入？</summary>
+        <p>仅在决定换表时，先同步并核对本机记录，再断开旧连接。本页会填入刚创建的链接，确认后才会连接。原表保留，额外字段和日程不会迁移。</p>
+        <p>也可以<a data-template-download download="OfferRich 求职管理.base">下载空模板</a>，在<a href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选「导入 Excel/在线表格 → 上传文件」。</p>
+      </details>
+    </div>
+  </section>
+  <section class="tool-panel" id="setup" hidden>
+    <form id="connect-form" class="tool-fields" autocomplete="off" novalidate>
+      <div class="guide-top">
+        <span id="guide-step" role="status"></span>
+        <progress id="guide-progress" max="6" value="1" aria-label="飞书设置进度"></progress>
+        <button id="guide-fast" type="button" class="guide-link">已准备好，直接填写</button>
+      </div>
+      <div id="guide-screens">
+        <section id="guide-base">
+          <h3 tabindex="-1">先选一张个人多维表格</h3>
+          <div class="template-card" data-local-template hidden>
+            <div class="template-choice">
+              <span>
+                <strong>新建 OfferRich 求职表</strong>
+                <span id="template-description">自带收录日历、阶段看板和「求职总览」仪表盘。在飞书安排面试和笔试，日程就会显示在仪表盘上。</span>
+              </span>
+              <svg class="template-icon" aria-hidden="true" viewBox="0 0 100 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <rect x="2" y="7" width="52" height="44" rx="7"/><path d="M2 20h52M15 3v9M41 3v9"/>
+                <path d="M12 29h6m8 0h5m8 0h5M12 39h6m8 0h5" stroke-width="5"/>
+                <path d="M66 47V32m13 15V19m13 28V9" stroke-width="8"/>
+              </svg>
+            </div>
+            <div class="template-actions">
+              <button id="create-template" type="button" class="save-button" aria-describedby="creation-info">一键创建求职表</button>
+              <button id="cancel-template" type="button" class="guide-link" hidden>停止等待</button>
+              <a id="open-template-copy" class="guide-link" target="_blank" rel="noopener noreferrer" hidden>查看新表 ↗</a>
+            </div>
+            <p class="guide-note" id="creation-info">允许访问飞书网站后，插件会在当前登录账号下导入空模板并填入链接。不会开启同步或上传本机记录。</p>
+            <p id="template-creation" role="status" hidden></p>
+            <details id="manual-template" class="guide-help">
+              <summary>改用手动导入</summary>
+              <ol class="guide-directions">
+                <li><a id="download-template" data-template-download download="OfferRich 求职管理.base">下载空模板 .base</a>，到<a id="import-template" href="https://www.feishu.cn/base" target="_blank" rel="noopener noreferrer">飞书主页 ↗</a>选择「导入 Excel/在线表格 → 上传文件」。</li>
+                <li>选择 <b>OfferRich 求职管理.base</b>，存到个人空间。打开新表，把链接粘贴到下方。</li>
+              </ol>
+            </details>
+          </div>
+          <div class="guide-inputs">
+            <label for="target">个人多维表格链接</label>
+            <p class="guide-instruction guide-note">开源版不附带求职模板。可粘贴已有表格的分享链接，也可<a href="https://www.feishu.cn/product/base" target="_blank" rel="noopener noreferrer">新建普通空白表 ↗</a>。无需公开分享。</p>
+            <div class="guide-entry"><input id="target" required type="text" inputmode="url" aria-describedby="sync-target-hint guide-feedback" placeholder="粘贴表格链接或带标题的分享文字" spellcheck="false" maxlength="8192"><button type="button" class="ghost-button" data-paste="target">粘贴链接</button></div>
+            <label class="checkbox template-mode" for="use-template"><input type="checkbox" id="use-template" aria-describedby="template-details">使用已导入的求职模板</label>
+            <p class="guide-note" id="template-details" hidden>连接时会检查模板的两张表。使用普通表时请取消勾选。</p>
+            <p class="muted" id="sync-target-hint"></p>
+          </div>
+          <div class="guide-direct guide-instruction">
+            <button id="paste-open" type="button" class="guide-link" hidden>粘贴并打开，不同步</button>
+            <button id="embed-submit" type="button" class="guide-link">只打开原表，不同步</button>
+            <button id="embed-remove" type="button" class="guide-link" hidden>移除已保存的链接</button>
+          </div>
+        </section>
+        <section id="guide-create" hidden>
+          <h3 tabindex="-1">给自己建一个飞书应用</h3>
+          <p>让插件通过这个应用同步你选的表格。只需设置一次，不用买域名或搭服务器。</p>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>点下方按钮，用存放投递表的飞书账号登录。</li>
+                <li>点「创建企业自建应用」。照示例填写，图标选自己喜欢的。</li>
+                <li>点「创建」。保留飞书页面，回到这里点「建好了，下一步」。</li>
+              </ol>
+              <a class="guide-launch" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">去飞书创建应用 ↗</a>
+            </div>
+            <aside class="guide-sample">
+              <strong>可以照着填</strong>
+              <div class="guide-example"><div><small>应用名称</small><span id="sample-name">我的投递记录</span></div><button type="button" class="ghost-button" data-copy="sample-name">复制名称</button></div>
+              <div class="guide-example"><div><small>应用描述</small><span id="sample-desc">同步我自己的求职投递记录</span></div><button type="button" class="ghost-button" data-copy="sample-desc">复制描述</button></div>
+            </aside>
+          </div>
+          <details class="guide-help"><summary>没看到「创建企业自建应用」？</summary><p>先确认已进入开发者后台，右上角是正确的组织。若组织限制了创建应用，请让管理员帮忙开通创建权限。暂时只想用表格，可以回到第 1 步点「只打开原表，不同步」。</p></details>
+        </section>
+        <section id="guide-app" hidden>
+          <h3 tabindex="-1">把飞书里的两项内容复制回来</h3>
+          <p class="guide-instruction">在飞书左边点「凭证与基础信息」。先点 App ID 右边的复制图标，回来点「粘贴编号」。再用同样的方法粘贴密钥。</p>
+          <div class="guide-pair">
+            <div class="guide-inputs">
+              <label for="app-id">应用编号（App ID）</label><div class="guide-entry"><input id="app-id" required placeholder="粘贴以 cli_ 开头的编号" maxlength="300" spellcheck="false" autocomplete="off"><button type="button" class="ghost-button" data-paste="app-id">粘贴编号</button></div>
+              <label for="secret">应用密钥（App Secret）</label><div class="guide-entry"><input id="secret" required type="password" autocomplete="new-password" placeholder="粘贴密钥，内容会隐藏" maxlength="512" spellcheck="false"><button type="button" class="ghost-button" data-paste="secret">粘贴密钥</button></div>
+              <p class="guide-security">密钥和密码一样重要。请勿发给别人，也不要用岗位共享的应用。连接成功后凭证只在本机加密保存。</p>
+            </div>
+            <figure class="guide-illustration"><button type="button" class="shot-preview"><img loading="lazy" src="assets/feishu-guide/01-app-credentials.svg" alt="在凭证与基础信息里找 App ID 和 App Secret"></button><figcaption>点图放大，请妥善保管应用凭证</figcaption></figure>
+          </div>
+        </section>
+        <section id="guide-permission" hidden>
+          <h3 tabindex="-1">允许应用读写多维表格</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>点下方按钮，进入刚建应用的「权限管理」。</li>
+                <li>选「开通权限」，在「应用身份」里搜索 <code id="sample-scope">bitable:app</code>。<button type="button" class="guide-link" data-copy="sample-scope">复制关键词</button></li>
+                <li>勾选「查看、评论、编辑和管理多维表格」，点「确认开通」。</li>
+              </ol>
+              <a id="guide-auth-link" class="guide-launch" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">去飞书开通权限 ↗</a>
+              <div id="wiki-permission" hidden>
+                <strong>知识库表格还需要一项只读权限</strong>
+                <p>再开通「查看知识空间节点信息」，让插件能找到这张表。搜索 <code id="sample-wiki">wiki:node:read</code> <button type="button" class="guide-link" data-copy="sample-wiki">复制关键词</button></p>
+                <a id="guide-wiki-link" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">去开通知识库读取权限 ↗</a>
+              </div>
+            </div>
+            <figure class="guide-illustration"><button type="button" class="shot-preview"><img loading="lazy" src="assets/feishu-guide/02-required-permission.svg" alt="在权限管理里核对多维表格权限 bitable:app"></button><figcaption>找到 bitable:app 这一行，点图可放大</figcaption></figure>
+          </div>
+          <details id="permission-help" class="guide-help"><summary>找不到这项权限？可以复制配置导入</summary>
+            <p>在飞书「权限管理」点「批量处理 → 批量导入/导出权限」，粘贴下面的配置并导入。</p>
+            <button type="button" id="copy-permissions" class="ghost-button">复制权限配置</button>
+            <span role="status" id="copy-result"></span>
+            <textarea id="permissions-json" rows="4" readonly aria-label="飞书多维表格权限配置" spellcheck="false"></textarea>
+            <div class="guide-shots">
+              <button type="button" class="shot-preview"><img loading="lazy" src="assets/feishu-guide/08-permission-import-menu.svg" alt="第一步，点批量处理，再选导入权限"></button>
+              <button type="button" class="shot-preview"><img loading="lazy" src="assets/feishu-guide/09-permission-import-dialog.svg" alt="第二步，粘贴权限配置并确认导入"></button>
+            </div>
+          </details>
+        </section>
+        <section id="guide-publish" hidden>
+          <h3 tabindex="-1">发布应用，让刚才的权限生效</h3>
+          <p>这里只是启用自己的应用，不用上架飞书应用商店。</p>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>在飞书应用左侧点「版本管理与发布 → 创建版本」。</li>
+                <li>首次版本号填 <strong>1.0.0</strong>，可用范围只选自己。更新说明可填「<span id="sample-version">同步我的投递记录</span>」。<button type="button" class="guide-link" data-copy="sample-version">复制说明</button></li>
+                <li>保存并申请发布。看到「已启用」和「当前修改均已发布」再继续。</li>
+              </ol>
+              <p class="guide-note">如果显示「审核中」，请等管理员通过。已有版本时，按飞书提示使用更高的版本号。</p>
+            </div>
+            <figure class="guide-illustration"><button type="button" class="shot-preview"><img loading="lazy" src="assets/feishu-guide/03-app-published.svg" alt="确认应用已启用，当前修改均已发布"></button><figcaption>点图放大，核对发布状态</figcaption></figure>
+          </div>
+        </section>
+        <section id="guide-add" hidden>
+          <h3 tabindex="-1">把刚建的应用加到表格里</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>打开刚才的表，点右上角「··· → 更多 → 添加文档应用」。</li>
+                <li>搜索你起的应用名称，例如「我的投递记录」，选中它。<button type="button" class="guide-link" data-copy="sample-name">复制示例名称</button></li>
+                <li>点应用旁的「可编辑」，改为「可管理」。如果已经添加过，在应用列表里修改即可。</li>
+              </ol>
+              <button id="guide-open-base" class="ghost-button" type="button">在这里打开这张表</button>
+              <p class="guide-note">「可管理」能创建数据表，也能管理协作者。只给个人专用表授权。若这里无法登录，请回到飞书里操作。</p>
+            </div>
+            <div class="guide-illustration">
+              <button type="button" class="shot-preview"><img id="guide-add-shot" loading="lazy" src="assets/feishu-guide/04-document-app-menu.svg" alt="从右上角菜单找到添加文档应用"></button>
+              <div class="guide-images"><button type="button" data-example="0" aria-pressed="true">1 找菜单</button><button type="button" data-example="1" aria-pressed="false">2 搜应用</button><button type="button" data-example="2" aria-pressed="false">3 可管理</button></div>
+            </div>
+          </div>
+          <details class="guide-help"><summary>搜不到应用或还是没有权限？</summary><p>先核对你创建应用和这张表用的是同一飞书账号、同一组织。再回到第 5 步确认应用已经发布，且可用范围包含你自己。表格开启了高级权限时，也要确认应用能读写对应数据表、字段和记录。</p></details>
+        </section>
+        <section id="guide-confirm" hidden>
+          <h3 tabindex="-1">能读到表格了，请确认同步范围</h3>
+          <p class="guide-instruction">检查没有上传或修改投递记录。请核对表名，确认这张表只有你能访问。</p>
+          <div class="guide-review">
+            <div><small>飞书表格</small><strong id="check-name"></strong></div>
+            <div><small>本机投递记录</small><strong id="check-count"></strong></div>
+          </div>
+          <p id="check-action"></p>
+          <div id="template-review" class="guide-sample" hidden>
+            <strong>已核对两张表的名称和投递表字段</strong>
+            <p>「收录日历」按首次保存时间展示岗位。面试和笔试请在飞书的「OfferRich 面试与笔试」表中安排，日程会显示在「求职总览」。插件只同步投递表。</p>
+            <a id="template-open" target="_blank" rel="noopener noreferrer">核对我的飞书副本 ↗</a>
+          </div>
+          <p class="sync-consent">点「确认并开启同步」后才会同步全部投递，包括收藏、已结束、已归档和 Offer。分组、备注、图片、面试资料和简历留在本机。</p>
+          <details class="guide-help"><summary>会互相更新哪些内容？</summary>
+            <p>公司、岗位、地点、阶段、记录状态、投递类型、企业类型、收录时间、投递链接和记录标识。飞书专表里新增的职位也会回到本机。两边改了同一项时，由你选择保留哪一边。</p>
+          </details>
+          <p class="guide-security" id="check-sharing" hidden>你还开启了岗位共享，从飞书导入的公司会按原有共享规则参与比较。</p>
+        </section>
+      </div>
+      <div id="guide-feedback" role="status" hidden></div>
+      <div class="guide-buttons">
+        <button id="guide-back" class="ghost-button" type="button">上一步</button>
+        <button id="guide-fix" class="ghost-button" type="button" hidden></button>
+        <span id="guide-action-hint">飞书会在另一页打开，操作后回到这里。</span>
+        <button id="guide-next" class="save-button" type="submit">下一步</button>
+        <button id="guide-connect" class="save-button" type="button" hidden>确认并开启同步</button>
+      </div>
+    </form>
+  </section>
+  <section id="sync-guide" class="tool-panel" hidden>
+    <h3>OfferRich 个人投递记录</h3>
+    <p class="muted">开启后，插件自动推送保存的改动。返回看板时核对一次，浏览器运行期间约每 5 分钟核对一次。原表编辑需要有权限的飞书账号。</p>
+    <p class="muted">每轮投递单独一行。同一岗位再次投递时，请从插件新增。飞书新增其他岗位时填公司名称即可，默认已收藏、进行中。记录标识由插件填写，可隐藏，请勿修改。</p>
+    <div class="personal-columns" id="columns"></div>
+    <p class="muted">收录时间指首次保存时间。链接只保留常见岗位标识参数。备注、图片、面试详情、分组、简历和附件不上传。</p>
+    <p class="muted">如果已有兼容的求职模板，可切换「收录日历」「阶段看板」「已获 Offer」。左侧「求职总览」显示统计和日历，请在「OfferRich 面试与笔试」填写日程名称、环节和起止时间。</p>
+    <p class="muted">两边修改同一字段时，在这里选择保留哪边。删除仅影响当前一端，需要两边都隐藏时可将记录状态改为「已归档」。</p>
+  </section>
+</main>
+<dialog id="guide-preview" class="image-preview" aria-labelledby="guide-preview-title">
+  <div class="preview-shell">
+    <header class="preview-heading"><h2 id="guide-preview-title">操作示例</h2><button id="guide-close" type="button" class="ghost-button" autofocus>返回设置</button></header>
+    <div id="guide-preview-body" class="preview-image-area"></div>
+  </div>
+</dialog>
+<script src="message-protocol.js"></script>
+<script src="company-bookmarks.js"></script>
+<script src="feishu-core.js"></script>
+<script src="feishu-personal.js"></script>
+<script src="feishu-check.js"></script>
+<script src="feishu-template-create.js"></script>
+<script src="feishu-setup.js"></script>
+<script src="feishu-personal-ui.js"></script>
+</body>
+</html>

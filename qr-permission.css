@@ -1,0 +1,9 @@
+* { box-sizing: border-box; }
+body { margin: 0; padding: 48px 16px; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.75; }
+main { max-width: 680px; margin: auto; padding: var(--card-inset); background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); box-shadow: var(--panel-shadow); }
+main > p:first-child { margin: 0; color: var(--primary); font-size: 14px; font-weight: 700; }
+h1 { margin: 4px 0 16px; font-size: 24px; }
+button { margin: 8px 8px 0 0; }
+button:disabled { cursor: wait; }
+#status { margin: 14px 0 0; color: var(--secondary); font-size: 14px; }
+#status:empty { margin: 0; }

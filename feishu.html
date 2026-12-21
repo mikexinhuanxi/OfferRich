@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>岗位共享 · OfferRich</title>
+  <link rel="stylesheet" href="./ui.css">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./feishu.css">
+  <script defer src="./page-shell.js"></script>
+</head>
+<body class="sharing">
+<header class="topbar" data-tool-header></header>
+<main class="tracker-view tool-page">
+  <header class="page-intro">
+    <div><h2>岗位共享</h2>
+      <p id="share-intro">和好友对比公司清单，发现自己还没记录的公司。仅共享公司名和同步所需信息，不共享岗位、简历和备注。</p>
+      <p id="connection-status" hidden><span id="sync-state" role="status"></span><span id="freshness"></span></p>
+    </div>
+    <a href="index.html#bookmarks" class="tracker-export tool-back"><span aria-hidden="true">←</span> 返回投递记录</a>
+    <div id="share-actions" class="actions" hidden>
+      <button id="share-settings" class="ghost-button" type="button" aria-controls="setup" aria-expanded="false">共享设置</button>
+      <button id="sync" class="ghost-button" type="button">同步并刷新</button>
+      <button id="open-invite" class="save-button" type="button" aria-haspopup="dialog">邀请好友</button>
+    </div>
+  </header>
+  <div id="notice" class="bookmarks-message tool-notice" data-tone="ready" role="status" aria-live="polite">正在读取本地配置…</div>
+  <div id="job-recovery" class="actions" hidden><button id="retry-job" type="button" class="save-button">手动重试</button></div>
+  <details id="setup" class="tool-panel" open hidden>
+    <summary class="setup-summary"><span id="setup-title">连接共享表格</span><small id="connection-label">先检查连接，确认后再共享</small></summary>
+    <div id="manage" hidden>
+      <div class="settings-row">
+        <div><strong id="sharing-member"></strong><p id="sharing-state" class="muted"></p></div>
+        <div class="actions">
+          <a id="open-table" class="ghost-button" target="_blank" rel="noopener noreferrer">打开共享表 ↗</a>
+          <button type="button" class="ghost-button" id="edit-settings" aria-expanded="false" aria-controls="connect-form">修改连接、昵称和共享范围</button>
+        </div>
+      </div>
+      <details class="manage" id="exit-options">
+        <summary>退出共享或清除配置</summary>
+        <div class="settings-row"><p>删除我在共享表里的记录并退出，保留本地投递和好友记录。</p><div class="actions"><button id="withdraw" class="ghost-button" type="button">撤回并退出共享</button></div></div>
+        <div class="settings-row"><p>只清除本机凭证和缓存。飞书记录会保留，之后需要在飞书手动删除。</p><div class="actions"><button id="forget" class="ghost-button" type="button">清除本机配置</button></div></div>
+      </details>
+    </div>
+    <form id="connect-form" class="tool-fields" autocomplete="off" novalidate>
+      <div class="guide-top" id="guide-top" hidden>
+        <span id="guide-step" role="status"></span>
+        <progress id="guide-progress" max="6" value="1" aria-label="岗位共享设置进度"></progress>
+        <button type="button" class="guide-link" id="guide-fast">已准备好，直接填写</button>
+        <button type="button" class="guide-link" id="guide-switch">重新选择身份</button>
+      </div>
+      <nav id="step-nav" aria-label="设置步骤" hidden></nav>
+      <div id="guide-screens">
+        <section id="guide-roles">
+          <h3 tabindex="-1">你想怎么开始？</h3>
+          <div class="share-roles">
+            <button type="button" id="start-host" class="share-role">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M10 10v10M7 7h2"/></svg>
+              <span><strong>我来发起</strong><small>用 6 步图解准备飞书共享表和专用应用，再邀请好友。</small><b>开始创建 →</b></span>
+            </button>
+            <button type="button" id="start-guest" class="share-role">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 10h6m-3-3v6"/></svg>
+              <span><strong>好友邀请我</strong><small>已有好友发来的配置，检查后填昵称加入。无需自己建表。</small><b>去粘贴邀请配置 →</b></span>
+            </button>
+          </div>
+          <p class="guide-note">两个人里只需一位发起。已经有专用应用和表格？<button type="button" class="guide-link" id="start-quick">直接填写</button></p>
+          <figure class="share-example">
+            <figcaption>公司对比示例 <small>连接后，点击公司名即可搜索招聘信息。</small></figcaption>
+            <div>
+              <section data-group-color="blue"><strong>好友独有</strong><span>星川科技</span><span>海岸设计</span></section>
+              <section data-group-color="orange"><strong>我的独有</strong><span>青禾制造</span><span>云帆物流</span></section>
+              <section data-group-color="teal"><strong>共同记录</strong><span>松林电气</span><span>新桥数字</span></section>
+            </div>
+          </figure>
+        </section>
+        <section id="guide-base" hidden>
+          <h3 tabindex="-1" id="target-title">新建一张专门和好友用的表</h3>
+          <div id="host-help" class="guide-instruction">
+            <div class="guide-location">
+              <div><strong>先准备一张空白多维表格</strong><p>点「去飞书多维表格新建」，登录飞书后新建空白多维表格，取名「好友投递清单」。不用自己加列。</p></div>
+              <a href="https://www.feishu.cn/product/base" target="_blank" rel="noopener noreferrer" class="guide-launch">去飞书多维表格新建 ↗</a>
+            </div>
+            <p>打开新表，复制浏览器地址栏里带 <strong>/base/</strong> 的完整链接，再回到这里粘贴。不用开启公开分享。</p>
+          </div>
+          <div id="guest-help" hidden>
+            <ol class="guide-directions">
+              <li>请发起人在岗位共享页点「邀请好友 → 复制加密连接配置」，私下发给你。</li>
+              <li>复制整段以 <code>offerrich-feishu-encrypted:</code> 开头的文字，点「粘贴配置」。</li>
+              <li>看到已识别的提示后点「检查连接」。不用建表、创建应用或申请管理员权限。</li>
+            </ol>
+          </div>
+          <div class="guide-inputs">
+            <label for="target" id="target-label">共享多维表格链接</label>
+            <div class="guide-entry" id="target-entry"><input id="target" type="text" maxlength="16384" spellcheck="false" autocomplete="off" aria-describedby="target-hint guide-feedback"><button id="paste-target" type="button" class="ghost-button">粘贴链接</button></div>
+            <div class="share-target"><p id="target-hint" role="status"></p><button id="replace-target" type="button" class="guide-link" hidden>换一份配置</button></div>
+            <a id="target-open" target="_blank" rel="noopener noreferrer" hidden>查看这张共享表 ↗</a>
+          </div>
+          <p class="guide-security" id="target-safety">共享表和个人投递表要分开。请勿使用存有简历、备注或其他私人信息的表格。</p>
+        </section>
+        <section id="guide-create" hidden>
+          <h3 tabindex="-1">给好友共享单独建一个应用</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>点下方按钮，用刚才建表的飞书账号登录。</li>
+                <li>点「创建企业自建应用」。复制示例名称和描述填进去，再选一个图标。</li>
+                <li>点「创建」。保留飞书页面，回来点「建好了，下一步」。</li>
+              </ol>
+              <a class="guide-launch" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">去飞书创建应用 ↗</a>
+            </div>
+            <aside class="guide-sample">
+              <strong>可以照着填</strong>
+              <div class="guide-example"><div><small>应用名称</small><span id="sample-name">OfferRich 共享</span></div><button type="button" class="ghost-button" id="copy-name">复制名称</button></div>
+              <div class="guide-example"><div><small>应用描述</small><span id="sample-desc">和好友对比投递过的公司</span></div><button type="button" class="ghost-button" id="copy-desc">复制描述</button></div>
+            </aside>
+          </div>
+          <p class="guide-security">好友会共用这个应用的全部权限。请勿复用个人同步应用，也不要给它授权其他文档。</p>
+          <details class="guide-help"><summary>找不到「创建企业自建应用」？</summary><p>确认右上角是建表时的组织。如果组织限制了创建应用，请联系管理员，或请好友发起共享。</p></details>
+        </section>
+        <section id="guide-app" hidden>
+          <h3 tabindex="-1" id="app-title">把应用编号和密钥复制回来</h3>
+          <p class="guide-instruction" id="app-help">在飞书左侧点「凭证与基础信息」。先点 App ID 旁边的复制图标，回来点「粘贴编号」。再同样复制 App Secret，回来点「粘贴密钥」。</p>
+          <div class="guide-pair">
+            <div class="guide-inputs">
+              <label for="app-id">应用编号（App ID）</label>
+              <div class="guide-entry"><input id="app-id" spellcheck="false" autocomplete="off" placeholder="粘贴以 cli_ 开头的编号" maxlength="300"><button type="button" class="ghost-button" id="paste-app">粘贴编号</button></div>
+              <label for="app-secret">应用密钥（App Secret）</label>
+              <div class="guide-entry"><input id="app-secret" type="password" autocomplete="new-password" maxlength="512" spellcheck="false" placeholder="粘贴密钥，内容会隐藏"><button type="button" class="ghost-button" id="paste-secret">粘贴密钥</button></div>
+              <p class="guide-security">只用岗位共享专用应用。密钥在本机加密保存，请勿发到聊天或截图中。</p>
+            </div>
+            <figure class="guide-illustration"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：在凭证与基础信息查看共用应用的 App ID / Secret，请勿公开应用凭证"><img src="assets/feishu-guide/01-app-credentials.svg" loading="lazy" decoding="async" alt="发起人：在凭证与基础信息查看共用应用的 App ID / Secret，请勿公开应用凭证"></button><figcaption>点图放大，请妥善保管应用凭证</figcaption></figure>
+          </div>
+        </section>
+        <section id="guide-permission" hidden>
+          <h3 tabindex="-1">允许应用读写多维表格</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>点下方按钮，进入刚才应用的「权限管理」。</li>
+                <li>点「开通权限」，在「应用身份」下搜索 <code id="sample-scope">bitable:app</code>。<button type="button" class="guide-link" id="copy-scope">复制关键词</button></li>
+                <li>勾选「查看、评论、编辑和管理多维表格」，点「确认开通」。</li>
+              </ol>
+              <a id="guide-auth-link" class="guide-launch" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">去飞书开通权限 ↗</a>
+            </div>
+            <figure class="guide-illustration"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：确认多维表格权限已开通"><img src="assets/feishu-guide/02-required-permission.svg" loading="lazy" decoding="async" alt="发起人：确认多维表格权限已开通"></button><figcaption>点图放大，核对多维表格权限</figcaption></figure>
+          </div>
+          <details id="permission-help" class="guide-help"><summary>找不到权限？可以直接导入</summary>
+            <p>复制下面的配置，在「权限管理」点「批量处理 → 批量导入/导出权限」，粘贴后点「导入」。</p>
+            <button type="button" id="copy-permissions" class="ghost-button">复制权限配置</button>
+            <textarea id="permissions-json" aria-label="飞书权限配置" readonly rows="4" spellcheck="false"></textarea>
+            <div class="guide-shots"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：权限管理 → 批量处理 → 批量导入/导出权限"><img src="assets/feishu-guide/08-permission-import-menu.svg" loading="lazy" decoding="async" alt="发起人：权限管理 → 批量处理 → 批量导入/导出权限"></button><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：导入插件提供的 bitable:app 配置"><img src="assets/feishu-guide/09-permission-import-dialog.svg" loading="lazy" decoding="async" alt="发起人：导入插件提供的 bitable:app 配置"></button></div>
+          </details>
+        </section>
+        <section id="guide-publish" hidden>
+          <h3 tabindex="-1">发布应用，让权限生效</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>回到应用后台，点「版本管理与发布 → 创建版本」。</li>
+                <li>首次版本号填 <strong>1.0.0</strong>，可用范围选自己。更新说明可填「<span id="sample-version">和好友共享公司清单</span>」。<button type="button" class="guide-link" id="copy-version">复制说明</button></li>
+                <li>保存并申请发布。看到「已启用」和「当前修改均已发布」就可以继续。</li>
+              </ol>
+              <a id="app-console" class="guide-launch" href="https://open.feishu.cn/app" target="_blank" rel="noopener noreferrer">回到应用后台 ↗</a>
+              <p class="guide-note">如果显示「审核中」，请等管理员通过。已有版本请按飞书提示填写更高版本号。</p>
+            </div>
+            <figure class="guide-illustration"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：确认共用应用已发布"><img src="assets/feishu-guide/03-app-published.svg" loading="lazy" decoding="async" alt="发起人：确认共用应用已发布"></button><figcaption>点图放大，核对发布状态</figcaption></figure>
+          </div>
+        </section>
+        <section id="guide-add" hidden>
+          <h3 tabindex="-1">把应用添加到刚才的共享表</h3>
+          <div class="guide-pair">
+            <div>
+              <ol class="guide-directions">
+                <li>点下方按钮打开第 1 步的表。点表格右上角「··· → 更多 → 添加文档应用」。</li>
+                <li>搜索刚建的应用，例如「OfferRich 共享」，选中并添加。<button type="button" class="guide-link" id="copy-search">复制示例名称</button></li>
+                <li>找到应用旁边的「可编辑」，改成「可管理」。回来点「检查连接」。</li>
+              </ol>
+              <a id="guide-open-base" target="_blank" rel="noopener noreferrer">打开刚才的共享表 ↗</a>
+              <p class="guide-note">「可管理」允许建表和管理协作者。只给这张共享表授权。</p>
+            </div>
+            <div class="guide-illustration">
+              <div id="shot-menu"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：表格右上角 … → 更多 → 添加文档应用"><img src="assets/feishu-guide/04-document-app-menu.svg" loading="lazy" decoding="async" alt="发起人：表格右上角 … → 更多 → 添加文档应用"></button></div><div id="shot-search" hidden><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：搜索并选择共用应用"><img src="assets/feishu-guide/05-document-app-search.svg" loading="lazy" decoding="async" alt="发起人：搜索并选择共用应用"></button></div><div id="shot-manage" hidden><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：将共用应用的权限设为可管理"><img src="assets/feishu-guide/10-document-app-permissions.svg" loading="lazy" decoding="async" alt="发起人：将共用应用的权限设为可管理"></button></div>
+              <div class="guide-images"><button type="button" id="show-menu" aria-pressed="true">1 找菜单</button><button type="button" id="show-search" aria-pressed="false">2 搜应用</button><button type="button" id="show-manage" aria-pressed="false">3 可管理</button></div>
+            </div>
+          </div>
+          <details class="guide-help"><summary>搜不到应用，或只看到「可编辑」？</summary><p>核对账号和组织，确认第 5 步已发布。添加应用之后，再到文档应用列表调整权限。点图可以放大。</p><div class="guide-shots"><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：仅可编辑不足以首次建表，需继续改为可管理"><img src="assets/feishu-guide/06-document-app-edit.svg" loading="lazy" decoding="async" alt="发起人：仅可编辑不足以首次建表，需继续改为可管理"></button><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：确认应用已加入，再检查管理权限"><img src="assets/feishu-guide/07-document-app-added.svg" loading="lazy" decoding="async" alt="发起人：确认应用已加入，再检查管理权限"></button><button class="shot-preview" type="button" data-shot-preview aria-label="放大查看：发起人：确认共用应用已获可管理权限"><img src="assets/feishu-guide/11-document-app-managed.svg" loading="lazy" decoding="async" alt="发起人：确认共用应用已获可管理权限"></button></div></details>
+        </section>
+        <section id="guide-confirm" hidden>
+          <h3 tabindex="-1">检查通过，确认要共享的内容</h3>
+          <p id="check-action"></p>
+          <div class="guide-review">
+            <div><small>飞书表格</small><strong id="check-name"></strong></div>
+            <div><small>按当前选择共享</small><strong id="check-count" aria-live="polite"></strong></div>
+          </div>
+          <div class="guide-inputs">
+            <label for="member-name">你的昵称</label>
+            <input id="member-name" maxlength="32" autocomplete="nickname" placeholder="填一个好友能认出你的名字">
+            <label class="checkbox"><input id="share-collected" type="checkbox">同时共享仅收藏的公司</label>
+          </div>
+          <p class="guide-note">默认共享已投递及后续阶段的公司名称，含已结束和已归档的投递。确认后自动同步自己的增删改。双方至少各共享一条记录才能互相看到。</p>
+          <p class="guide-security">只和信任的好友共享。持有配置的人可通过插件取得应用凭证，使用应用的全部权限，包括管理协作者和访问其他已授权文档。</p>
+          <details class="guide-help"><summary>好友能看到什么？如何收回权限？</summary>
+            <p>共享表只保存公司名称、昵称、更新时间和必要标识。岗位、投递阶段、记录状态、简历、附件、备注、招聘链接和登录账号密码都不共享。</p>
+            <p>同一应用的成员可以改动表内其他记录。昵称只用来区分成员。不能按昵称单独撤销应用访问。更换密钥后，所有成员都需要更新配置。</p>
+          </details>
+        </section>
+      </div>
+      <div id="guide-feedback" role="status" hidden></div>
+      <div class="guide-buttons" id="guide-buttons" hidden>
+        <button type="button" id="guide-back" class="ghost-button">上一步</button>
+        <button type="button" id="guide-fix" class="ghost-button" hidden>返回修改</button>
+        <span id="guide-action-hint"></span>
+        <button id="guide-next" class="save-button" type="submit">下一步</button>
+        <button id="connect" class="save-button" type="button" hidden>确认并共享公司</button>
+      </div>
+    </form>
+  </details>
+  <section id="connected" aria-label="公司清单对比" hidden>
+    <div class="tool-panel waiting-panel" id="waiting" hidden>
+      <h3 id="waiting-title"></h3>
+      <p id="empty" class="muted"></p>
+      <button id="empty-invite" type="button" class="save-button" aria-haspopup="dialog">邀请好友</button>
+    </div>
+    <div id="compare-board" hidden>
+      <div class="filters tool-fields" role="group" aria-label="公司对比筛选">
+        <label class="friend-picker"><span>对比好友</span><span class="friend-control"><span id="friend-avatar" aria-hidden="true"></span><select id="friend" aria-label="对比好友"></select></span></label>
+        <label class="tracker-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" /><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          <input id="search" type="search" aria-label="搜索三个分栏的公司" placeholder="搜索全部公司" autocomplete="off">
+        </label>
+        <div class="compare-options">
+          <label class="checkbox"><input id="recent-only" type="checkbox">只看近 7 天加入</label>
+          <label class="checkbox"><input id="include-collected" type="checkbox"><span>对比时计入我的收藏<small>不改变共享范围</small></span></label>
+        </div>
+      </div>
+      <div class="compare-caption">
+        <span id="result-count" role="status" aria-atomic="true"></span>
+        <button id="reset-filters" class="guide-link" type="button" hidden>重置筛选</button>
+        <span>按加入时间从新到旧排列，点击公司名搜索招聘</span>
+      </div>
+      <div id="compare-tabs" role="tablist" aria-label="选择公司清单" hidden>
+        <button role="tab" type="button" id="friend-tab" aria-controls="friend-column" data-group-color="blue">好友独有<b id="friend-total"></b></button>
+        <button role="tab" type="button" id="mine-tab" aria-controls="mine-column" data-group-color="orange">我的独有<b id="mine-total"></b></button>
+        <button role="tab" type="button" id="both-tab" aria-controls="both-column" data-group-color="teal">共同记录<b id="both-total"></b></button>
+      </div>
+      <div class="comparison" id="comparison">
+        <section id="friend-column" data-group-color="blue" aria-labelledby="friend-heading">
+          <h3 id="friend-heading"><span>好友独有<small>只在好友的清单里</small></span><b id="friend-count"></b></h3>
+          <div class="company-list" id="friend-list" role="group" aria-label="好友独有的公司"></div>
+        </section>
+        <section id="mine-column" data-group-color="orange" aria-labelledby="mine-heading">
+          <h3 id="mine-heading"><span>我的独有<small>只在我的清单里</small></span><b id="mine-count"></b></h3>
+          <div class="company-list" id="mine-list" role="group" aria-label="我独有的公司"></div>
+        </section>
+        <section id="both-column" data-group-color="teal" aria-labelledby="both-heading">
+          <h3 id="both-heading"><span>共同记录<small>两份清单里都有</small></span><b id="both-count"></b></h3>
+          <div class="company-list" id="both-list" role="group" aria-label="共同记录的公司"></div>
+        </section>
+      </div>
+      <p class="compare-note">只对比清单内的公司，未记录不代表未投递。<span>用 ↑ ↓ 浏览公司，按 Enter 在新标签页搜索招聘。</span></p>
+    </div>
+  </section>
+  <details class="tool-panel help-section">
+    <summary>共享说明与常见问题</summary>
+    <details class="help-card"><summary>公司如何对比？最近加入是什么意思？</summary>
+      <p>只按公司名对比，同一公司有多个岗位也只算一家。简称、集团和子公司不会自动合并。同名好友会显示成员编号末几位。</p>
+      <p>按公司最新一条记录的加入时间排序，共同记录取双方较新的时间。近 7 天有新记录的公司标记为「最近加入」。旧记录缺少加入时间时按更新时间排序，不会仅因编辑被标记为最近加入。</p>
+      <p>默认不计入你仅收藏的公司。对比区的勾选只影响本页，向好友共享哪些公司由「共享设置」决定。点公司名会在新标签页用必应搜索该公司招聘信息。</p>
+    </details>
+    <details class="help-card"><summary>好友没有出现，或公司清单没有更新？</summary>
+      <p>双方连接同一张表并各共享至少一条记录后，点「同步并刷新」。自动同步会上传自己的改动，打开或切回本页也会更新清单。切回刷新至少间隔 60 秒，离线时可以查看上次成功获取的结果。</p>
+      <p>共享公司名、昵称、更新时间和同步用标识。请只邀请信任的好友，持有邀请配置的人可取得应用的全部权限。</p>
+    </details>
+    <details class="help-card"><summary>权限不足或平台策略拒绝</summary><p><strong>21001（获取应用令牌）：平台访问控制策略拒绝。</strong>先联系管理员或飞书支持核对账号资格；不要反复修改表格权限。插件停止自动重试，平台允许后可手动再试。</p><p>创建专用共享表时报1254302：发起人需在「… → 更多 → 添加文档应用」中将自己的应用设为「可管理」，只有可编辑不够。可管理还允许管理文档协作者，建议仅使用专用共享表。共用应用只需由发起人授权一次，好友无需额外添加文档应用。</p><p>99991672表示接口权限范围缺失；99991664/99991665表示访问令牌无效；读取或写入记录时报1254302时应检查角色的数据范围；1254306表示表格套餐权益限制。请根据具体错误处理，无需反复导入已经开通的权限。</p><p class="muted">协助排查时请仅提供失败步骤和错误码，不要发送App Secret、访问令牌或完整网络请求。</p></details>
+    <details class="help-card"><summary>连接中断 / message port closed</summary><p>到 Edge「扩展 → 管理扩展」，找到 OfferRich 并点击重新加载，再关闭旧的岗位共享页，从投递记录重新打开。输入未保存时需重新填写，然后点击「检查连接」。已经完成的飞书应用发布和表格授权无需重做。</p><p class="muted">插件会先查询已接受任务的状态，不会因回执丢失自动再次提交。后台重启时会提示核对后手动重试；已完成的远端操作可能保留，下次会先读取记录。</p></details>
+    <footer>使用你们自己的免费额度。请在飞书后台核对当月 API 和表格行数权益；额度耗尽后停止自动请求，等待恢复后手动重试。<a href="https://open.feishu.cn/document/platform-notices/platform-updates-/custom-app-api-call-limit" target="_blank" rel="noreferrer">查看额度说明 ↗</a></footer>
+  </details>
+</main>
+<dialog id="invite-dialog" class="app-dialog" aria-labelledby="invite-title" aria-describedby="invite-risk">
+  <div class="dialog-head"><h2 id="invite-title">邀请好友</h2><button type="button" class="dialog-close" id="invite-close" aria-label="关闭邀请" autofocus>×</button></div>
+  <div class="dialog-body">
+    <ol>
+      <li>复制加密连接配置，私下发给信任的好友。</li>
+      <li>请好友打开「投递记录 → 工具 → 岗位共享」，选择「好友邀请我」，粘贴配置并检查连接。</li>
+      <li>好友填好昵称并确认共享后，双方点击「同步并刷新」。各自至少共享一条记录才能互相看到。</li>
+    </ol>
+    <p id="invite-risk">请勿发到群聊。持有配置的人可以通过插件取得应用凭证，使用全部已授权权限，包括管理协作者和访问其他已授权文档。</p>
+  </div>
+  <div class="dialog-actions">
+    <p class="bookmarks-message" role="status" id="invite-feedback"></p>
+    <button type="button" class="ghost-button" id="invite-done">关闭</button>
+    <button type="button" class="save-button" id="invite">复制加密连接配置</button>
+  </div>
+</dialog>
+<dialog id="image-preview" class="image-preview" aria-labelledby="image-preview-title" aria-describedby="image-preview-caption">
+  <div class="preview-shell">
+    <div class="preview-heading"><h2 id="image-preview-title">操作示意图</h2><button id="image-preview-close" class="dialog-close" type="button" aria-label="关闭图片预览" autofocus>×</button></div>
+    <div class="preview-image-area"><img id="image-preview-image" alt="" decoding="async"></div>
+    <p id="image-preview-caption" class="preview-caption"></p>
+    <p class="preview-hint">按 Esc 或点击图片外的遮罩关闭</p>
+  </div>
+</dialog>
+<script defer src="message-protocol.js"></script><script defer src="company-bookmarks.js"></script><script defer src="feishu-core.js"></script><script defer src="feishu-check.js"></script><script defer src="feishu-share-setup.js"></script><script defer src="feishu-comparison.js"></script><script defer src="feishu-ui.js"></script>
+</body></html>

@@ -1,0 +1,7 @@
+* text=auto eol=lf
+# Keep upstream libraries, font data, and notices byte-for-byte on every OS.
+vendor/** -text
+*.bcmap binary
+*.wasm binary
+*.ttf binary
+*.pfb binary

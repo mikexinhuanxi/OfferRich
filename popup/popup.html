@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OfferRich</title>
+    <link rel="stylesheet" href="../ui.css">
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header>
+        <div>
+          <p class="eyebrow">OFFERRICH</p>
+          <h1>顺序填写简历</h1>
+        </div>
+        <button id="open-options" class="icon-button" type="button" title="编辑简历资料">资料</button>
+      </header>
+
+      <section class="status-card">
+        <div class="status-line">
+          <span id="status-dot" class="status-dot"></span>
+          <strong id="status-text" role="status">等待开始</strong>
+          <span id="progress-text">0 / 0</span>
+        </div>
+        <div class="progress"><span id="progress-bar"></span></div>
+        <p id="current-field">将识别当前页面，并从最上方字段开始。</p>
+        <p id="result-text" class="result-text"></p>
+      </section>
+
+      <section id="review-card" class="review-card" hidden>
+        <div class="review-heading"><strong>请先检查招聘网站的识别结果</strong><span id="review-progress">0 / 0</span></div>
+        <div class="review-warning"><strong>简历上传后暂不自动填写</strong><span>请先检查招聘网站当前识别结果。确认后会重新扫描整个页面，按本地资料覆盖填写；本地没有对应记录的自动打开经历会整段跳过。</span></div>
+        <h2 id="review-title">当前识别区域</h2>
+        <div id="review-fields" class="review-fields"></div>
+        <div class="review-nav"><button id="review-prev" type="button">上一处</button><button id="review-next" type="button">下一处</button></div>
+        <button id="review-continue" class="primary review-continue" type="button">我已检查，继续填写</button>
+      </section>
+
+      <section class="settings">
+        <label>
+          <span>每项间隔</span>
+          <select id="fill-delay">
+            <option value="0">0 ms</option>
+            <option value="100" selected>100 ms</option>
+            <option value="200">200 ms</option>
+            <option value="300">300 ms</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input id="overwrite-existing" type="checkbox" />
+          <span>覆盖网页中已有内容</span>
+        </label>
+        <label class="check-row">
+          <input id="auto-upload-attachment" type="checkbox" checked />
+          <span>有附件时自动上传</span>
+        </label>
+      </section>
+
+      <div class="actions">
+        <button id="start-fill" class="primary" type="button">开始顺序填写</button>
+        <button id="pause-fill" type="button" disabled>暂停</button>
+        <button id="stop-fill" type="button" disabled>停止</button>
+      </div>
+
+      <p id="message" class="message" role="status">默认跳过已有内容。关闭此弹窗不会中断填写。</p>
+    </main>
+
+    <script src="../attachment-schema.js"></script>
+    <script src="../message-protocol.js"></script>
+    <script src="./popup.js"></script>
+  </body>
+</html>
