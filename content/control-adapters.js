@@ -18,13 +18,14 @@ function selectionTrigger(surface, visible) {
 function invalidControl(element) {
   return !element?.isConnected || element.getAttribute('aria-invalid') === 'true' || element.validity?.valid === false;
 }
-function invalidField(target, field, visible) {
+function invalidField(target, field, visible, pendingMessage) {
   const element = target.element;
   if (invalidControl(element) || field?.getAttribute('aria-invalid') === 'true' || element.closest('.phoenix-select--error')) return true;
   if (target.kind === 'combobox' && Array.from(element.querySelectorAll('input,[role="combobox"]'))
     .some(node => node.type !== 'hidden' && !node.closest('[role="listbox"]') && invalidControl(node))) return true;
   if (target.elements?.some(invalidControl)) return true;
-  return Array.from(field?.querySelectorAll(FIELD_ERRORS) || []).some(node => visible(node) && String(node.textContent || '').trim());
+  return Array.from(field?.querySelectorAll(FIELD_ERRORS) || []).some(node =>
+    visible(node) && String(node.textContent || '').trim() && !pendingMessage?.(node));
 }
 function values(value) {
   return (Array.isArray(value) ? value : String(value ?? '').split(/[,，;；\n]/)).map(item => String(item).trim()).filter(Boolean);

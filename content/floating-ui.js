@@ -1,5 +1,5 @@
 (() => {
-const FLOATING_UI_VERSION = "1.48.1";
+const FLOATING_UI_VERSION = "1.49.0";
 if (!globalThis.OfferAutofillRuntime || !globalThis.OfferPageDom || !globalThis.OfferMessages) {
   let notice = document.getElementById("offer-autofill-load-error");
   if (!notice) {
@@ -545,6 +545,10 @@ function selectionSectionContext(element) {
 }
 
 function directTargetNearTitle(selectionElement) {
+  if (globalThis.OfferRecruitmentSystems?.detect(selectionElement)?.id === 'hotjob') {
+    const item = selectionElement.closest('.ant-form-item');
+    return selectedTarget?.isConnected && item?.contains(selectedTarget) ? selectedTarget : null;
+  }
   const controlSelector = 'input:not([type="hidden"]):not([type="file"]),textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"]';
   const label = selectionElement.closest("label");
   const labelledControl = label?.control || label?.querySelector(controlSelector);
@@ -613,6 +617,14 @@ function fieldTitleElementForClick(element) {
 }
 
 function chooseTitleMatch(titleMatches, selectionElement) {
+  if (globalThis.OfferRecruitmentSystems?.detect(selectionElement)?.id === 'hotjob') {
+    const target = directTargetNearTitle(selectionElement);
+    if (!profile || !target) return null;
+    const match = engine.manualMatches(profile).find(({ target: item }) =>
+      item.element.contains(target) || item.elements.some(node => node === target || target.contains(node)));
+    const entry = match && manualEntries.find(item => item.key === match.sourceKey);
+    return entry ? { entry, target } : null;
+  }
   if (!titleMatches.length) return null;
   const bestScore = titleMatches[0].score;
   const candidates = titleMatches.filter((match) => match.score === bestScore);
@@ -946,7 +958,7 @@ async function fillManualValue(button) {
   const entry = manualEntries.find((item) => item.key === button.dataset.entryKey);
   if (!entry) return;
   button.classList.add("filling");
-  const success = await engine.fillEntryIntoElement(entry, selectedTarget);
+  const success = await engine.fillEntryIntoElement(entry, selectedTarget, manualEntries);
   button.classList.remove("filling");
   if (success) {
     button.classList.add("filled");

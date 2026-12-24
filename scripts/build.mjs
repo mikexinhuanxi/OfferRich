@@ -14,6 +14,16 @@ const stamp = new Date(2000, 0, 1);
 // 只允许这份已核对的结构导出件。替换模板须重新检查记录、自动化和来源信息。
 const jobTemplate = 'assets/feishu-guide/offerrich-job.base';
 const jobTemplateSha256 = '1a471149fb78721735a2cc82a81a1c23caa50eb3299e14a624e4881534b77701';
+// 只放行已核对来源的站点图标，避免同名图片或个人截图混入安装包。
+const platformLogoHashes = {
+  'assets/platform-logos/51job.png': 'e73bee34b76f718d3d1756a86749a6154fbc68f891b946920c2a6e84840c7b71',
+  'assets/platform-logos/beisen.png': 'd9f738dd638fd6663cdbc0e31ab0b36107b0068ef21c3a9e4ba5c0b5cd2adda0',
+  'assets/platform-logos/dayee.png': 'd643c80d64ee11f92f6438bf19f497497f3387994702f962f1e3d2530a971a12',
+  'assets/platform-logos/feishu.png': 'ac6f456cfac61d5654a0bfc93a359f380c3c4c1adccc8a5de60914316401ee28',
+  'assets/platform-logos/guopin.png': '33439fd50010a1a2e360c859a4ca69cb41fa09c41be3f324529a5f3d67712c04',
+  'assets/platform-logos/yingjiesheng.png': 'ea67c5cf9108d6a8457e80ac7a3ed6b2f1b738c764355f026b489a30d146c167',
+  'assets/platform-logos/zhaopin.png': '3108b01a2c981408ce2689487d2acb1d6ac480e046a86343ba3dcae1451e762b'
+};
 
 export function validatePaths(files) {
   if (!files.length || new Set(files).size !== files.length) throw new Error('发布清单为空或重复');
@@ -21,7 +31,8 @@ export function validatePaths(files) {
     if (!/^[a-zA-Z0-9_./-]+$/.test(name) || name.startsWith('/') || name.split('/').some(p => p === '.' || p === '..' || !p)) throw new Error(`非法发布路径：${name}`);
     const messages = /^_locales\/[\w-]+\/messages\.json$/.test(name);
     const localData = /\.(?:base|jpe?g|webp|png|zip|pem|key|p12|pfx|pdf|docx?|xlsx?|csv|har|sqlite3?)$/i;
-    if ((localData.test(name) && name !== jobTemplate) || (/\.json$/i.test(name) && name !== 'manifest.json' && !messages)) throw new Error('禁止附带个人模板、截图、文档、配置或密钥文件');
+    const reviewedAsset = name === jobTemplate || Object.hasOwn(platformLogoHashes, name);
+    if ((localData.test(name) && !reviewedAsset) || (/\.json$/i.test(name) && name !== 'manifest.json' && !messages)) throw new Error('禁止附带个人模板、截图、文档、配置或密钥文件');
     if (/^(?:node_modules|docs|test|server|scripts|dist|assets\/store)\//.test(name) || /(?:^|\/)\./.test(name) || name === 'AGENTS.md') throw new Error(`禁止打包开发文件：${name}`);
   }
 }
@@ -35,6 +46,8 @@ export function validateReferences(entries) {
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(owner), clean));
     if (!exists(target)) throw new Error(`资源缺失：${owner} → ${ref}`);
   };
+  for (const logo of Object.keys(platformLogoHashes)) check('app.js', logo);
+  check('app.js', 'assets/platform-logos/NOTICE.md');
   // 第三方脚本通常不扫描。单独校验发布版 Worker 的新增导入、数据索引与字体回退路径。
   const worker = 'vendor/pdfjs/pdf.worker.min.mjs';
   const code = Buffer.from(entries[worker] || []).toString();
@@ -90,6 +103,9 @@ async function zipRelease(entries) {
 }
 
 export async function compileFile(name, source) {
+  if (Object.hasOwn(platformLogoHashes, name) && sha256(source) !== platformLogoHashes[name]) {
+    throw new Error(`平台图标内容已变化，请核对来源和文件：${name}`);
+  }
   if (name === jobTemplate && sha256(source) !== jobTemplateSha256) {
     throw new Error('飞书空模板内容已变化，请先核对来源和隐私，禁止打包未经审核的表格');
   }

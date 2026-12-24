@@ -21,6 +21,13 @@ assets/reward-code.*
 *.jpg
 *.jpeg
 *.png
+!/assets/platform-logos/51job.png
+!/assets/platform-logos/beisen.png
+!/assets/platform-logos/dayee.png
+!/assets/platform-logos/feishu.png
+!/assets/platform-logos/guopin.png
+!/assets/platform-logos/yingjiesheng.png
+!/assets/platform-logos/zhaopin.png
 *.webp
 *.pdf
 *.doc

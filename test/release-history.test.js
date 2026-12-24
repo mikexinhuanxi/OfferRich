@@ -7,10 +7,12 @@ const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const page = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const { getReleaseHistory, getReleaseHighlights, getUpdateLog } = globalThis.OfferUpdateLog;
 const releaseSource = app.slice(app.indexOf('function releaseHistoryMarkup('), app.indexOf('const WORK_MAILBOX_STORAGE_KEY'));
+const highlightVersions = () => getReleaseHighlights().flatMap(item =>
+  item.version ? [item.version] : item.platforms.map(platform => platform.version));
 
 test('逐版本日志按数字倒序、无重复，包含早期与当前记录', () => {
   const logs = getReleaseHistory();
-  assert.deepEqual(logs.slice(0, 16).map(log => log.version), ['1.48.1', '1.48.0', '1.47.0', '1.46.2', '1.46.1', '1.46.0', '1.45.0', '1.44.1', '1.44.0', '1.43.0', '1.42.0', '1.41.0', '1.40.2', '1.40.1', '1.40.0', '1.39.0']);
+  assert.deepEqual(logs.slice(0, 17).map(log => log.version), ['1.49.0', '1.48.1', '1.48.0', '1.47.0', '1.46.2', '1.46.1', '1.46.0', '1.45.0', '1.44.1', '1.44.0', '1.43.0', '1.42.0', '1.41.0', '1.40.2', '1.40.1', '1.40.0', '1.39.0']);
   assert.ok(logs.some(log => log.version === '1.24.0'));
   assert.ok(!logs.some(log => log.version === '1.16.1'));
   assert.doesNotMatch([logs[0].title, logs[0].summary, ...logs[0].items].join('\n'), /待发布|尚未发布/);
@@ -31,20 +33,50 @@ test('逐版本日志按数字倒序、无重复，包含早期与当前记录',
 
 test('重点功能标明适配范围和开启条件，相关版本可查，不累加进升级弹窗', () => {
   const highlights = getReleaseHighlights();
-  const byStatus = Object.fromEntries(highlights.map(item => [item.status, item]));
-  assert.match(byStatus['已适配'].title, /国聘个人中心/);
-  assert.match(byStatus['已适配'].description, /分区.*核对.*国聘保存/);
-  assert.match(byStatus['持续适配'].description, /北森.*智联定制.*应届生.*前程无忧.*部分表单/);
-  assert.equal(byStatus['已接入'].title, '飞书多维表格');
-  assert.match(byStatus['已接入'].description, /普通空白表.*确认开启.*双向同步/);
-  assert.match(byStatus['可选开启'].description, /岗位共享.*单独.*共享表.*公司/);
+  const byTitle = new Map(highlights.map(item => [item.title, item]));
+  assert.equal(byTitle.size, highlights.length);
+  const ready = byTitle.get('在线简历');
+  assert.equal(ready.status, '已适配');
+  assert.deepEqual(ready.platforms.map(({ name, version }) => [name, version]), [
+    ['用友大易 Hotjob 简历', '1.49.0'], ['国聘个人中心', '1.44.0']
+  ]);
+  assert.equal(ready.description, undefined);
+  const ongoing = byTitle.get('企业网申表单');
+  assert.equal(ongoing.status, '正在适配');
+  assert.match(ongoing.description, /部分表单.*核对/);
+  assert.match(getUpdateLog(ongoing.version).items.join(''), /北森.*智联.*应届生.*前程无忧/);
+  assert.equal(byTitle.get('飞书多维表格').status, '已接入');
+  assert.match(byTitle.get('飞书多维表格').description, /普通空白表.*确认开启.*双向同步/);
+  assert.equal(byTitle.get('好友岗位共享').status, '可选开启');
+  assert.match(byTitle.get('好友岗位共享').description, /岗位共享.*单独.*共享表.*公司/);
   const current = getUpdateLog(getReleaseHistory()[0].version);
-  for (const item of highlights) {
-    assert.ok(getUpdateLog(item.version).date);
-    assert.ok(!JSON.stringify(current).includes(item.description));
+  for (const version of highlightVersions()) assert.ok(getUpdateLog(version).date);
+  for (const { description } of highlights) {
+    if (description) assert.ok(!JSON.stringify(current).includes(description));
   }
-  highlights[0].description = '改写';
-  assert.notEqual(getReleaseHighlights()[0].description, '改写');
+  ready.platforms[0].name = '改写';
+  assert.equal(getReleaseHighlights()[0].platforms[0].name, '用友大易 Hotjob 简历');
+});
+
+test('适配进度按状态展示七个本地平台标识及文字名称，好友共享使用独立图标', () => {
+  const ctx = vm.createContext({ escapeHtml: String });
+  vm.runInContext(releaseSource, ctx);
+  const html = ctx.releaseHighlightsMarkup(getReleaseHighlights());
+  const cards = html.split('<li class="release-highlight').slice(1);
+  assert.deepEqual(cards.map(card => card.match(/data-status="([^"]+)"/)[1]),
+    ['已适配', '正在适配', '已接入', '可选开启']);
+  for (const card of cards.slice(0, 2)) assert.match(card, /<ul class="release-platforms">/);
+  assert.doesNotMatch(cards[0], /<p\b|<small\b|undefined/);
+  assert.match(cards[0], /data-release-version="1\.49\.0"[^>]*>.*dayee\.png.*用友大易 Hotjob 简历/);
+  assert.match(cards[0], /data-release-version="1\.44\.0"[^>]*>.*guopin\.png.*国聘个人中心/);
+  assert.match(cards[2], /feishu\.png[\s\S]*?飞书多维表格/);
+  assert.match(cards[3], /<svg [\s\S]*好友岗位共享/);
+  const platforms = [...cards[1].matchAll(/<li>.*?\/([\w-]+)\.png"[^>]*><\/span><span>([^<]+)<\/span><\/li>/g)];
+  assert.deepEqual(platforms.map(([, logo, name]) => [logo, name]), [
+    ['beisen', '北森'], ['zhaopin', '智联定制'], ['yingjiesheng', '应届生'], ['51job', '前程无忧']
+  ]);
+  assert.equal((html.match(/<img /g) || []).length, 7);
+  assert.equal((html.match(/<img src="assets\/platform-logos\/[\w-]+\.png" alt=""/g) || []).length, 7);
 });
 
 test('重点功能先于可折叠的版本说明和历史列表，标题、状态和按钮属性都转义', () => {
@@ -53,12 +85,16 @@ test('重点功能先于可折叠的版本说明和历史列表，标题、状�
   assert.match(view, /data-release-version="">最新日志[\s\S]*id="release-highlight-list"[\s\S]*<details class="release-version-guide">\s*<summary[\s\S]*id="release-history-list"/);
   const ctx = vm.createContext({});
   vm.runInContext(app.slice(app.indexOf('function escapeHtml('), app.indexOf('function getOptions(')) + releaseSource, ctx);
-  const html = ctx.releaseHighlightsMarkup([{ title: '<a>', status: '"<img>', version: '" onclick="x', description: '<script>' }]);
+  const html = ctx.releaseHighlightsMarkup([{
+    title: '<a>', status: '"<img>', version: '" onclick="x', description: '<script>', logo: 'https://example.org/a.png',
+    platforms: [{ name: '<b>测试</b>', logo: '__proto__', version: '" onclick="x' }, { name: '未知', logo: '../local' }]
+  }]);
   assert.match(html, /&lt;a&gt;/);
   assert.match(html, /data-status="&quot;&lt;img&gt;"/);
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /data-release-version="&quot; onclick=&quot;x"/);
-  assert.doesNotMatch(html, /<a>|<img>|<script>|" onclick="/);
+  assert.match(html, /&lt;b&gt;测试&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<a>|<img\b|<script>|" onclick="|example\.org/);
 });
 
 test('历史页与弹窗使用单版本内容且返回数据不能改写原记录', () => {
@@ -182,10 +218,8 @@ test('按版本读取不命中原型属性，历史视图重复进入只构建�
   const context = vm.createContext({
     releaseCurrentVersion: {}, extensionVersion: getReleaseHistory()[0].version, getReleaseHistory, getReleaseHighlights,
     releaseHighlightList: { set innerHTML(html) {
-      for (const item of getReleaseHighlights()) {
-        assert.ok(html.includes(`data-release-version="${item.version}"`));
-        assert.ok(html.includes(item.description));
-      }
+      for (const version of highlightVersions()) assert.ok(html.includes(`data-release-version="${version}"`));
+      for (const { description } of getReleaseHighlights()) if (description) assert.ok(html.includes(description));
       highlightRenders++;
     } },
     releaseHistoryList: { set innerHTML(html) { assert.ok(html); this.firstElementChild = {}; renders++; } },
@@ -219,7 +253,7 @@ test('重点功能和最新日志都定位并聚焦对应文章，跳过空白�
   }
   click(null); click('missing');
   assert.deepEqual(events, []);
-  for (const version of [...getReleaseHighlights().map(item => item.version), '']) {
+  for (const version of [...highlightVersions(), '']) {
     click(version);
     assert.deepEqual(events.splice(0), ['focus ' + (version || latest), 'scroll ' + (version || latest)]);
   }

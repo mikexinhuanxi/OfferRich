@@ -1,5 +1,5 @@
 (() => {
-const CONTENT_RUNTIME_VERSION = "1.48.1";
+const CONTENT_RUNTIME_VERSION = "1.49.0";
 if (globalThis.__OfferSequentialAutofillLoaded && globalThis.OfferAutofillRuntime) {
   if (globalThis.__OfferRichRuntimeVersion === CONTENT_RUNTIME_VERSION) return;
   throw new Error("OfferRich 页面脚本版本过旧。请刷新当前网申页面后重新打开插件。");
@@ -20,6 +20,7 @@ const SiteMappings = globalThis.OfferSiteMappings;
 const ControlAdapters = globalThis.OfferControlAdapters;
 const RecruitmentSystems = globalThis.OfferRecruitmentSystems;
 const Guopin = RecruitmentSystems.guopin;
+const Hotjob = RecruitmentSystems.hotjob;
 let pageScan;
 let visualLabelSnapshot = [];
 let scannedFormDialog = null;
@@ -255,6 +256,14 @@ async function measureStage(stage, action) {
 }
 
 let operationSequence = 0;
+function capturePageScope() {
+  const pageScope = SiteMappings.executionScope(location.href);
+  return { pageScope, hotjobDraft: Hotjob.draftGuard(pageScope, isVisible) };
+}
+function samePage(scope) {
+  const current = SiteMappings.executionScope(location.href);
+  return scope.hotjobDraft ? scope.hotjobDraft(current) : scope.pageScope === current;
+}
 function beginOperation() {
   stopAnalysisWatch();
   runtime.operation?.controller.abort();
@@ -268,7 +277,7 @@ function beginOperation() {
   runtime.fieldResults = new Map();
   runtime.scanCount = 0;
   runtime.timing = emptyTiming();
-  runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, pageScope: SiteMappings.executionScope(location.href) };
+  runtime.operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, ...capturePageScope() };
   return runtime.operation;
 }
 
@@ -298,7 +307,7 @@ function checkOperation(operation) {
       || operation.guopinRoot && Guopin.section(operation.dialogContext)?.sectionId !== operation.dialogFlow.sectionId)) {
     throw Object.assign(new Error("表单弹窗在填写完成前关闭或切换，已停止"), { code: "DIALOG_CHANGED" });
   }
-  if (operation.pageScope && operation.pageScope !== SiteMappings.executionScope(location.href)) {
+  if (operation.pageScope && !samePage(operation)) {
     operation.controller?.abort();
     throw Object.assign(new Error('页面已切换，填写已停止。请在当前页面重新开始。'), { code: 'PAGE_CHANGED' });
   }
@@ -338,6 +347,7 @@ async function beforeWrite(target, operation) {
   if (!target.element?.isConnected || !isVisible(target.element) || isControlDisabled(target.element)) {
     throw ControlAdapters.failure('CONTROL_UNAVAILABLE');
   }
+  if (operation?.task && target.metadata?.hotjob) checkHotjobDependencies(target, operation.task.entry);
   if (operation?.protectExisting && !operation.written && hasExistingValue(target)) {
     const error = new Error("保留网页已有内容");
     error.name = "ExistingValueError";
@@ -351,7 +361,7 @@ const SECTION_HEADING_SELECTOR = RecruitmentSystems.HEADING_SELECTOR;
 let selectedSectionScope = null;
 // 连续分区操作共享已填写的记录序号；仅驻留当前页面，不写入存储或AI。
 const sectionRecordSessions = new Map();
-let sectionRecordPage = "";
+let sectionRecordPage = null;
 function sectionRecordSelection(profile, scope, section, options) {
   if (!section.repeatable) return {};
   const entries = scopedEntries(profile, { sectionScope: scope, sectionId: section.id });
@@ -360,8 +370,10 @@ function sectionRecordSelection(profile, scope, section, options) {
   const records = globalThis.OfferFieldMatcher.formStructure(targets).flatMap(item => item.records);
   // 多条同时展开时继续按网页记录证据匹配，不能把整区压成一条。
   if (records.length !== 1 || targets.some(target => target.structure?.origin === "unresolved")) return {};
-  const page = SiteMappings.executionScope(location.href);
-  if (sectionRecordPage !== page) { sectionRecordSessions.clear(); sectionRecordPage = page; }
+  if (!sectionRecordPage || !samePage(sectionRecordPage)) {
+    sectionRecordSessions.clear();
+    sectionRecordPage = capturePageScope();
+  }
   const signature = JSON.stringify(buildProfileEntries(profile, RESUME_SCHEMA).map(entry => [entry.key, entry.value]));
   let session = sectionRecordSessions.get(section.id);
   if (!session || session.signature !== signature) {
@@ -424,7 +436,7 @@ function validateSectionScope(scope) {
     || PageDom.rootOf(scope.heading) !== scope.root || PageDom.rootOf(scope.container) !== scope.root
     || !scope.container.contains(scope.heading) || textOf(scope.heading) !== scope.title
     || scope.path.slice(0, -1).some((node, index) => node.parentElement !== scope.path[index + 1])
-    || scope.pageScope !== SiteMappings.executionScope(location.href)
+    || !samePage(scope)
     || scope.container.parentElement !== scope.containerParent
     || scopeBoundary(scope.container, scope.heading) !== scope.boundary) {
     throw Object.assign(new Error("所选网页分区已变化，请展开当前编辑区并重新选择大标题"), { code: "SECTION_CHANGED" });
@@ -435,7 +447,7 @@ function currentSectionScope(scope, section) {
   catch (error) {
     // 只在用户再次开始时恢复已关闭的整条经历弹窗；运行中仍严格验证旧范围。
     if (error.code !== "SECTION_CHANGED" || !section.repeatable || !scope.formDialog
-      || scope.container !== scope.formDialog || scope.pageScope !== SiteMappings.executionScope(location.href)
+      || scope.container !== scope.formDialog || !samePage(scope)
       || scope.formDialog.isConnected && isVisible(scope.formDialog)) throw error;
     const dialogs = PageDom.queryAll(FORM_DIALOG_SELECTOR, PageDom.snapshot(document)).filter(isFormDialog);
     if (dialogs.length !== 1 || PageDom.rootOf(dialogs[0]) !== scope.root) throw error;
@@ -455,6 +467,8 @@ function sectionContains(scope, element) {
 function selectSection(element) {
   if (["preparing", "prepared", "reviewing", "running", "paused"].includes(runtime.status)) throw new Error("请先停止当前填写，再选择分区");
   let heading = element?.closest?.(SECTION_HEADING_SELECTOR);
+  const hotjob = RecruitmentSystems.detect(element)?.id === 'hotjob' && Hotjob.section(element);
+  if (hotjob && containsNode(hotjob.heading, element)) heading = hotjob.heading;
   // 非标准标题必须具有标题结构及已知分区语义，不能把普通字段标签当作大标题。
   if (!heading) {
     const candidate = element?.closest?.('[class*="title"],[class*="header"]');
@@ -464,15 +478,15 @@ function selectSection(element) {
   if (!heading || PageDom.isExtensionNode(heading) || !isVisible(heading) || !title || title.length > 80
     || heading.closest('nav,[role="navigation"],a,button')) throw new Error("请选择编辑区域的大标题；普通字段、导航和按钮不能作为分区");
   const targets = collectTargets();
-  let container = heading.matches?.(".hc-dialog-title") ? formDialogForElement(heading) : heading.parentElement;
-  while (container && !container.matches('body,html') && !targets.some(target => container.contains(target.element) && follows(target.element, heading))) container = container.parentElement;
+  let container = hotjob ? hotjob.container : heading.matches?.(".hc-dialog-title") ? formDialogForElement(heading) : heading.parentElement;
+  while (!hotjob && container && !container.matches('body,html') && !targets.some(target => container.contains(target.element) && follows(target.element, heading))) container = container.parentElement;
   if (!container || container.matches('body,html')) throw new Error("无法确认这个标题的填写边界，请先展开编辑区；也可使用手动填写");
   const path = [];
   for (let node = heading; node && node !== container; node = node.parentElement) path.push(node);
   path.push(container);
   const scope = { heading, container, root: PageDom.rootOf(heading), title, path, containerParent: container.parentElement,
     formDialog: formDialogForElement(heading),
-    pageScope: SiteMappings.executionScope(location.href), boundary: scopeBoundary(container, heading), id: `section-pick:${nodeId(heading)}:${++operationSequence}` };
+    ...capturePageScope(), boundary: scopeBoundary(container, heading), id: `section-pick:${nodeId(heading)}:${++operationSequence}` };
   validateSectionScope(scope);
   const controls = targets.filter(target => [target.element, ...(target.elements || [])].every(control => sectionContains(scope, control)));
   if (!controls.length) throw new Error("此分区目前没有可读取的输入框，请先打开编辑；未支持的组件可用手动填写");
@@ -554,6 +568,7 @@ function isVisible(element) { return PageDom.visible(element); }
 const FORM_DIALOG_SELECTOR = '.hc-dialog,[role="dialog"],dialog[open],.el-dialog,.ant-modal,.arco-modal';
 function isFormDialog(node) {
   if (!node || !node.matches?.(FORM_DIALOG_SELECTOR) || !isVisible(node) || PageDom.isExtensionNode(node)) return false;
+  if (node.closest('.school-wrap') && RecruitmentSystems.detect(node)?.id === 'hotjob') return false;
   if (node.querySelector('.selector-panel') && !node.querySelector('form,.hc-form')
     || node.matches('.hc-dialog') && !node.querySelector('.hc-form')) return false;
   return Boolean(node.querySelector('form,.hc-form,textarea,[contenteditable="true"]')
@@ -1276,6 +1291,15 @@ function dateRangeLabel(element, label) {
 function systemMetadata(element, metadata) {
   const system = metadata.recruitmentSystem;
   if (!system) return metadata;
+  if (system === 'hotjob') {
+    const field = Hotjob.field(element);
+    metadata.hotjob = field;
+    metadata.systemField = field.key;
+    metadata.systemFieldUnsupported = !field.key;
+    metadata.label = field.label;
+    metadata.visualLabel = '';
+    return metadata;
+  }
   const field = system === 'iguopin' && Guopin.field(element, metadata);
   if (field) {
     metadata.systemField = field.key;
@@ -1432,7 +1456,9 @@ function collectTargets(scopes = null, editor = null) {
     const surface = radioSurface(radio);
     if (!isVisible(radio) && !isVisible(surface)) continue;
     const container = radio.closest('[role="radiogroup"]') || getFieldContainer(radio);
-    const key = `${rootContext(radio)}:${nodeId(container || radio.form || PageDom.rootOf(radio))}:${radio.name || nodeId(radio)}`;
+    const hotjobGroup = !radio.name && radio.closest('.ant-radio-group') && RecruitmentSystems.detect(radio)?.id === 'hotjob'
+      ? radio.closest('.ant-radio-group') : null;
+    const key = `${rootContext(radio)}:${nodeId(container || radio.form || PageDom.rootOf(radio))}:${radio.name || nodeId(hotjobGroup || radio)}`;
     if (!radioGroups.has(key)) radioGroups.set(key, { element: surface, elements: [], container });
     radioGroups.get(key).elements.push(radio);
   }
@@ -1610,6 +1636,7 @@ function aiSectionMatchesContext(sectionId, sectionContext, aiSectionMappings = 
 
 function applyAiSectionMappings(targets, aiSectionMappings = []) {
   for (const target of targets) {
+    if (target.metadata?.hotjob) continue;
     const context = target?.metadata?.sectionContext;
     const ruleMatches = Object.keys(REPEATABLE_SECTION_ALIASES)
       .filter((sectionId) => sectionTitleMatches(sectionId, context, REPEATABLE_SECTION_ALIASES[sectionId]));
@@ -1649,6 +1676,18 @@ function findRepeatableAddControl(section, aiSectionMappings = []) {
   const targets = (runtime.latestAnalysis?.targets || []).filter(target => sectionMatchesTarget(section, target));
   const scopes = new Set(targets.map(target => `${target.metadata.rootContext}|${target.sectionInstanceKey || ""}`));
   if (scopes.size > 1) return null;
+  const hotjobBlocks = pageQueryAll('.form-cell').filter(node => RecruitmentSystems.detect(node)?.id === 'hotjob'
+    && isVisible(node) && Hotjob.section(node)?.sectionId === section.id);
+  if (hotjobBlocks.length || targets.some(target => target.metadata.hotjob)) {
+    if (hotjobBlocks.length !== 1 || targets.some(target => !hotjobBlocks[0].contains(target.element))) return null;
+    const block = hotjobBlocks[0];
+    const { title, heading } = Hotjob.section(block);
+    const buttons = Array.from(block.querySelectorAll('.add-more-btn')).filter(button =>
+      button.closest('.form-cell') === block && button.closest('.add-more') && !button.closest('.form-cell-inner')
+      && isVisible(button) && !isControlDisabled(button) && button.type !== 'submit'
+      && textOf(button).replace(/\s+/g, '') === '添加新的' + title);
+    return isVisible(heading) && buttons.length === 1 ? buttons[0] : null;
+  }
   const inScope = element => {
     if (!targets.length) return true;
     if (rootContext(element) !== (targets[0].metadata.rootContext || "page")) return false;
@@ -1660,7 +1699,8 @@ function findRepeatableAddControl(section, aiSectionMappings = []) {
     return false;
   };
   const candidates = Array.from(pageQueryAll("button,a,[role='button'],[tabindex],div,span,p"))
-    .filter((element) => isVisible(element) && inScope(element) && addControlMatchesSection(element, section, aiSectionMappings))
+    .filter((element) => isVisible(element) && inScope(element) && addControlMatchesSection(element, section, aiSectionMappings)
+      && RecruitmentSystems.detect(element)?.id !== 'hotjob')
     .map((element) => element.closest("button,a,[role='button'],[tabindex]") || element);
   const unique = [...new Set(candidates)].filter(element => !isControlDisabled(element))
     .filter(element => !candidates.some(other => other !== element && element.contains(other)));
@@ -1701,6 +1741,10 @@ function hasExistingValue(target) {
   if (isCustomMultiple(target) && selectedMultipleValues(target).length > 0) return true;
   if (target.kind === "combobox" || comboboxSurface(element) !== element) {
     const surface = comboboxSurface(element);
+    if (target.metadata?.hotjob?.part === 0) {
+      const next = surface.closest('.cascader-plugins-wrap')?.querySelectorAll('.ant-select')[1];
+      if (next && comboboxSelectedText(next)) return true;
+    }
     const query = selectInput(surface);
     return comboboxSelectedText(element) !== "" || Boolean(String(element.value ?? "").trim()
       || String(query?.value ?? "").trim() || proxyChoiceControl(element)?.input.value);
@@ -1797,6 +1841,13 @@ const ATTACHMENT_INPUT_ALIASES = Object.freeze({
 });
 
 function attachmentInputScore(input, kind) {
+  if (RecruitmentSystems.detect(input)?.id === 'hotjob') {
+    // 页面另有解析、证件照、生活照、成绩证明等多个上传入口。仅接受明确的简历附件。
+    const field = input.closest('.ant-form-item');
+    return kind === 'resume' && Hotjob.section(input)?.title === '上传文件'
+      && ['个人简历', '附件简历'].includes(Hotjob.label(input)) && isVisible(field)
+      && !field.querySelector('.ant-upload-list-item') && !isControlDisabled(input) ? 1200 : -1000;
+  }
   const meaning = normalizeText(fileInputText(input));
   const aliases = ATTACHMENT_INPUT_ALIASES[kind] || [];
   const exact = aliases
@@ -1826,6 +1877,7 @@ function findAttachmentFileInput(kind = "resume", usedInputs = new Set()) {
     .filter((input) => !usedInputs.has(input))
     .map((input) => ({ input, score: attachmentInputScore(input, kind) }));
   const positive = candidates.filter(({ score }) => score > 0);
+  if (positive.length > 1 && positive.some(({ input }) => RecruitmentSystems.detect(input)?.id === 'hotjob')) return null;
   if (positive.length) return positive.sort((a, b) => b.score - a.score)[0].input;
   if (kind === "resume" && candidates.length === 1 && candidates[0].score === 0) return candidates[0].input;
   return null;
@@ -2056,7 +2108,12 @@ function optionState(scope, value) {
   if (!options.length) return { code: 'OPTIONS_NOT_LOADED' };
   // 奖牌只能在已核对的五项等级中归为「其他」。点选前也复查，避免列表更新后误选。
   const wanted = scope.guopinMedal && Guopin.standardGrades(options.map(textOf)) ? '其他' : value;
-  const matching = options.filter(option => optionMatches(option, wanted));
+  let matching = scope.hotjobMajor
+    ? Hotjob.majorOptions(options, wanted, scope.hotjobMajor.subcategory)
+    : options.filter(option => optionMatches(option, wanted));
+  if (!matching.length && scope.hotjobIndustryAlias) {
+    matching = options.filter(option => textOf(option) === scope.hotjobIndustryAlias);
+  }
   if (matching.length !== 1) return { code: matching.length ? 'OPTION_AMBIGUOUS' : 'OPTION_NOT_FOUND' };
   return { option: matching[0] };
 }
@@ -2114,7 +2171,8 @@ function comparableDate(value, monthOnly = false) {
 
 function targetReflectsValue(target, value) {
   const element = target.element;
-  if (!element || ControlAdapters.invalidField(target, getFieldContainer(element), isVisible)) return false;
+  const pending = target.metadata?.hotjob?.part === 0 ? node => hotjobPendingChild(target, node) : null;
+  if (!element || ControlAdapters.invalidField(target, getFieldContainer(element), isVisible, pending)) return false;
   if (target.kind === "radio") {
     const checked = target.elements.filter(radioIsChecked);
     return checked.length === 1 && radioMatchesValue(checked[0], value);
@@ -2179,7 +2237,8 @@ function selectSearchInput(target, scope) {
   const inputs = [target.element, ...Array.from(surface.querySelectorAll('input')),
     ...optionScopeRoots(scope).flatMap(root => Array.from(root.querySelectorAll('input')))];
   const candidates = [...new Set(inputs)].filter(node => node.matches('input') && !node.readOnly
-    && !isControlDisabled(node) && (isVisible(node) || (node.matches('.ant-select-selection-search-input')
+    && !isControlDisabled(node) && (isVisible(node) || (node.matches('.ant-select-search__field')
+      && target.metadata?.hotjob && surface.contains(node) && isVisible(surface)) || (node.matches('.ant-select-selection-search-input')
       && surface.matches('.ant-select-show-search') && surface.contains(node) && isVisible(surface)
       && RecruitmentSystems.detect(node)?.id === 'iguopin')) && ['text', 'search', ''].includes(node.type || ''));
   return candidates.length === 1 ? candidates[0] : null;
@@ -2284,6 +2343,8 @@ async function closeHcChoicePanel(scope, operation) {
 
 async function fillCustomCombobox(target, sourceValue, operation) {
   const scope = createOptionScope(target.element);
+  scope.hotjobMajor = target.hotjobMajor;
+  scope.hotjobIndustryAlias = Hotjob.industryAlias(target.metadata?.hotjob, sourceValue);
   const guopinField = target.element.closest('.edit-section') && RecruitmentSystems.detect(target.element)?.id === 'iguopin'
     ? target.metadata?.systemField || Guopin.field(target.element, {})?.key : '';
   const mapped = Guopin.awardChoice(guopinField, sourceValue);
@@ -2300,7 +2361,15 @@ async function fillCustomCombobox(target, sourceValue, operation) {
   let success = false;
   let opened = false;
   delete target.fillFailure;
-  const fail = code => { target.fillFailure = ControlAdapters.failure(code, driver.id); return false; };
+  const fail = code => {
+    target.fillFailure = ControlAdapters.failure(code, driver.id);
+    if (scope.hotjobMajor && ['OPTION_AMBIGUOUS', 'OPTION_NOT_FOUND'].includes(code)) {
+      target.fillFailure.message = code === 'OPTION_AMBIGUOUS'
+        ? '专业有同名选项，请核对这段教育经历的专业类别'
+        : '没有匹配的专业选项，请核对这段教育经历的专业名称和类别';
+    }
+    return false;
+  };
   try {
     await driver.open(target, scope, operation);
     opened = true;
@@ -2337,7 +2406,8 @@ async function fillCustomCombobox(target, sourceValue, operation) {
     // 查询期间用户可能改写搜索词或选中另一项。不能用旧查询覆盖新的选择。
     if (searchState && (searchState.input.value !== searchState.query
       || operation?.protectExisting && comboboxSelectedText(target.element))) return fail('CONTROL_UNAVAILABLE');
-    const expected = scope.guopinMedal && textOf(chosen) === mapped ? mapped : value;
+    const expected = scope.hotjobMajor || scope.hotjobIndustryAlias ? textOf(chosen)
+      : scope.guopinMedal && textOf(chosen) === mapped ? mapped : value;
     if (!await driver.select(chosen, target, operation, scope, value)) return fail(optionFailure(scope, value));
     success = await driver.verify(target, expected, operation);
     if (!success && await driver.retry(scope, value, target, operation)) success = await driver.verify(target, expected, operation);
@@ -2356,7 +2426,8 @@ async function fillCustomCombobox(target, sourceValue, operation) {
       const surface = comboboxSurface(target.element);
       if (surface.matches("hc-super-selector,hc-selector")) await closeHcChoicePanel(scope, operation);
       else if (!success && surface.isConnected && optionScopeRoots(scope).length) {
-        const owner = RecruitmentSystems.detect(surface)?.id === 'iguopin' && selectInput(surface) || surface;
+        const owner = target.metadata?.hotjob && surface.querySelector('.ant-select-selection')
+          || RecruitmentSystems.detect(surface)?.id === 'iguopin' && selectInput(surface) || surface;
         owner.dispatchEvent(pageEvent(owner, 'keydown', 'KeyboardEvent', { key: 'Escape', code: 'Escape', keyCode: 27 }));
       }
     }
@@ -2551,6 +2622,19 @@ async function navigateCalendar(calendar, wanted, operation, scope) {
     await checkpoint(operation);
     calendar = visibleCalendar(scope) || (calendar.isConnected ? calendar : null);
     if (!calendar) return null;
+    // 旧版 Ant 日历的年份面板覆盖在日期面板上。不能读取下层年份或误点下层翻年箭头。
+    const decade = calendar.querySelector('.ant-calendar-year-panel');
+    if (decade && isVisible(decade) && RecruitmentSystems.detect(scope?.element)?.id === 'hotjob') {
+      const start = calendarHeaderNumber(decade, '.ant-calendar-year-panel-decade-select');
+      if (!Number.isFinite(start)) return null;
+      const control = wanted.year < start ? decade.querySelector('.ant-calendar-year-panel-prev-decade-btn')
+        : wanted.year > start + 9 ? decade.querySelector('.ant-calendar-year-panel-next-decade-btn')
+          : findCalendarPeriod(decade, wanted, 'year');
+      if (!control || !isVisible(control) || isControlDisabled(control)) return null;
+      await clickLikeUser(control, operation);
+      await operationSleep(100, operation);
+      continue;
+    }
     const yearCell = findCalendarPeriod(calendar, wanted, 'year');
     if (yearCell) {
       await clickLikeUser(yearCell, operation);
@@ -3098,6 +3182,128 @@ async function fillPhoenixMonth(target, value, wanted, calendar, scope, operatio
   return false;
 }
 
+// 两栏共用一条必填提示。只在第一栏已选、第二栏仍为空时暂缓这一条提示，
+// 控件自身错误、其他校验文案和第二栏最终校验仍有效。
+function hotjobPendingChild(target, message) {
+  const field = target.metadata.hotjob;
+  if (!field.key || !message.matches('.ant-form-explain') || textOf(message) !== '请选择' + field.label) return false;
+  const wrap = target.element.closest('.cascader-plugins-wrap');
+  const pair = Array.from(wrap?.children || []).filter(node => node.matches('.ant-select'));
+  return pair.length === 2 && pair[0] === comboboxSurface(target.element)
+    && isVisible(pair[1]) && !comboboxSelectedText(pair[1]);
+}
+
+// 省市、学科专业、英语分数等子项只有在其上级已正确回显时才能写入。
+function checkHotjobDependencies(target, entry) {
+  const field = target.metadata.hotjob;
+  const record = target.element.closest('.form-cell-inner');
+  if (!record) throw ControlAdapters.failure('CONTROL_UNAVAILABLE');
+  const selected = (key, value) => {
+    const controls = Array.from(record.querySelectorAll('.ant-select')).filter(node =>
+      isVisible(node) && Hotjob.field(node).key === key && node.closest('.form-cell-inner') === record);
+    return controls.length === 1 && targetReflectsValue({ element: controls[0], kind: 'combobox' }, value);
+  };
+  if (field.part === 1) {
+    const parent = target.element.closest('.cascader-plugins-wrap')?.querySelector('.ant-select');
+    if (!parent || !entry.parentChoice || !valueMatches(entry.parentChoice, comboboxSelectedText(parent))) {
+      throw new Error('请先核对同一题的上级选项');
+    }
+  }
+  if (field.summary === 'highest' && field.key !== 'education.educationLevel'
+    && !selected('education.educationLevel', entry.summaryLevel)) throw new Error('请先核对最高学历');
+  if (field.summary && !['education.schoolName', 'education.educationLevel'].includes(field.key)) {
+    const schools = Array.from(record.querySelectorAll('input')).filter(input => {
+      if (!isVisible(input) || !input.value || input.closest('.ant-select')) return false;
+      const info = Hotjob.field(input);
+      return info.summary === field.summary && info.key === 'education.schoolName';
+    });
+    if (schools.some(input => input.value.trim() !== entry.summarySchool)) throw new Error('请先核对该学历的毕业学校');
+  }
+  if (entry.examType && !selected('englishAbility.level', entry.examType)) throw new Error('请先核对英语考试类型');
+}
+
+// 大易学校选择器把校名和站点内部标识一起保存。只使用本次打开的学校窗口，不直写展示框。
+async function fillHotjobSchool(target, value, operation) {
+  const root = PageDom.rootOf(target.element);
+  const panels = () => Array.from(root.querySelectorAll('.school-wrap')).filter(isVisible);
+  const failure = code => ControlAdapters.failure(code, 'hotjob-school');
+  if (panels().length) throw failure('CHOICE_PANEL_OPEN');
+  await beforeWrite(target, operation);
+  await clickLikeUser(target.element, operation);
+  const deadline = Date.now() + 1800;
+  while (!panels().length && Date.now() < deadline) await operationSleep(60, operation);
+  const [panel, other] = panels();
+  const form = panel?.querySelector('.school-form');
+  if (!panel) throw failure('POPUP_NOT_FOUND');
+  if (other || !form || !/^请选择学校[：:]?$/.test(textOf(form.querySelector('.tit')))) throw failure('CHOICE_PANEL_OPEN');
+  const owned = () => panels().length === 1 && panels()[0] === panel && panel.querySelector('.school-form') === form;
+  const buttons = label => Array.from(panel.querySelector('.ant-modal-footer')?.querySelectorAll('button') || [])
+    .filter(button => button.type !== 'submit' && textOf(button).replace(/\s+/g, '') === label && isVisible(button) && !isControlDisabled(button));
+  const search = form.querySelector('.search-bar')?.querySelector('input');
+  const wanted = String(value).trim();
+  const candidates = () => Array.from(form.querySelector('.school-list')?.querySelectorAll('.school-item') || [])
+    .filter(item => isVisible(item) && !isControlDisabled(item) && textOf(item) === wanted);
+  const waitClosed = async () => {
+    const end = Date.now() + 1000;
+    while (isVisible(panel) && Date.now() < end) await operationSleep(60, operation);
+  };
+  let searched = false;
+  try {
+    if (!wanted || !search || !isVisible(search) || search.value || isControlDisabled(search)) throw failure('CONTROL_UNAVAILABLE');
+    await operationSleep(180, operation);
+    if (!owned()) throw failure('CHOICE_PANEL_OPEN');
+    // 初始列表只展示默认省份。用完整校名重新查找，避免只核对默认省的同名项。
+    if (search.value) throw failure('CONTROL_UNAVAILABLE');
+    setNativeValue(search, wanted, operation);
+    search.dispatchEvent(pageEvent(search, 'input'));
+    searched = true;
+    await operationSleep(300, operation);
+    const end = Date.now() + 2600;
+    let chosen;
+    let previous;
+    while (Date.now() < end) {
+      await operationSleep(120, operation);
+      if (!owned() || search.value !== wanted) throw failure('CHOICE_PANEL_OPEN');
+      const matches = candidates();
+      if (matches.length > 1) throw failure('OPTION_AMBIGUOUS');
+      if (matches[0] && matches[0] === previous && !isVisible(form.querySelector('.ant-spin-spinning'))) {
+        chosen = matches[0];
+        break;
+      }
+      previous = matches[0];
+    }
+    if (!chosen) throw failure('OPTION_NOT_FOUND');
+    await beforeWrite(target, operation);
+    if (!owned() || search.value !== wanted || candidates().length !== 1 || candidates()[0] !== chosen
+      || operation?.protectExisting && hasExistingValue(target)) throw failure('CONTROL_UNAVAILABLE');
+    await clickLikeUser(chosen, operation);
+    await operationSleep(200, operation);
+    if (owned() && !targetReflectsValue(target, wanted)) {
+      const selected = Array.from(form.querySelector('.school-list').querySelectorAll('.school-item'))
+        .filter(item => isVisible(item) && item.matches('.active,.selected,[aria-selected="true"]'));
+      const confirm = buttons('选择');
+      if (selected.length !== 1 || textOf(selected[0]) !== wanted || confirm.length !== 1) throw failure('VERIFY_FAILED');
+      await beforeWrite(target, operation);
+      if (!owned() || buttons('选择')[0] !== confirm[0] || !selected[0].isConnected
+        || operation?.protectExisting && hasExistingValue(target)) throw failure('CONTROL_UNAVAILABLE');
+      await clickLikeUser(confirm[0], operation);
+    }
+    await waitClosed();
+    if (isVisible(panel) || !await waitForValueReflection(target, wanted, 1000, operation)) throw failure('VERIFY_FAILED');
+    return true;
+  } finally {
+    if (!operation?.controller?.signal.aborted && owned()) {
+      await checkpoint(operation);
+      const cancel = buttons('取消');
+      if (cancel.length === 1 && search?.value === (searched ? wanted : '')) {
+        await clickLikeUser(cancel[0], operation);
+        await waitClosed();
+      }
+    }
+    if (!operation?.controller?.signal.aborted && panels().length) throw failure('POPUP_NOT_CLOSED');
+  }
+}
+
 async function fillTarget(target, entry, operation) {
   target = { ...target, expectedFieldType: entry.fieldType };
   if (guopinLocked(target)) throw new Error('国聘已锁定此项，请在网站核对实名资料');
@@ -3105,6 +3311,13 @@ async function fillTarget(target, entry, operation) {
   await checkpoint(operation);
   if (operation?.protectExisting && hasExistingValue(target)) {
     const error = new Error("保留网页已有内容"); error.name = "ExistingValueError"; throw error;
+  }
+  if (target.metadata?.hotjob) {
+    checkHotjobDependencies(target, entry);
+    if (target.metadata.hotjob.school) return fillHotjobSchool(target, entry.value, operation);
+    if (target.metadata.hotjob.part === 1 && target.metadata.hotjob.key === 'education.major') {
+      target.hotjobMajor = { subcategory: entry.majorSubcategory };
+    }
   }
   const adapter = controlAdapters.find(candidate => candidate.matches(target, entry));
   if (!adapter) return false;
@@ -3178,11 +3391,30 @@ function unusedProfileEntries() {
     .map(entry => ({ ...entry }));
 }
 
+function hotjobManualSummary() {
+  const labels = new Set();
+  for (const target of runtime.latestAnalysis?.targets || []) {
+    const field = target.metadata?.hotjob;
+    if (Hotjob.manualReason(field) && isVisible(target.element) && !hasExistingValue(target)) labels.add(field.label);
+  }
+  return labels.size ? '。简历中没有对应资料，请手动补填' + [...labels].join('、') : '';
+}
+
 function diagnosticFields() {
   const results = new Map(runtime.fieldResults);
   const matched = new Set(runtime.latestAnalysis?.matches.map(match => match.target.key) || []);
+  const manualItems = new Set();
   for (const target of runtime.latestAnalysis?.targets || []) {
     if (matched.has(target.key) || hasExistingValue(target)) continue;
+    const reason = Hotjob.manualReason(target.metadata.hotjob);
+    if (reason) {
+      const item = getFieldContainer(target.element);
+      if (manualItems.has(item)) continue;
+      manualItems.add(item);
+      results.set(target.key, { id: target.key, label: target.metadata.label, status: 'unmatched',
+        code: 'MANUAL_REQUIRED', reason, candidates: [] });
+      continue;
+    }
     if (!results.has(target.key)) results.set(target.key, {
       id: target.key, label: target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder || "未命名字段",
       status: "unmatched", code: target.matchIssueCode || "FIELD_AMBIGUOUS", reason: target.matchIssue || "未匹配", candidates: target.matchCandidates || []
@@ -3277,7 +3509,7 @@ async function retryField(id) {
   const task = analysis.matches.find(match => match.target === target);
   if (!task) throw new Error(target.matchIssue || "请先纠正字段映射；经历归属不明确时请使用手动填写");
   runtime.operation?.controller.abort();
-  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true, sectionScope: runtime.options.sectionScope, pageScope: SiteMappings.executionScope(location.href) };
+  const operation = { id: ++operationSequence, controller: new AbortController(), automatic: true, singleTarget: true, sectionScope: runtime.options.sectionScope, ...capturePageScope() };
   runtime.operation = operation;
   runtime.stopRequested = false;
   runtime.pauseRequested = false;
@@ -3290,7 +3522,7 @@ async function retryField(id) {
     if (operation !== runtime.operation) return publicStatus();
     if (priorFailure) { const index = runtime.failedFields.indexOf(priorFailure); if (index >= 0) runtime.failedFields.splice(index, 1); }
     recordTaskResult(task, "filled");
-    runtime.usedEntryKeys.add(task.entry.key);
+    runtime.usedEntryKeys.add(task.sourceKey || task.entry.key);
     runtime.completedEntries.add(task.entry.key);
     runtime.filled++;
     runtime.status = "completed";
@@ -3398,7 +3630,7 @@ function analyze(profile, options = {}, partial = null) {
       aiMatched: matches.filter((match) => match.source === "ai").length,
       labeled: targets.filter((target) => target.metadata.label || target.metadata.visualLabel || target.metadata.ariaLabel || target.metadata.placeholder).length,
       skippedExisting: matches.length - tasks.length,
-      unmatchedProfile: Math.max(0, entries.length - matches.length),
+      unmatchedProfile: entries.length - new Set(matches.map(match => match.sourceKey || match.entry.key)).size,
       currentLabel: diagnosticMessage(entries.length, targets.length, matches.length, tasks.length)
     }
   };
@@ -3462,6 +3694,7 @@ function refreshCurrentAnalysis() {
 }
 
 function sectionMatchesTarget(section, target) {
+  if (target.metadata.hotjob) return target.metadata.hotjob.sectionId === section.id;
   const aliases = REPEATABLE_SECTION_ALIASES[section.id] ?? [section.title];
   return sectionTitleMatches(section.id, target.metadata.sectionContext, aliases)
     || target.aiSectionId === section.id;
@@ -3470,22 +3703,27 @@ function sectionMatchesTarget(section, target) {
 function matchedSourceKeysForSection(analysis, sectionId) {
   return new Set(
     analysis.matches
-      .filter((match) => match.entry.sectionId === sectionId)
+      .filter((match) => match.entry.sectionId === sectionId && !match.target.metadata.hotjob?.summary)
       .map((match) => match.sourceKey || match.entry.key)
   );
 }
 
 function pendingRepeatableEntries(analysis, section) {
+  const matches = analysis.matches.filter(match => !match.target.metadata.hotjob?.summary);
   const matchedKeys = new Set(
-    analysis.matches.map((match) => match.sourceKey || match.entry.key)
+    matches.map((match) => match.sourceKey || match.entry.key)
   );
   const matchedItemIndexes = new Set(
-    analysis.matches
+    matches
       .filter((match) => match.entry.sectionId === section.id)
       .map((match) => Number(String(match.sourceKey || match.entry.key).split(".")[1]) || 0)
   );
+  const sectionTargets = analysis.targets.filter((target) => sectionMatchesTarget(section, target));
+  const restricted = sectionTargets.some(target => target.metadata.hotjob?.bachelorFirst)
+    ? Hotjob.education(analysis.entries).eligible : null;
   const pending = analysis.entries.filter((entry) => {
     if (entry.skipAutoFill || matchedKeys.has(entry.key)) return false;
+    if (restricted && !restricted.has(entry.key.split('.')[1])) return false;
     return entry.sectionId === section.id;
   });
   if (!pending.length) return [];
@@ -3495,10 +3733,9 @@ function pendingRepeatableEntries(analysis, section) {
   });
   if (!pendingItems.length) return [];
 
-  const sectionTargets = analysis.targets.filter((target) => sectionMatchesTarget(section, target));
   // 无法绑定已有记录不等于网页缺少记录，不能因此自动补建重复经历。
   if (sectionTargets.some(target => target.structure?.binding === 'unresolved')) return [];
-  const sectionHasMatches = analysis.matches.some((match) => match.entry.sectionId === section.id);
+  const sectionHasMatches = matches.some((match) => match.entry.sectionId === section.id);
   if (!sectionTargets.length && !sectionHasMatches) return pendingItems;
   const availableTargets = sectionTargets.length ? sectionTargets : analysis.targets;
   return pendingItems.filter((entry) => availableTargets.some((target) => scoreMatch(entry, target.metadata) >= 70));
@@ -4090,7 +4327,7 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
           acknowledgeVerifiedWrite(done.target);
         }
       } catch (error) {
-        if (error.name === "AbortError") throw error;
+        if (error.name === "AbortError" || error.code === "PAGE_CHANGED") throw error;
         if (["CHOICE_PANEL_OPEN", "POPUP_NOT_CLOSED"].includes(error.code)) {
           if (operation.guopinRoot) error.message = `${task.target.metadata?.label || task.entry.label}：${error.message}`;
           throw error;
@@ -4127,7 +4364,8 @@ async function runSequentially(operation = runtime.operation || { automatic: tru
         operation.sectionRecordSession.pending = null;
       }
     }
-    runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}` + (operation.sectionScope ? "。请检查并自行保存当前部分，再选择下一部分" : "");
+    runtime.currentLabel = `完成：成功 ${runtime.filled}，跳过 ${runtime.skipped}` + hotjobManualSummary()
+      + (operation.sectionScope ? "。请检查并自行保存当前部分，再选择下一部分" : "");
   } catch (error) {
     if (operation.controller && operation.controller !== runtime.operation?.controller) return;
     stopAnalysisWatch();
@@ -4346,6 +4584,17 @@ async function continueReview(semanticOptions = {}) {
 
 function targetFromElement(element) {
   if (!element?.matches || !element.isConnected) return null;
+  if (RecruitmentSystems.detect(element)?.id === 'hotjob') {
+    if (RecruitmentSystems.excluded(element) || element.closest('.ant-calendar,.ant-select-dropdown')) return null;
+    // 点击筛选框或选项标题后仍定位到原选择控件，不能把临时搜索框变成填写目标。
+    const surface = element.closest('.ant-select');
+    if (surface) {
+      const trigger = surface.querySelector('.ant-select-selection');
+      return trigger ? { element: trigger, elements: [trigger], kind: 'combobox' } : null;
+    }
+    const radio = element.closest('.ant-radio-wrapper')?.querySelector('input[type="radio"]');
+    if (radio) element = radio;
+  }
   const control = element.closest([
     'input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="password"])',
     "textarea", "select", '[contenteditable="true"]', '[role="combobox"]', '[role="checkbox"]', '[role="radio"]'
@@ -4376,9 +4625,29 @@ function targetFromElement(element) {
   return { element: control, elements: [control], kind };
 }
 
-async function fillEntryIntoElement(entry, element) {
+async function fillEntryIntoElement(entry, element, entries = []) {
   const target = targetFromElement(element);
   if (!target) return false;
+  if (RecruitmentSystems.detect(target.element)?.id === 'hotjob') {
+    const field = Hotjob.field(target.element);
+    if (field.school) {
+      if (entry.fieldId !== 'schoolName') return false;
+      return fillHotjobSchool(target, entry.value);
+    }
+    if (target.kind === 'combobox' && field.key === entry.sectionId + '.' + entry.fieldId) {
+      target.metadata = { hotjob: field };
+      if (field.part === 1 && field.key === 'education.major') {
+        const related = key => entries.find(item => item.key === entry.key.replace(/\.major$/, '.' + key))?.value;
+        const category = entry.parentChoice || related('majorCategory');
+        const parent = target.element.closest('.cascader-plugins-wrap')?.querySelector('.ant-select');
+        if (!parent || !valueMatches(category, comboboxSelectedText(parent))) return false;
+        target.hotjobMajor = { subcategory: entry.majorSubcategory || related('majorSubcategory') };
+      }
+      const value = field.part !== undefined && REGION_FIELD_IDS.has(entry.fieldId)
+        ? splitRegionValue(entry.value)[field.part] : Hotjob.choice(field.key, entry.value);
+      return Boolean(value) && fillCustomCombobox(target, value);
+    }
+  }
   const success = await fillTarget(target, entry);
   if (success) {
     try { target.element.focus({ preventScroll: true }); } catch {}

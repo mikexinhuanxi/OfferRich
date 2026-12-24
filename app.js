@@ -656,16 +656,49 @@ function releaseHistoryMarkup(logs, installedVersion) {
   </article>`).join("");
 }
 
+// 只允许扩展随包提供的标识。平台名始终以文字显示，图标无需重复朗读。
+const releaseLogos = {
+  dayee: "assets/platform-logos/dayee.png",
+  guopin: "assets/platform-logos/guopin.png",
+  beisen: "assets/platform-logos/beisen.png",
+  zhaopin: "assets/platform-logos/zhaopin.png",
+  yingjiesheng: "assets/platform-logos/yingjiesheng.png",
+  "51job": "assets/platform-logos/51job.png",
+  feishu: "assets/platform-logos/feishu.png"
+};
+
+function releaseLogoMarkup(logo) {
+  if (logo === "friends") return `<span class="release-logo release-friends" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1A5 5 0 0 1 7.5 14h3a5 5 0 0 1 5 5v1M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5a5 5 0 0 1 3.5 4.8v.7"/>
+    </svg>
+  </span>`;
+  if (!Object.hasOwn(releaseLogos, logo)) return "";
+  return `<span class="release-logo"><img src="${releaseLogos[logo]}" alt="" width="32" height="32"></span>`;
+}
+
+function releasePlatformMarkup({ name, logo, version }) {
+  const brand = `${releaseLogoMarkup(logo)}<span>${escapeHtml(name)}</span>`;
+  if (!version) return `<li>${brand}</li>`;
+  const label = `查看${escapeHtml(name)}的 v${escapeHtml(version)} 更新记录`;
+  return `<li><button type="button" class="release-platform-jump" data-release-version="${escapeHtml(version)}"
+    title="${label}" aria-label="${label}">${brand}</button></li>`;
+}
+
 function releaseHighlightsMarkup(highlights) {
-  return highlights.map(({ title, status, description, version }) => `
-    <li>
+  return highlights.map(({ title, status, description, version, logo, platforms }) => `
+    <li class="release-highlight${platforms?.length ? " has-platforms" : ""}">
       <div class="release-highlight-head">
-        <h4>${escapeHtml(title)}</h4>
-        <span data-status="${escapeHtml(status)}">${escapeHtml(status)}</span>
-        <button type="button" class="release-jump" data-release-version="${escapeHtml(version)}"
-          aria-label="查看${escapeHtml(title)}的 v${escapeHtml(version)} 更新记录">v${escapeHtml(version)} <span aria-hidden="true">↓</span></button>
+        ${releaseLogoMarkup(logo)}
+        <div class="release-highlight-title">
+          <h4>${escapeHtml(title)}</h4>
+          <span data-status="${escapeHtml(status)}">${escapeHtml(status)}</span>
+        </div>
+        ${version ? `<button type="button" class="release-jump" data-release-version="${escapeHtml(version)}"
+          aria-label="查看${escapeHtml(title)}的 v${escapeHtml(version)} 更新记录">v${escapeHtml(version)} <span aria-hidden="true">↓</span></button>` : ""}
       </div>
-      <p>${escapeHtml(description)}</p>
+      ${platforms?.length ? `<ul class="release-platforms">${platforms.map(releasePlatformMarkup).join("")}</ul>` : ""}
+      ${description ? `<p>${escapeHtml(description)}</p>` : ""}
     </li>`).join("");
 }
 

@@ -204,6 +204,7 @@ function buildProfileEntries(profile, schema, options = {}) {
         if (!isUsefulValue(value)) continue;
         entries.push({
           key: `${section.id}.${itemIndex}.${field.id}`,
+          ...(!hasStoredValue && field.fillDefaultWhenMissing ? { fromDefault: true } : {}),
           sectionId: section.id,
           sectionTitle: section.title,
           fieldId: field.id,
@@ -357,6 +358,8 @@ function scoreEntryForTarget(entry, target) {
 }
 
 function repeatSectionIdForTarget(target) {
+  const hotjob = target?.metadata?.hotjob;
+  if (hotjob) return REPEATABLE_SECTION_TITLES[hotjob.sectionId] ? hotjob.sectionId : '';
   const matches = Object.entries(REPEATABLE_SECTION_TITLES)
     .filter(([sectionId, titles]) => sectionTitleMatches(sectionId, target?.metadata?.sectionContext, titles))
     .map(([sectionId]) => sectionId);
@@ -613,7 +616,11 @@ function captureRecordHistory(targets) {
 }
 
 function prepareRepeatTargetBindings(entries, targets, options = {}) {
+  const hotjobEducation = targets.some(target => target.metadata?.hotjob)
+    ? globalThis.OfferRecruitmentSystems.hotjob.education(entries) : null;
   for (const target of targets) {
+    const summary = target.metadata?.hotjob?.summary;
+    if (summary) target.summaryRecord = hotjobEducation[summary];
     delete target.structure;
     delete target.repeatSectionId;
     delete target.repeatGroupIndex;
@@ -624,6 +631,8 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
 
   const groups = repeatTargetGroups(entries, targets);
   const records = repeatableRecords(entries);
+  const allowed = (group, record) => record.sectionId === group.sectionId
+    && (!group.targets[0].metadata.hotjob?.bachelorFirst || hotjobEducation.eligible.has(String(record.itemIndex)));
   if (!groups.length) return;
   if (!records.length) {
     groups.forEach(markRepeatTargetSkipped);
@@ -648,7 +657,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
       ...evidence,
       confirmed,
       score: evidence.score + (confirmed ? 10000 : 0),
-      sameSection: record.sectionId === group.sectionId
+      sameSection: allowed(group, record)
     };
   }))
     .filter((candidate) => candidate.group.origin !== "unresolved" && candidate.sameSection && candidate.score > 0 && (candidate.confirmed || candidate.strongHits > 0 || candidate.dateHits >= 2))
@@ -665,7 +674,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
     const uniquelySupported = new Set();
     for (const target of group.targets) {
       if (!isDistinctiveEvidenceValue(target.metadata?.currentValue)) continue;
-      const supported = records.filter(record => record.sectionId === group.sectionId && currentEvidenceScore(target, record.entries) > 0);
+      const supported = records.filter(record => allowed(group, record) && currentEvidenceScore(target, record.entries) > 0);
       if (supported.length === 1) uniquelySupported.add(supported[0].key);
     }
     if (uniquelySupported.size > 1 || (ranked.length > 1 && ranked[0].score - ranked[1].score < (options.recordMinimumMargin ?? 8))) {
@@ -697,7 +706,7 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
     if (assignedGroups.has(group) || ambiguousGroups.has(group)) continue;
     const assignedRecords = assignedRecordsByPageSection.get(group.sectionId) || new Set();
     const fallback = records.find((record) =>
-      record.sectionId === group.sectionId && !assignedRecords.has(record.key) && !reservedRecords.has(record.key)
+      allowed(group, record) && !assignedRecords.has(record.key) && !reservedRecords.has(record.key)
     );
     if (group.origin === "unresolved" || !fallback || repeatGroupHasUsefulValue(group) || continuity.get(group)?.blockEmpty) {
       markRepeatTargetSkipped(group);
@@ -711,6 +720,9 @@ function prepareRepeatTargetBindings(entries, targets, options = {}) {
 }
 
 function sourceEntryMatchesTargetBinding(sourceEntry, target) {
+  if (target?.metadata?.hotjob?.summary) {
+    return sourceEntry.sectionId === 'education' && sourceEntry.key.split('.')[1] === target.summaryRecord;
+  }
   if (target?.repeatSkip) return false;
   if (target?.repeatSourceSectionId) {
     return sourceEntry.sectionId === target.repeatSourceSectionId
@@ -785,6 +797,8 @@ function prepareRegionTargetBindings(targets) {
   const groups = new Map();
   for (const target of targets) {
     delete target.metadata.regionBinding;
+    // 大易的地区和专业使用相同的并排控件。只能按当前题的明确含义拆分。
+    if (target.metadata.hotjob) continue;
     if (!["select", "combobox"].includes(target.kind || target.metadata.controlType)) continue;
     for (let node = target.element?.parentElement, depth = 0; node && depth < 5; node = node.parentElement, depth++) {
       if (["BODY", "FORM", "MAIN", "HTML"].includes(node.tagName)) break;
@@ -826,7 +840,43 @@ function graduateValue(value) {
   return /应届|在校|无工作经验/.test(normalized) ? "是" : "否";
 }
 
-function adaptEntryForTarget(entry, metadata, usageIndex = 0) {
+function adaptHotjobEntry(entry, metadata, entries) {
+  const { summary, part, label } = metadata.hotjob;
+  const hotjob = globalThis.OfferRecruitmentSystems.hotjob;
+  const sibling = field => entries.find(item => item.sectionId === entry.sectionId && !item.fromDefault
+    && entryItemIndex(item) === entryItemIndex(entry) && item.fieldId === field)?.value;
+  if (entry.fromDefault && entry.sectionId === 'englishAbility') return null;
+  if (metadata.systemField === 'basicInfo.idNumber' && !valueMatches(sibling('idType') || '身份证', '身份证')) return null;
+  if (metadata.systemField === 'education.gpa' && label === '绩点(4分制)'
+    && (!/^\d(?:\.\d+)?$/.test(entry.value) || Number(entry.value) > 4)) return null;
+  const adapted = { ...entry, value: hotjob.choice(metadata.systemField, entry.value) };
+  if (summary) {
+    adapted.key = entry.key.replace(/^(education\.\d+)\./, '$1.' + summary + '.');
+    adapted.label = label;
+    adapted.summaryLevel = sibling('educationLevel');
+    adapted.summarySchool = sibling('schoolName');
+  }
+  if (metadata.systemField === 'englishAbility.score') {
+    adapted.examType = hotjob.choice('englishAbility.level', sibling('level'));
+    if (!adapted.examType) return null;
+  }
+  if (part === undefined) return adapted;
+  if (entry.fieldId === 'majorCategory') return adapted;
+  if (entry.fieldId === 'major') {
+    adapted.parentChoice = sibling('majorCategory');
+    adapted.majorSubcategory = sibling('majorSubcategory');
+    return adapted.parentChoice ? adapted : null;
+  }
+  const parts = splitRegionValue(entry.value);
+  // 省市题不把只有城市的资料写进省份，也不推测缺失的上级。
+  if (parts.length < 2 && !/^(北京|上海|天津|重庆)市?$/.test(parts[0])) return null;
+  if (!parts[part]) return null;
+  return { ...adapted, key: adapted.key + '.region.' + part, value: parts[part],
+    regionParts: [parts[part]], parentChoice: part ? parts[0] : undefined };
+}
+
+function adaptEntryForTarget(entry, metadata, usageIndex = 0, entries = []) {
+  if (metadata.hotjob) return usageIndex ? null : adaptHotjobEntry(entry, metadata, entries);
   const meaning = metadataMeaning(metadata);
   if (metadata.recruitmentSystem === 'iguopin' && metadata.systemField === 'education.educationForm'
     && entry.fieldId === 'educationForm') {
@@ -923,6 +973,8 @@ function explicitMeaningConflicts(entry, metadata = {}) {
     const canonical = entry.fieldType === 'date' && /\.(startDate|endDate)$/.test(entry.key)
       ? `${own}.${entry.key.split('.').at(-1)}` : own;
     if (metadata.systemField !== canonical) return true;
+    // 大易同名问题（如本人和家属的出生日期）只服从已确认的分区和本题标签。
+    if (metadata.hotjob) return false;
   }
   return signals.some(text => {
     // 国聘「荣誉奖励」将获奖时间标为「获得时间」。其他分区仍保留证书日期的排他规则。
@@ -931,6 +983,11 @@ function explicitMeaningConflicts(entry, metadata = {}) {
     const keys = EXPLICIT_FIELD_MEANINGS.get(text);
     return keys && !keys.has(own);
   });
+}
+
+function usageKey(key, metadata) {
+  const field = metadata.hotjob;
+  return field ? [key, field.summary, field.part].join('|') : key;
 }
 
 function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}) {
@@ -950,8 +1007,8 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
     for (const sourceEntry of entries) {
       if (!sourceEntryMatchesTargetBinding(sourceEntry, target) || !compatibleTarget(sourceEntry, target.metadata)) continue;
       if (sourceEntry.fieldId === "workExperience" && metadataMeaning(target.metadata).includes("应届") && entries.some(item => item.fieldId === "isFreshGraduate")) continue;
-      const usageIndex = usageCounts.get(sourceEntry.key) ?? 0;
-      const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
+      const usageIndex = usageCounts.get(usageKey(sourceEntry.key, target.metadata)) ?? 0;
+      const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex, entries);
       if (!entry) continue;
       const remembered = local && globalThis.OfferSiteMappings.matchesRef(sourceEntry, local.field);
       const score = target.metadata.regionBinding ? 150 : remembered ? 1000 : scoreEntryForTarget(entry, target);
@@ -968,7 +1025,8 @@ function matchEntriesToTargets(entries, targets, minimumScore = 70, options = {}
     }
     if (best) {
       if (target.structure) Object.assign(target.structure, { fieldId: best.entry.fieldId, sourceField: best.sourceEntry.key });
-      usageCounts.set(best.sourceEntry.key, (usageCounts.get(best.sourceEntry.key) ?? 0) + 1);
+      const key = usageKey(best.sourceEntry.key, target.metadata);
+      usageCounts.set(key, (usageCounts.get(key) ?? 0) + 1);
       matches.push({ entry: best.entry, sourceKey: best.sourceEntry.key, source: best.remembered ? "local" : "rule", score: best.score, target: best.target });
     } else if (target.metadata.regionBinding && !target.metadata.regionBinding.ambiguous) {
       target.matchIssueCode = "REGION_DATA_MISSING";
@@ -985,7 +1043,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
   const usedTargets = new Set(ruleMatches.map((match) => match.target));
   const usageCounts = new Map();
   for (const match of ruleMatches) {
-    const sourceKey = match.sourceKey || match.entry.key;
+    const sourceKey = usageKey(match.sourceKey || match.entry.key, match.target.metadata);
     usageCounts.set(sourceKey, (usageCounts.get(sourceKey) ?? 0) + 1);
   }
 
@@ -999,8 +1057,9 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
     if (!target || !sourceEntry || usedTargets.has(target)) continue;
     if (!sourceEntryMatchesTargetBinding(sourceEntry, target) || !compatibleTarget(sourceEntry, target.metadata)) continue;
     if (mapping.targetSignature && mapping.targetSignature !== targetSignature(target.metadata)) continue;
-    const usageIndex = usageCounts.get(sourceEntry.key) ?? 0;
-    const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex);
+    const key = usageKey(sourceEntry.key, target.metadata);
+    const usageIndex = usageCounts.get(key) ?? 0;
+    const entry = adaptEntryForTarget(sourceEntry, target.metadata, usageIndex, entries);
     if (!entry) continue;
     if (target.structure) Object.assign(target.structure, { fieldId: entry.fieldId, sourceField: sourceEntry.key });
     merged.push({
@@ -1011,7 +1070,7 @@ function mergeAiMappings(entries, targets, ruleMatches, aiMappings, minimumConfi
       target
     });
     usedTargets.add(target);
-    usageCounts.set(sourceEntry.key, usageIndex + 1);
+    usageCounts.set(key, usageIndex + 1);
   }
 
   return finalizeRegionPlans(merged.sort((a, b) => Math.abs(a.target.top - b.target.top) > 4

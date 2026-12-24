@@ -87,7 +87,7 @@ function harness() {
     },
   });
   for (const source of scripts.slice(0, -1)) vm.runInContext(source, context);
-  const expose = 'globalThis.testApi = {activeFormDialog, formDialogForElement, dialogEntryPoints, dialogRecordIndexes, runDialogSequence, waitForDialogClose, configureSequentialRun, selectSection, startSection, scopedEntries, scopedTargets, validateSectionScope, beforeWrite, sectionContains, proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
+  const expose = 'globalThis.testApi = {findAttachmentFileInput, activeFormDialog, formDialogForElement, dialogEntryPoints, dialogRecordIndexes, runDialogSequence, waitForDialogClose, configureSequentialRun, selectSection, startSection, scopedEntries, scopedTargets, validateSectionScope, beforeWrite, sectionContains, proxyChoiceControl, formattedDateInput, dateFormatHint, metadataFor, refreshCurrentAnalysis, acknowledgeVerifiedWrite, analysisIsCurrent, ensureRepeatableTargets, resolveCurrentTaskTarget, findRepeatableAddControl, reviewDeleteControl, reviewDelete, waitForRepeatableRefresh, runtime, pendingRepeatableEntries, repeatGroupKeyForElement, fillTarget, fillCustomCombobox, targetReflectsValue, waitForValueReflection, hasExistingValue, runSequentially, publicStatus, stop, pause, resume, navigateCalendar, analyze, collectTargets, createCalendarScope, visibleCalendar, dateGranularity, findCalendarPeriod, fillCustomDatePicker, findCalendarDay, dateRangeLabel, focusField, rememberField, retryField};';
   vm.runInContext(scripts.at(-1).replace(/\}\)\(\);\s*$/, `${expose}\nglobalThis.testApi.refreshTaskQueue = refreshTaskQueue;\n})();`), context);
   function target(element, kind = 'input') { return { element, elements: [element], kind, metadata: { inputType: element.type } }; }
   return { context, api: context.testApi, matcher: context.OfferFieldMatcher, Element, Input, Select, Textarea, target, nodes, panels, options, elapsed: () => now, setTick(fn) { tick = fn; } };
@@ -4120,4 +4120,785 @@ test('国聘只在对应分区使用学校、教育形式与项目介绍，不�
     { aiMappings: [{ targetIndex: 3, entryKey: 'internship.0.companyName', confidence: 1 }] });
   assert.deepEqual(Array.from(a.matches, m => m.entry.value), ['甲项目', '甲介绍', '甲职责']);
   assert.equal(pj.inputs.at(-1).value, '');
+});
+
+// 大易分区页的可见结构。企业、选项和虚构资料均由夹具提供，不请求招聘网站。
+function hotjobPage() {
+  const h = sectionHarness();
+  h.context.location.href = 'https://example.hotjob.cn/pb/resumeOperation.html';
+  const doc = h.context.document;
+  doc.querySelector = selector => doc.body.querySelector(selector);
+  const matches = h.Input.prototype.matches;
+  h.Input.prototype.matches = function(selector) {
+    return selector.split(',').some(s => s === 'input[type="' + this.type + '"]') || matches.call(this, selector);
+  };
+  function node(parent, cls, text = '', tag = 'DIV', attrs = {}) {
+    const el = new h.Element({ ...attrs, class: cls });
+    el.textContent = text; el.tagName = tag; parent.append(el); return el;
+  }
+  const root = node(node(doc.body, 'resume-operation-wrap'), 'ant-form', '', 'FORM');
+  const controls = [];
+  function position(el) {
+    controls.push(el);
+    el.getBoundingClientRect = () => ({ top: 40 * controls.indexOf(el), left: 100, width: el.visible ? 160 : 0, height: 28 });
+    return el;
+  }
+  function section(title, remark = '') {
+    const block = node(root, 'form-cell');
+    const header = node(block, 'tit-wrap');
+    const heading = node(header, 'tit', title);
+    node(header, 'tit-remark', remark);
+    const body = node(block, 'form-cell-right');
+    const record = () => node(body, 'form-cell-inner');
+    const add = () => node(node(body, 'add-more'), 'add-more-btn', '添加新的' + title.replace(/必填$/, ''));
+    return { block, heading, body, record, add };
+  }
+  function field(parent, label) {
+    const item = node(parent, 'ant-row ant-form-item');
+    node(item, 'ant-form-item-label', label);
+    return node(node(item, 'ant-form-item-control'), 'ant-form-item-children');
+  }
+  function input(parent, label, attrs = {}) {
+    const el = new h.Input(attrs); field(parent, label).append(el); return position(el);
+  }
+  let count = 0;
+  function select(parent, options = []) {
+    const id = 'choices-' + ++count;
+    const surface = position(node(parent, 'ant-select ant-select-enabled'));
+    const trigger = node(surface, 'ant-select-selection', '', 'DIV', { role: 'combobox', 'aria-controls': id });
+    const rendered = node(trigger, 'ant-select-selection__rendered');
+    const selected = node(rendered, 'ant-select-selection-selected-value');
+    const search = new h.Input({ class: 'ant-select-search__field' });
+    search.visible = false; rendered.append(search);
+    const menu = node(doc.body, 'ant-select-dropdown'); menu.visible = false;
+    const list = node(menu, 'ant-select-dropdown-menu', '', 'UL', { role: 'listbox' });
+    h.nodes.set(id, list);
+    trigger.onClick = () => { menu.visible = true; };
+    const add = label => {
+      const option = node(list, 'ant-select-dropdown-menu-item', label, 'LI', { role: 'option' });
+      option.onClick = () => { selected.textContent = label; menu.visible = false; search.value = ''; };
+      return option;
+    };
+    options.forEach(add);
+    return { surface, trigger, selected, search, menu, add };
+  }
+  function pair(record, label, first, second) {
+    const wrap = node(field(record, label), 'cascader-plugins-wrap');
+    return [select(wrap, first), select(wrap, second)];
+  }
+  return { h, doc, root, node, section, input, field, select, pair, position };
+}
+
+test('大易只识别 hotjob.cn 及子域中的简历表单，排除登录、职位搜索和仿冒后缀', () => {
+  const { h, doc, section, input } = hotjobPage();
+  const systems = h.context.OfferRecruitmentSystems;
+  for (const host of ['hotjob.cn', 'wecruit.hotjob.cn', 'other.hotjob.cn']) {
+    assert.equal(systems.hostSystem('https://' + host + '/').id, 'hotjob');
+  }
+  for (const host of ['fakehotjob.cn', 'hotjob.cn.example.test', 'example.test/?next=hotjob.cn']) {
+    assert.equal(systems.hostSystem('https://' + host), null);
+  }
+  assert.equal(systems.hostSystem('https://xyz.51job.com/').id, '51job');
+  input(doc.body, '手机号'); input(doc.body, '姓名');
+  assert.equal(h.api.collectTargets().length, 0);
+  const basic = section('个人基本信息必填').record();
+  input(basic, '手机*'); input(basic, '验证码', { placeholder: '短信验证码' });
+  const analysis = h.api.analyze({ basicInfo: { phone: samplePhone } });
+  assert.equal(analysis.targets.length, 1);
+  assert.equal(analysis.tasks[0].target.metadata.systemField, 'basicInfo.phone');
+  assert.match(h.api.publicStatus().recruitmentSystems.join(''), /大易/);
+});
+
+test('大易按 form-cell-inner 分开本人和两位家庭成员，保留已有值，禁用错误 AI 映射', () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息必填').record();
+  for (const label of ['姓名*', '出生日期*', '紧急联系人*', '紧急联系号码*', '邮编*', '出生地*', '户籍地址*', '户籍类型*', '国籍*']) input(basic, label);
+  const family = section('家庭成员必填', '请完整填写家庭成员姓名和工作单位');
+  for (let n = 0; n < 2; n++) {
+    const record = family.record();
+    for (const label of ['姓名*', '出生日期*', '与您的关系*', '职务*', '政治面貌*', '国籍*']) {
+      const el = input(record, label);
+      if (!n && label === '姓名*') el.value = '成员乙';
+    }
+  }
+  for (const title of ['亲属关系声明必填', '国籍声明必填', '个人信息使用声明必填', '开放性问题必填', '诚信承诺书必填']) {
+    input(section(title).record(), '姓名');
+  }
+  const profile = {
+    basicInfo: { name: '本人', birthday: '2000-01-01', emergencyContact: '联系人', emergencyPhone: samplePhone,
+      postalCode: '123456', householdType: '城镇', mailingAddress: '测试路', nativePlace: '甲省乙市', politicalStatus: '群众' },
+    familyMember: [{ name: '成员甲', birthday: '1970-10-01', relationship: '父亲', position: '经理' },
+      { name: '成员乙', birthday: '1973-02-05', relationship: '母亲', politicalStatus: '共青团员' }]
+  };
+  const a = h.api.analyze(profile, { aiMappings: Array.from({ length: 26 }, (_, targetIndex) =>
+    ({ targetIndex, entryKey: 'basicInfo.0.name', confidence: 1 })) });
+  assert.deepEqual(Array.from(a.tasks, m => m.entry.value), ['本人', '2000-01-01', '联系人', samplePhone, '123456',
+    '1973-02-05', '母亲', '共青团员', '成员甲', '1970-10-01', '父亲', '经理']);
+  assert.equal(a.summary.skippedExisting, 1);
+  assert.equal(a.structure[0].records.length, 2);
+  assert.equal(a.summary.aiMatched, 0);
+  assert.equal(h.api.selectSection(family.heading).controls, 12);
+});
+
+test('大易无 name 的性别单选按题合并，声明单选不选，已有选择不覆盖', async () => {
+  const { h, section, field, node } = hotjobPage();
+  const group = (record, label) => {
+    const wrap = node(field(record, label), 'ant-radio-group');
+    return ['男', '女'].map(name => {
+      const el = new h.Input({ type: 'radio' });
+      const surface = node(wrap, 'ant-radio-wrapper', name, 'LABEL');
+      surface.append(el); surface.onClick = () => { el.checked = true; };
+      return el;
+    });
+  };
+  const basic = group(section('个人基本信息').record(), '性别*');
+  const other = group(section('个人信息使用声明').record(), '性别*');
+  const profile = { basicInfo: { gender: '女' } };
+  const a = h.api.analyze(profile);
+  assert.equal(a.targets.length, 2);
+  assert.equal(a.tasks.length, 1);
+  assert.equal(a.tasks[0].target.elements.length, 2);
+  await h.api.fillTarget(a.tasks[0].target, a.tasks[0].entry);
+  assert.ok(basic[1].checked && !basic[0].checked && !other.some(r => r.checked));
+  assert.equal(h.api.analyze(profile).tasks.length, 0);
+});
+
+test('大易按学历唯一复用本科和最高学历，分区要求本科起填时排除高中，汇总题不抵扣经历新增', async () => {
+  const { h, section, input, field, select, pair } = hotjobPage();
+  const basic = section('个人基本信息必填').record();
+  select(field(basic, '最高学历*'));
+  select(field(basic, '最高学历学习形式*'));
+  input(basic, '最高学历毕业学校*?', { placeholder: '请选择最高学历毕业学校' });
+  input(basic, '最高学历毕业学院*');
+  pair(basic, '最高学历专业*?');
+  input(basic, '最高学历毕业时间*?');
+  input(basic, '本科毕业院校*');
+  input(basic, '本科毕业时间*');
+  input(basic, '最高学历毕业院校类别*?');
+  const education = section('教育背景必填', '从大学本科开始填写至最高学历');
+  const addRow = () => {
+    const row = education.record();
+    for (const label of ['开始时间*', '结束时间*', '就读学校*', '学历*', '学位*', '专业名称*', '学习形式*']) input(row, label);
+  };
+  addRow();
+  const button = education.add(); button.onClick = addRow;
+  const profile = { education: [
+    { educationLevel: '硕士', schoolName: '研究生学校', collegeName: '甲学院', majorCategory: '工学', major: '机械工程',
+      dateRange: { startDate: '2024-09-01', endDate: '2027-06-30' } },
+    { educationLevel: '高中', schoolName: '高中学校', dateRange: { startDate: '2017-09-01' } },
+    { educationLevel: '本科', schoolName: '本科学校', dateRange: { startDate: '2020-09-01', endDate: '2024-06-30' } }
+  ] };
+  const a = await h.api.ensureRepeatableTargets(profile);
+  assert.equal(button.clicks, 1);
+  assert.deepEqual(Array.from(a.tasks, m => m.entry.value), ['硕士', '全日制', '研究生学校', '甲学院', '工学', '机械工程',
+    '2027-06-30', '本科学校', '2024-06-30', '2020-09-01', '2024-06-30', '本科学校', '本科', '全日制',
+    '2024-09-01', '2027-06-30', '研究生学校', '硕士', '机械工程', '全日制']);
+  assert.equal(new Set(a.tasks.map(m => m.entry.key)).size, a.tasks.length);
+  assert.equal(a.tasks[2].sourceKey, 'education.2.schoolName');
+  assert.equal(a.tasks[2].target.metadata.hotjob.school, true);
+  assert.equal(a.tasks[5].entry.parentChoice, '工学');
+  assert.equal(a.structure[0].records.length, 2);
+});
+
+test('大易同级多条或缺少学历不按顺序猜概况，同一段本科可复用三次', () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  input(basic, '最高学历毕业学校*?'); input(basic, '本科毕业院校*');
+  input(section('教育背景').record(), '就读学校*');
+  const bachelor = { schoolName: '示例大学', educationLevel: '本科' };
+  assert.equal(h.api.analyze({ education: [bachelor] }).tasks.length, 3);
+  for (const b of [{ ...bachelor, schoolName: '另一所大学' }, { schoolName: '缺失学历' }]) {
+    const a = h.api.analyze({ education: [bachelor, b] });
+    assert.ok(a.tasks.every(m => !m.target.metadata.hotjob.summary));
+  }
+});
+
+test('大易不把实习写成全职工作，不越过空分区或点击其他区的新增按钮', async () => {
+  const { h, section, input } = hotjobPage();
+  const work = section('全职工作经历', '不含兼职和实习经历');
+  input(work.record(), '公司名称'); const wrong = work.add();
+  const intern = section('实习经历');
+  const add = intern.add(); add.onClick = () => { input(intern.record(), '实习单位'); };
+  assert.throws(() => h.api.selectSection(intern.heading), /没有可读取/);
+  const a = await h.api.ensureRepeatableTargets({ internship: [{ companyName: '测试单位' }] });
+  assert.equal(wrong.clicks, 0);
+  assert.equal(add.clicks, 1);
+  assert.equal(a.matches.length, 1);
+  assert.equal(a.matches[0].target.recordContainer.closest('.form-cell'), intern.block);
+  const duplicate = intern.add();
+  assert.equal(h.api.findRepeatableAddControl({ id: 'internship' }), null);
+  assert.equal(duplicate.clicks, 0);
+});
+
+test('大易并排地区只在对应上级回显后选择第二项，不借用相邻的出生地或笔试地点', async () => {
+  const { h, section, pair, field, select } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  const [province, city] = pair(basic, '目前所在地*', ['江苏省'], ['南京市']);
+  pair(basic, '出生地*'); select(field(basic, '线下参加笔试地点*?'));
+  pair(basic, '籍贯*'); pair(basic, '户口所在地*'); pair(basic, '高考生源地*');
+  const education = section('教育背景').record();
+  pair(education, '城市*');
+  const profile = { basicInfo: { currentCity: '江苏省南京市', nativePlace: '北京市海淀区', homeCity: '河北省石家庄市',
+    collegeEntrancePlace: '浙江省杭州市', schoolCity: '无关学校' }, education: [{ schoolCity: '广东省广州市' }] };
+  const a = h.api.analyze(profile);
+  assert.deepEqual(Array.from(a.tasks, m => m.entry.value), ['江苏省', '南京市', '北京市', '海淀区', '河北省', '石家庄市',
+    '浙江省', '杭州市', '广东省', '广州市']);
+  const [first, second] = a.tasks;
+  province.selected.textContent = '福建省';
+  await assert.rejects(h.api.fillTarget(second.target, second.entry), /上级选项/);
+  assert.equal(city.trigger.clicks, 0);
+  province.selected.textContent = '';
+  for (const task of [first, second]) assert.equal(await h.api.fillTarget(task.target, task.entry), true);
+  assert.equal(city.selected.textContent, '南京市');
+  assert.equal(h.api.analyze(profile).tasks.length, 8);
+});
+
+test('大易等级与成绩成对核对，选项名称只在相应平台转换，不推断分段排名或户籍性质', async () => {
+  const { h, section, field, select, input } = hotjobPage();
+  const row = section('英语水平与技能爱好必填').record();
+  const level = select(field(row, '英语考试类型*?'), ['大学英语六级（CET6）', '雅思（IELTS）']);
+  const score = input(row, '英语考试成绩*');
+  input(row, '其他外语等级或分数'); input(row, '特长爱好');
+  const profile = { englishAbility: { level: 'CET-6（六级）', score: '520' }, basicInfo: { hobbies: '绘画' } };
+  const a = h.api.analyze(profile);
+  assert.deepEqual(Array.from(a.tasks, m => m.entry.value), ['大学英语六级（CET6）', '520', '绘画']);
+  level.selected.textContent = '雅思（IELTS）';
+  await assert.rejects(h.api.fillTarget(a.tasks[1].target, a.tasks[1].entry), /英语考试类型/);
+  assert.equal(score.value, '');
+  level.selected.textContent = '';
+  for (const task of a.tasks) await h.api.fillTarget(task.target, task.entry);
+  assert.equal(score.value, '520');
+  assert.equal(profile.englishAbility.level, 'CET-6（六级）');
+});
+
+function hotjobSchool(names, { active = true, echo = '示例大学', instant = false } = {}) {
+  const p = hotjobPage();
+  const { h, doc, node, input, section } = p;
+  const row = section('教育背景必填').record();
+  const display = input(row, '就读学校*', { placeholder: '请选择就读学校' });
+  const panel = node(doc.body, 'ant-modal-wrap school-wrap', '', 'DIV', { role: 'dialog' });
+  const modal = node(panel, 'ant-modal');
+  const form = node(modal, 'school-form');
+  node(form, 'tit', '请选择学校：');
+  const search = new h.Input({ placeholder: '请输入学校名称' });
+  node(form, 'search-bar').append(search);
+  const list = node(form, 'school-list');
+  const footer = node(modal, 'ant-modal-footer');
+  const cancel = node(footer, 'ant-btn', '取 消', 'BUTTON');
+  const choose = node(footer, 'ant-btn ant-btn-primary', '选 择', 'BUTTON');
+  const submit = node(doc.body, 'ant-btn ant-btn-primary', '提交', 'BUTTON');
+  panel.visible = false;
+  display.onClick = () => { panel.visible = true; };
+  cancel.onClick = () => { panel.visible = false; };
+  choose.onClick = () => { display.value = echo; panel.visible = false; };
+  const items = [];
+  search.onEvent = ev => {
+    if (ev.type !== 'input') return;
+    for (const name of names) {
+      const item = node(list, 'school-item', name, 'SPAN');
+      items.push(item);
+      item.onClick = () => {
+        if (active) item.className = 'school-item active';
+        if (instant) { display.value = echo; panel.visible = false; }
+      };
+    }
+  };
+  const profile = { education: [{ schoolName: '示例大学', educationLevel: '本科' }] };
+  const a = h.api.analyze(profile);
+  assert.equal(a.tasks.length, 1);
+  const task = a.tasks[0];
+  const fill = operation => h.api.fillTarget(task.target, task.entry, operation);
+  return { ...p, profile, display, panel, search, items, cancel, choose, submit, fill };
+}
+
+test('大易学校搜索只选择唯一完整校名，核验弹层关闭和原输入框回显，重扫后下一项照常执行', async () => {
+  const p = hotjobSchool(['示例大学城分校', '示例大学']);
+  const after = p.input(p.section('家庭成员').record(), '姓名*');
+  const engine = p.h.context.OfferAutofillRuntime;
+  await engine.start({ ...p.profile, familyMember: [{ name: '成员一' }] }, { delay: 0 });
+  await p.h.finish();
+  assert.equal(p.search.value, '示例大学');
+  assert.deepEqual(p.items.map(i => i.clicks), [0, 1]);
+  assert.equal(p.choose.clicks, 1);
+  assert.equal(p.submit.clicks + p.cancel.clicks, 0);
+  assert.equal(p.display.value, '示例大学');
+  assert.deepEqual(p.display.events.filter(type => type === 'input'), []);
+  assert.equal(after.value, '成员一');
+  assert.equal(engine.publicStatus().filled, 2);
+  const instant = hotjobSchool(['示例大学'], { instant: true });
+  assert.equal(await instant.fill(), true);
+  assert.equal(instant.choose.clicks, 0);
+});
+
+test('大易学校同名、仅前缀、选中态不明或回显错误均不能记成功，不操作其他按钮', async () => {
+  for (const [names, options, code] of [
+    [['示例大学', '示例大学'], {}, 'OPTION_AMBIGUOUS'],
+    [['示例大学分校'], {}, 'OPTION_NOT_FOUND'],
+    [['示例大学'], { active: false }, 'VERIFY_FAILED'],
+    [['示例大学'], { echo: '示例大学分校' }, 'VERIFY_FAILED']
+  ]) {
+    const p = hotjobSchool(names, options);
+    await assert.rejects(p.fill(), error => error.code === code);
+    assert.equal(p.panel.visible, false);
+    assert.equal(p.submit.clicks, 0);
+    assert.equal(p.choose.clicks, options.echo ? 1 : 0);
+    if (!options.echo) { assert.equal(p.display.value, ''); assert.equal(p.cancel.clicks, 1); }
+  }
+});
+
+test('大易不接管已有学校弹窗，搜索时停止后不再写入、选择或关闭', async () => {
+  const p = hotjobSchool(['示例大学']);
+  p.panel.visible = true;
+  await assert.rejects(p.fill(), e => e.code === 'CHOICE_PANEL_OPEN');
+  assert.equal(p.display.clicks + p.cancel.clicks, 0);
+  assert.equal(p.search.value, '');
+  p.panel.visible = false;
+  const controller = new AbortController();
+  p.h.setTick(() => { if (p.search.value) controller.abort(); });
+  await assert.rejects(p.fill({ controller, automatic: true }), e => e.name === 'AbortError');
+  assert.equal(p.cancel.clicks + p.choose.clicks + p.items[0].clicks, 0);
+  assert.equal(p.display.value, '');
+});
+
+test('大易联动专业按同一记录的学科选择，已有最高学历不一致时不跨记录填写', async () => {
+  const { h, section, field, select, pair, input } = hotjobPage();
+  const basic = section('个人基本信息必填').record();
+  const level = select(field(basic, '最高学历*'));
+  level.selected.textContent = '本科';
+  const college = input(basic, '最高学历毕业学院*');
+  const [category, major] = pair(basic, '最高学历专业*?', ['工学'], ['材料工程']);
+  const profile = { education: [{ educationLevel: '硕士', major: '材料工程', majorCategory: '工学', collegeName: '示例学院' }] };
+  const a = h.api.analyze(profile);
+  assert.equal(a.tasks.length, 3);
+  const fill = index => h.api.fillTarget(a.tasks[index].target, a.tasks[index].entry);
+  await assert.rejects(fill(0), /最高学历/);
+  assert.equal(college.value, '');
+  level.selected.textContent = '硕士研究生';
+  category.selected.textContent = '理学';
+  await assert.rejects(fill(2), /上级选项/);
+  assert.equal(major.trigger.clicks, 0);
+  category.selected.textContent = '';
+  for (const i of [0, 1, 2]) await fill(i);
+  assert.equal(college.value, '示例学院');
+  assert.equal(major.selected.textContent, '材料工程');
+});
+
+test('大易最高学历专业可在两栏间首次获得草稿编号，按同一条教育的类别核对完整选项并继续', async () => {
+  const { h, section, select, field, pair, input, node } = hotjobPage();
+  const page = h.context.location;
+  page.href += '?tid=demo&pid=job&lang=zh';
+  const basic = section('个人基本信息').record();
+  select(field(basic, '最高学历')).selected.textContent = '硕士研究生';
+  const [parent, child] = pair(basic, '最高学历专业*?', ['工学'],
+    ['乙学科-材料工程', '甲学科-材料工程技术', '甲学科-材料工程', '甲学科-其他']);
+  const required = node(parent.surface.closest('.ant-form-item'), 'ant-form-explain', '请选择最高学历专业');
+  const after = input(basic, '通信地址');
+  h.setTick(() => {
+    if (parent.selected.textContent) page.href = page.href.split('?')[0] + '?pid=job&lang=zh&tid=demo&resumeId=first';
+    if (child.selected.textContent) required.visible = false;
+  });
+  await h.context.OfferAutofillRuntime.start({ basicInfo: { mailingAddress: '测试通信地址' }, education: [
+    { educationLevel: '本科', majorCategory: '工学', majorSubcategory: '乙学科', major: '材料工程' },
+    { educationLevel: '硕士', majorCategory: '工学', majorSubcategory: '甲学科', major: '材料工程' }
+  ] }, { delay: 0 });
+  await h.finish();
+  assert.equal(parent.selected.textContent, '工学');
+  assert.equal(child.selected.textContent, '甲学科-材料工程');
+  assert.equal(after.value, '测试通信地址');
+  assert.equal(h.api.publicStatus().failedCount, 0);
+  assert.equal(h.api.publicStatus().filled, 3);
+});
+
+test('大易首次补编号只限同一岗位同一表单，之后换简历、移除编号或改变其他参数仍停止', async () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息');
+  input(basic.record(), '姓名');
+  const guard = h.context.OfferRecruitmentSystems.hotjob.draftGuard;
+  const base = h.context.location.href + '?tid=demo&pid=job&lang=zh';
+  const draft = base + '&resumeId=first';
+  for (const initial of [base, base + '&resumeId=', draft]) {
+    const same = guard(initial, node => node.visible);
+    assert.ok(same(draft));
+    assert.ok(same(draft));
+    for (const changed of [base, draft.replace('first', 'second'), draft + '&resumeId=second', draft + '&other=1',
+      draft.replace('pid=job', 'pid=other'), draft.replace('tid=demo', 'tid=new'), draft.replace('lang=zh', 'lang=en'),
+      draft.replace('example.', 'another.'), draft.replace('/pb/', '/other/pb/'), draft + '#/other']) {
+      assert.equal(same(changed), false);
+    }
+  }
+  for (const other of [base.replace('hotjob.cn', 'example.test'), base.replace('pid=', 'other='),
+    base.replace('resumeOperation.html', 'other.html'), base + '&pid=other']) assert.equal(guard(other, () => true), null);
+  const rebuilt = guard(base, node => node.visible);
+  basic.block.visible = false;
+  input(section('个人基本信息').record(), '姓名');
+  assert.equal(rebuilt(draft), false);
+});
+
+test('大易控件内确认的草稿编号在下一项继续生效，真正切换时停止且不误报字段失败', async () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  const name = input(basic, '姓名');
+  const phone = input(basic, '手机');
+  const after = input(basic, '通信地址');
+  const page = h.context.location;
+  const base = page.href + '?pid=job';
+  page.href = base;
+  h.setTick(() => {
+    if (name.value) page.href = base + '&resumeId=' + (phone.value ? 'second' : 'first');
+  });
+  await h.context.OfferAutofillRuntime.start({ basicInfo: { name: '甲', phone: samplePhone, mailingAddress: '不能写入' } }, { delay: 0 });
+  for (let i = 0; i < 1800 && h.api.runtime.status === 'running'; i++) await Promise.resolve();
+  const status = h.api.publicStatus();
+  assert.equal(status.status, 'stopped');
+  assert.equal(status.filled, 1);
+  assert.equal(status.failedCount, 1);
+  assert.match(status.failedFields[0], /页面已切换/);
+  assert.equal(status.fields.some(field => field.status === 'failed'), false);
+  assert.equal(after.value, '');
+});
+
+test('大易半自动所选分区和任务同时接受首次草稿编号，换岗后原分区失效', async () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息');
+  const record = basic.record();
+  const name = input(record, '姓名');
+  const phone = input(record, '手机');
+  const page = h.context.location;
+  const base = page.href + '?pid=job';
+  page.href = base;
+  const scope = h.api.selectSection(basic.heading);
+  h.setTick(() => { if (name.value) page.href = base + '&resumeId=first'; });
+  await h.api.startSection({ basicInfo: { name: '甲', phone: samplePhone } },
+    { selectionId: scope.id, sectionId: 'basicInfo', delay: 0 });
+  await h.finish();
+  assert.equal(phone.value, samplePhone);
+  page.href = base.replace('pid=job', 'pid=other') + '&resumeId=first';
+  assert.throws(() => h.api.validateSectionScope(h.api.runtime.options.sectionScope), /分区已变化/);
+});
+
+test('大易第二栏允许唯一完整专业名，重名、类别冲突、前缀和其他均不猜选', async () => {
+  for (const [choices, group, error] of [
+    [['甲-材料工程', '乙-材料工程技术'], '', ''],
+    [['甲-材料工程', '乙-材料工程'], '', 'OPTION_AMBIGUOUS'],
+    [['甲-材料工程', '甲-材料工程'], '甲', 'OPTION_AMBIGUOUS'],
+    [['甲-材料工程'], '乙', 'OPTION_NOT_FOUND'],
+    [['甲-材料工程技术', '甲-其他'], '甲', 'OPTION_NOT_FOUND']
+  ]) {
+    const { h, section, pair } = hotjobPage();
+    const [parent, child] = pair(section('个人基本信息').record(), '本科专业', [], choices);
+    parent.selected.textContent = '工学';
+    const a = h.api.analyze({ education: [{ educationLevel: '本科', majorCategory: '工学', majorSubcategory: group, major: '材料工程' }] });
+    const task = a.tasks[0];
+    const action = h.api.fillTarget(task.target, task.entry);
+    if (error) await assert.rejects(action, e => e.code === error);
+    else await action;
+    assert.equal(child.selected.textContent, error ? '' : '甲-材料工程');
+    assert.equal(child.search.value, '');
+    assert.equal(parent.trigger.clicks, 0);
+  }
+});
+
+test('大易两栏必填提示只暂缓上级校验，其他错误、错误回显和最终空值仍失败', async () => {
+  const { h, section, pair, node } = hotjobPage();
+  const [parent, child] = pair(section('个人基本信息').record(), '本科专业', ['工学'], ['甲-材料工程']);
+  const message = node(parent.surface.closest('.ant-form-item'), 'ant-form-explain', '请选择本科专业');
+  const [first, second] = h.api.analyze({ education: [{ educationLevel: '本科', majorCategory: '工学', major: '材料工程' }] }).tasks;
+  await h.api.fillTarget(first.target, first.entry);
+  parent.trigger.attrs['aria-invalid'] = 'true';
+  assert.equal(h.api.targetReflectsValue(first.target, '工学'), false);
+  delete parent.trigger.attrs['aria-invalid'];
+  message.textContent = '该选项已失效';
+  assert.equal(h.api.targetReflectsValue(first.target, '工学'), false);
+  message.textContent = '请选择本科专业';
+  await assert.rejects(h.api.fillTarget(second.target, second.entry), e => e.code === 'CLICK_NOT_EFFECTIVE');
+  message.visible = false;
+  child.selected.textContent = '乙-材料工程';
+  assert.equal(h.api.targetReflectsValue(second.target, '甲-材料工程'), false);
+  child.selected.textContent = '';
+  assert.equal(h.api.targetReflectsValue(second.target, '甲-材料工程'), false);
+});
+
+test('大易重新开始保留已选学科，专业有歧义时不阻断后续任务，手动指定也要核对学科和类别', async () => {
+  const { h, section, select, field, pair, input } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  select(field(basic, '最高学历')).selected.textContent = '本科';
+  const [parent, child] = pair(basic, '最高学历专业', [], ['甲-材料工程', '乙-材料工程']);
+  parent.selected.textContent = '工学';
+  const address = input(basic, '通信地址');
+  const profile = { basicInfo: { mailingAddress: '测试通信地址' }, education: [
+    { educationLevel: '本科', majorCategory: '工学', major: '材料工程' }
+  ] };
+  const engine = h.context.OfferAutofillRuntime;
+  await engine.start(profile, { delay: 0 });
+  await h.finish();
+  assert.equal(parent.trigger.clicks, 0);
+  assert.equal(child.selected.textContent, '');
+  assert.equal(address.value, '测试通信地址');
+  assert.match(engine.publicStatus().failedFields[0], /最高学历专业.*同名.*专业类别/);
+  profile.education[0].majorSubcategory = '乙';
+  const { entries } = h.api.analyze(profile);
+  const source = entries.find(item => item.fieldId === 'major');
+  parent.selected.textContent = '理学';
+  assert.equal(await engine.fillEntryIntoElement(source, child.trigger, entries), false);
+  assert.equal(child.selected.textContent, '');
+  parent.selected.textContent = '工学';
+  assert.equal(await engine.fillEntryIntoElement(source, child.trigger, entries), true);
+  assert.equal(child.selected.textContent, '乙-材料工程');
+});
+
+test('大易旧版日历跨年代只操作上层十年面板，排除前后月的同日及无效日期', async () => {
+  const { h, doc, section, field, node } = hotjobPage();
+  const picker = node(field(section('个人基本信息').record(), '出生日期*'), 'ant-calendar-picker');
+  const display = new h.Input({ placeholder: '请选择出生日期' }); display.readOnly = true; picker.append(display);
+  const calendar = node(doc.body, 'ant-calendar');
+  const year = node(calendar, 'ant-calendar-year-select', '2026年');
+  const prior = node(calendar, 'ant-calendar-prev-year-btn');
+  node(calendar, 'ant-calendar-month-select', '9月');
+  const day = node(calendar, 'ant-calendar-cell', '15', 'TD', { title: '2001年9月15日' });
+  const other = node(calendar, 'ant-calendar-cell ant-calendar-last-month-cell', '15', 'TD', { title: '2001年8月15日' });
+  calendar.visible = false;
+  display.onClick = () => { calendar.visible = true; };
+  let prev;
+  year.onClick = () => {
+    const decade = node(calendar, 'ant-calendar-year-panel');
+    const title = node(decade, 'ant-calendar-year-panel-decade-select', '2020-2029');
+    prev = node(decade, 'ant-calendar-year-panel-prev-decade-btn');
+    prev.onClick = () => {
+      title.textContent = prev.clicks === 1 ? '2010-2019' : '2000-2009';
+      if (prev.clicks !== 2) return;
+      const cell = node(decade, 'ant-calendar-year-panel-cell', '2001', 'TD', { title: '2001年' });
+      cell.onClick = () => { calendar.children = calendar.children.filter(child => child !== decade); year.textContent = '2001年'; };
+    };
+  };
+  day.onClick = () => { display.value = '2001-09-15'; calendar.visible = false; };
+  const task = h.api.analyze({ basicInfo: { birthday: '2001-09-15' } }).tasks[0];
+  await h.api.fillTarget(task.target, task.entry);
+  assert.equal(display.value, '2001-09-15');
+  assert.equal(prev.clicks, 2);
+  assert.equal(prior.clicks + other.clicks, 0);
+  await assert.rejects(h.api.fillTarget(task.target, { ...task.entry, value: '2001-02-30' }));
+  assert.equal(display.clicks, 1);
+});
+
+test('大易专业搜索使用旧版输入框，只有完整唯一结果回显才记录成功', async () => {
+  const { h, section, select, field } = hotjobPage();
+  const major = select(field(section('教育背景').record(), '专业名称*'));
+  major.search.onEvent = event => {
+    if (event.type === 'input' && major.search.value === '材料工程') {
+      major.add('材料工程技术'); major.add('材料工程');
+    }
+  };
+  const task = h.api.analyze({ education: [{ major: '材料工程' }] }).tasks[0];
+  await h.api.fillTarget(task.target, task.entry);
+  assert.equal(major.selected.textContent, '材料工程');
+});
+
+test('大易不将其他证件号、非四分制绩点、户籍类型、学位与国籍套入相似问题', () => {
+  const { h, section, input } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  for (const label of ['身份证号码*', '国籍*', '户籍类型*', '户籍地址*', '籍贯证明*']) input(basic, label);
+  const education = section('教育背景').record();
+  for (const label of ['学位*', '绩点（4分制）']) input(education, label);
+  const a = h.api.analyze({ basicInfo: { idType: '护照', idNumber: '测试证件', householdType: '城镇', mailingAddress: '测试地址',
+    nativePlace: '甲省乙市' }, education: [{ educationLevel: '本科', gpa: '4.5' }] });
+  assert.equal(a.matches.length, 0);
+});
+
+test('大易完成时列出六项需本人补填的问题，成对出生地仅提示一次且不重复提示已有答案', async () => {
+  const { h, section, pair, input, field, select } = hotjobPage();
+  const basic = section('个人基本信息').record();
+  const labels = ['国籍', '线下参加笔试地点', '出生地', '户籍类型', '户籍地址', '最高学历毕业院校类别'];
+  const nationality = select(field(basic, labels[0]));
+  select(field(basic, labels[1] + '*?'));
+  pair(basic, labels[2]);
+  select(field(basic, labels[3]));
+  const address = input(basic, labels[4]);
+  select(field(basic, labels[5]));
+  const name = input(basic, '姓名');
+  const profile = { basicInfo: { name: '甲', currentCity: '江苏省南京市', nativePlace: '河北省石家庄市',
+    householdType: '城镇', mailingAddress: '测试路' }, education: [{ educationLevel: '本科', schoolName: '示例大学' }] };
+  await h.context.OfferAutofillRuntime.start(profile, { delay: 0 });
+  await h.finish();
+  const status = h.api.publicStatus();
+  assert.deepEqual(Array.from(status.fields, item => item.label), labels);
+  assert.ok(status.fields.every(item => item.code === 'MANUAL_REQUIRED' && item.reason.includes('自行')));
+  assert.ok(h.api.publicStatus({ diagnostics: false }).currentLabel.includes(labels.join('、')));
+  assert.equal(status.failedCount, 0);
+  assert.equal(status.filled, 1);
+  assert.equal(address.value, '');
+  assert.equal(name.value, '甲');
+  nationality.selected.textContent = '自行选择的答案';
+  address.value = '已填写';
+  await h.context.OfferAutofillRuntime.start(profile, { delay: 0 });
+  await h.finish();
+  assert.doesNotMatch(h.api.publicStatus().currentLabel, /国籍|户籍地址|已填写|自行选择的答案/);
+});
+
+test('大易已展开实习、项目和奖励按各自分区的机构、职责和奖项题目匹配', () => {
+  const { h, section, input } = hotjobPage();
+  for (const [title, labels] of [
+    ['实习经历', ['机构名称', '机构所在行业', '机构性质', '机构规模', '证明人', '证明人联系方式', '承担主要的工作职责描述']],
+    ['项目经验', ['机构名称', '项目名称', '承担主要的工作职责描述']],
+    ['奖励情况', ['奖励名称', '奖励时间', '奖项级别', '授予单位']]
+  ]) {
+    const record = section(title).record();
+    for (const label of labels) input(record, label + '*');
+  }
+  const a = h.api.analyze({ basicInfo: { name: '本人', phone: samplePhone },
+    internship: [{ companyName: '实习单位甲', industry: '制造业', details: '实习职责' }],
+    project: [{ projectName: '项目甲', details: '项目背景', responsibilities: '项目职责' }],
+    award: [{ name: '示例奖', date: '2025-02-01', level: '校级', grade: '三等奖', awardingUnit: '示例大学' }] });
+  assert.deepEqual(Array.from(a.tasks, task => task.entry.value), ['实习单位甲', '制造业', '实习职责', '项目甲',
+    '项目职责', '示例奖', '2025-02-01', '校级', '示例大学']);
+});
+
+test('大易分区续填依据已有日期或名称绑定多条经历，实习和项目同题使用不同长文本', async () => {
+  const { h, section, input, field, select, position } = hotjobPage();
+  const internship = section('实习经历');
+  const project = section('项目经验');
+  const award = section('奖励情况');
+  const longText = parent => {
+    const element = new h.Textarea({ class: 'ant-input' });
+    field(parent, '承担主要的工作职责描述').append(element);
+    return position(element);
+  };
+  const profile = { internship: [], project: [], award: [] };
+  const controls = [];
+  for (const [i, suffix] of ['甲', '乙'].entries()) {
+    const dateRange = { startDate: '202' + (5 - i) + '-01-01', endDate: '202' + (5 - i) + '-04-30' };
+    const row = internship.record();
+    input(row, '开始时间').value = dateRange.startDate;
+    input(row, '结束时间').value = dateRange.endDate;
+    const company = input(row, '机构名称');
+    const industry = select(field(row, '机构所在行业'), ['教育/学术/科研/培训', '计算机软件', '其他']);
+    const details = longText(row);
+    const ref = input(row, '证明人');
+    ref.value = '站内保留内容';
+    profile.internship.push({ dateRange, companyName: '单位' + suffix, industry: i ? '计算机软件' : '教育/培训', details: '实习' + suffix + '\n工作内容' });
+    const task = project.record();
+    input(task, '项目名称').value = '项目' + suffix;
+    const duties = longText(task);
+    profile.project.push({ projectName: '项目' + suffix, details: '背景', responsibilities: '职责' + suffix });
+    const prize = award.record();
+    input(prize, '奖励名称').value = '奖项' + suffix;
+    const date = input(prize, '奖励时间');
+    const tier = input(prize, '奖项级别');
+    const unit = input(prize, '授予单位');
+    profile.award.push({ name: '奖项' + suffix, date: dateRange.startDate, level: i ? '校级' : '省级', grade: '一等奖', awardingUnit: '授予方' + suffix });
+    controls.push({ company, industry, details, ref, duties, date, tier, unit });
+  }
+  const run = async (block, sectionId, count) => {
+    const { id } = h.api.selectSection(block.heading);
+    await h.api.startSection(profile, { selectionId: id, sectionId, delay: 0 });
+    await h.finish();
+    const status = h.api.publicStatus();
+    assert.equal(status.filled, count, JSON.stringify([sectionId, status.failedFields, status.fields.map(f => f.reason)]));
+    assert.equal(status.failedCount, 0);
+  };
+  await run(internship, 'internship', 6);
+  assert.equal(controls[0].duties.value, '');
+  await run(project, 'project', 2);
+  assert.equal(controls[0].unit.value, '');
+  await run(award, 'award', 6);
+  for (const [i, row] of controls.entries()) {
+    assert.equal(row.company.value, profile.internship[i].companyName);
+    assert.equal(row.industry.selected.textContent, i ? '计算机软件' : '教育/学术/科研/培训');
+    assert.equal(row.details.value, profile.internship[i].details);
+    assert.equal(row.ref.value, '站内保留内容');
+    assert.equal(row.duties.value, profile.project[i].responsibilities);
+    assert.equal(row.date.value, profile.award[i].date);
+    assert.equal(row.tier.value, profile.award[i].level);
+    assert.equal(row.unit.value, profile.award[i].awardingUnit);
+  }
+  await run(award, 'award', 0);
+});
+
+test('大易机构行业优先原文，合并类目必须唯一，不能在其他问题套用或选其他', async () => {
+  const alias = '教育/学术/科研/培训';
+  for (const [options, error] of [[['教育/培训', alias], ''], [[alias, alias], 'OPTION_AMBIGUOUS'], [['教育', '其他'], 'OPTION_NOT_FOUND']]) {
+    const { h, section, select, field } = hotjobPage();
+    const record = section('实习经历').record();
+    const industry = select(field(record, '机构所在行业'), options);
+    const nature = select(field(record, '机构性质'), [alias]);
+    const a = h.api.analyze({ internship: [{ industry: '教育/培训' }] });
+    assert.equal(a.tasks.length, 1);
+    const pending = h.api.fillTarget(a.tasks[0].target, a.tasks[0].entry);
+    if (error) await assert.rejects(pending, e => e.code === error);
+    else await pending;
+    assert.equal(industry.selected.textContent, error ? '' : '教育/培训');
+    assert.equal(nature.trigger.clicks, 0);
+  }
+});
+
+test('大易手动定位要求先选同一个问题的输入框，标题只定位，显式写入时才改变该值', async () => {
+  const p = hotjobPage();
+  const { h, section, input } = p;
+  const person = input(section('个人基本信息').record(), '姓名*');
+  const family = section('家庭成员').record();
+  const name = input(family, '姓名*');
+  const label = name.closest('.ant-form-item').querySelector('.ant-form-item-label');
+  const profile = { basicInfo: { name: '测试本人' }, familyMember: [{ name: '示例成员' }] };
+  const engine = h.context.OfferAutofillRuntime;
+  const source = await readFile(new URL('../content/floating-ui.js', import.meta.url), 'utf8');
+  Object.assign(h.context, { profile, engine, manualEntries: h.api.analyze(profile).entries, selectedTarget: null });
+  vm.runInContext(source.slice(source.indexOf('function directTargetNearTitle('), source.indexOf('function focusMatchedEntry(')), h.context);
+  assert.equal(h.context.chooseTitleMatch([], label), null);
+  h.context.selectedTarget = person;
+  assert.equal(h.context.chooseTitleMatch([], label), null);
+  h.context.selectedTarget = name;
+  const match = h.context.chooseTitleMatch([], label);
+  assert.equal(match.entry.key, 'familyMember.0.name');
+  assert.equal(name.value, '');
+  await engine.fillEntryIntoElement(match.entry, match.target);
+  assert.equal(name.value, '示例成员');
+  assert.equal(person.value, '');
+});
+
+test('大易附件隔离上传简历解析、个人简历、成绩单和照片，重复或已有附件时跳过', () => {
+  const { h, doc, section, input, node } = hotjobPage();
+  const attachments = section('上传文件必填').record();
+  const file = label => input(attachments, label, { type: 'file' });
+  file('证件照*?'); file('生活照*?'); file('本科成绩单?'); file('上传英语考试成绩证明*?');
+  input(doc.body, '上传简历', { type: 'file' });
+  const find = h.api.findAttachmentFileInput;
+  assert.equal(find('resume'), null);
+  const resume = file('个人简历*?');
+  assert.equal(find('resume'), resume);
+  assert.equal(find('cetCertificate'), null);
+  assert.equal(find('studentStatusReport'), null);
+  const duplicate = file('个人简历*?');
+  assert.equal(find('resume'), null);
+  duplicate.disabled = true;
+  node(resume.closest('.ant-form-item'), 'ant-upload-list-item');
+  assert.equal(find('resume'), null);
+});
+
+test('大易不凭默认六级选择证书或填入分数，不把既有学校和其他学校的学院拼接', async () => {
+  const { h, section, input, field, select } = hotjobPage();
+  const row = section('英语水平与技能爱好').record();
+  select(field(row, '英语考试类型*?'));
+  input(row, '英语考试成绩*');
+  assert.equal(h.api.analyze({ englishAbility: { score: '510' } }).tasks.length, 0);
+  const basic = section('个人基本信息').record();
+  input(basic, '本科毕业院校*').value = '另一所学校';
+  const college = input(basic, '本科毕业学院*');
+  const task = h.api.analyze({ education: [{ schoolName: '示例大学', educationLevel: '本科', collegeName: '甲学院' }] }).tasks[0];
+  await assert.rejects(h.api.fillTarget(task.target, task.entry), /核对该学历的毕业学校/);
+  assert.equal(college.value, '');
+});
+
+test('大易的网站结构和 AI 上下文不发送本地学校、证件、成绩或网页值', () => {
+  const { h, section, input, field, select } = hotjobPage();
+  const row = section('个人基本信息').record();
+  input(row, '身份证号码*').value = '已有网页示例';
+  input(row, '最高学历毕业学校*?');
+  input(row, '学历证明*');
+  const language = section('英语水平与技能爱好').record();
+  select(field(language, '英语考试类型*?'));
+  input(language, '英语考试成绩*');
+  const result = h.context.OfferAutofillRuntime.buildAiContext({
+    basicInfo: { idNumber: '本地证件示例' }, education: [{ educationLevel: '硕士', schoolName: '本地学校示例' }],
+    englishAbility: { level: 'CET-6（六级）', score: '本地成绩示例' }
+  });
+  assert.doesNotMatch(JSON.stringify(result.context), /已有网页示例|本地证件示例|本地学校示例|本地成绩示例/);
 });

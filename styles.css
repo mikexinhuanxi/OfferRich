@@ -237,24 +237,84 @@ body:not(.resume-view-active) .lock-alert { display: none !important; }
 .release-history-intro { justify-content: space-between; margin-bottom: 20px; }
 .release-history-intro h2 { margin: 6px 0 0; font-size: 28px; letter-spacing: -.02em; }
 .release-installed { padding: 8px 12px; color: var(--primary); background: var(--primary-soft); border: 1px solid #dce5fb; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.release-highlights {
+.release-highlights header { margin: 0 0 12px; }
+.release-highlights h3 { margin: 0; font-size: 17px; }
+.release-highlights ul { list-style: none; margin: 0; padding: 0; }
+#release-highlight-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.release-highlight {
+  padding: 18px var(--card-inset);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--card-radius);
   box-shadow: var(--panel-shadow);
   overflow-wrap: anywhere;
 }
-.release-highlights header { padding: 12px var(--card-inset); border-bottom: 1px solid var(--line); }
-.release-highlights h3 { margin: 0; font-size: 17px; }
-.release-highlights ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
-.release-highlights li { padding: 14px var(--card-inset) 18px; }
-.release-highlights li:nth-child(n + 3) { border-top: 1px solid var(--line); }
-.release-highlights li:nth-child(even) { border-left: 1px solid var(--line); }
-.release-highlight-head h4 { margin: 0; font-size: 15px; }
-.release-highlight-head [data-status] { padding: 3px 7px; border-radius: 6px; color: var(--success); background: var(--success-soft); font-size: 12px; font-weight: 650; }
-.release-highlight-head [data-status="持续适配"] { color: var(--warning); background: var(--warning-soft); }
-.release-highlight-head [data-status="可选开启"] { color: var(--primary); background: var(--primary-soft); }
-.release-highlights p { margin: 6px 0 0; color: var(--secondary); font-size: 13px; line-height: 1.7; }
+.release-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+.release-logo img { display: block; object-fit: contain; border-radius: 8px; }
+.release-friends { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+.release-highlight-title { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.release-highlight-title h4 { margin: 0; font-size: 16px; line-height: 1.35; }
+.release-highlight-title [data-status] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  color: var(--success);
+  background: var(--success-soft);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+}
+.release-highlight-title [data-status]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.release-highlight-title [data-status="正在适配"] { color: var(--warning); background: var(--warning-soft); }
+.release-highlight-title [data-status="可选开启"] { color: var(--primary); background: var(--primary-soft); }
+.release-highlight p { margin: 12px 0 0; color: var(--secondary); font-size: 13px; line-height: 1.75; text-wrap: pretty; }
+.release-highlight.has-platforms { grid-column: 1 / -1; }
+.has-platforms .release-highlight-title { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.release-highlights .release-platforms {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px 0;
+  margin-top: 12px;
+  padding: 10px 0;
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.release-platforms li, .release-platform-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+  text-wrap: balance;
+}
+.release-platform-jump {
+  width: calc(100% - 16px);
+  padding: 4px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.release-platform-jump:is(:hover, :focus-visible) { color: var(--primary-hover); background: var(--primary-soft); }
+.release-platforms li + li { border-left: 1px solid var(--line); }
+.release-platforms .release-logo { width: 36px; height: 36px; border-radius: 10px; border: 0; }
+.release-platforms img { width: 28px; height: 28px; border-radius: 7px; }
 .release-jump { margin-left: auto; padding: 6px 4px; background: transparent; color: var(--primary); border: 0; border-radius: 6px; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; }
 .release-jump:is(:hover, :focus-visible) { background: var(--primary-soft); color: var(--primary-hover); }
 .release-history-list { display: grid; gap: var(--panel-gap); }
@@ -278,12 +338,21 @@ body:not(.resume-view-active) .lock-alert { display: none !important; }
 @media (max-width: 820px) {
   .release-history-view { width: calc(100% - 24px); margin-top: 20px; }
   .release-history-intro h2 { font-size: 24px; }
-  .release-highlights ul { grid-template-columns: minmax(0, 1fr); }
-  .release-highlights li { padding-block: 12px 16px; }
-  .release-highlights li:nth-child(even) { border-left: 0; }
-  .release-highlights li + li { border-top: 1px solid var(--line); }
+  #release-highlight-list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .release-highlight { padding-block: 16px; }
   .release-entry { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; }
   .release-version-column { align-items: center; flex-direction: row; flex-wrap: wrap; gap: 8px 12px; }
+}
+@media (max-width: 640px) {
+  .release-highlights .release-platforms { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .release-platforms li:nth-child(odd) { border-left: 0; }
+}
+@media (max-width: 560px) {
+  .release-platforms li, .release-platform-jump { flex-direction: column; justify-content: flex-start; gap: 4px; font-size: 13px; }
+}
+@media (max-width: 420px) {
+  .release-highlight-title { flex: 1; }
+  .release-highlight-title h4 { font-size: 15px; text-wrap: balance; }
 }
 
 .layout {

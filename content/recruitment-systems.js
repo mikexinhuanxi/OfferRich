@@ -6,6 +6,7 @@ const SYSTEMS = Object.freeze([
   { id: 'beisen', name: '北森', domains: ['zhiye.com', 'beisen.com'] },
   { id: 'zhaopin', name: '智联定制系统', domains: ['zhaopin.com', 'zhaopin.com.cn'] },
   { id: 'iguopin', name: '国聘网', domains: ['iguopin.com'] },
+  { id: 'hotjob', name: '用友大易 Hotjob', domains: ['hotjob.cn'] },
   { id: '51job', name: '应届生 / 前程无忧 51job', domains: ['51job.com', 'yingjiesheng.com'] }
 ]);
 const HEADING_SELECTOR = 'h1,h2,h3,h4,h5,h6,legend,[role="heading"],.section-title,.head-title,.ant-card-head-title,.el-card__header,.module-title,.resume-title';
@@ -156,6 +157,196 @@ function guopinField(element, metadata) {
 const guopin = Object.freeze({ root: guopinRoot, section: guopinSection, points: guopinPoints,
   field: guopinField, supports: guopinSupports, cascadeMatches: guopinCascadeMatches,
   awardChoice: guopinAwardChoice, standardGrades: guopinStandardGrades });
+
+// 大易的标题、说明、已有记录和「添加新的…」都在同一个 form-cell 中。
+// 只读标题本身。说明里可能提到其他经历，不能据此把全职工作归入实习。
+const HOTJOB_SECTIONS = new Map([
+  ['个人基本信息', 'basicInfo'], ['基本信息', 'basicInfo'], ['个人信息', 'basicInfo'],
+  ['教育背景', 'education'], ['教育经历', 'education'], ['家庭成员', 'familyMember'],
+  ['英语水平与技能爱好', 'englishAbility'], ['英语能力', 'englishAbility'],
+  ['实习经历', 'internship'], ['项目经验', 'project'], ['项目经历', 'project'],
+  ['志愿或其他活动', 'campusActivity'], ['校园活动', 'campusActivity'],
+  ['奖励情况', 'award'], ['获奖经历', 'award'], ['专业资格证书', 'certificate'], ['证书信息', 'certificate']
+]);
+function hotjobSection(element) {
+  const container = element.closest('.form-cell');
+  if (!container?.closest('.resume-operation-wrap')) return null;
+  const headers = Array.from(container.children).filter(node => node.matches('.tit-wrap'));
+  if (headers.length !== 1) return null;
+  const headings = Array.from(headers[0].children).filter(node => node.matches('.tit'));
+  if (headings.length !== 1) return null;
+  const heading = headings[0];
+  const title = clean(text(heading));
+  const sectionId = HOTJOB_SECTIONS.get(title) || '';
+  const bachelorFirst = sectionId === 'education' && /从(?:大学)?本科开始填写/.test(clean(text(headers[0].querySelector('.tit-remark'))));
+  return { container, heading, title, sectionId, bachelorFirst };
+}
+
+// 仅允许当前岗位的同一份新表单首次获得草稿编号。闭包随任务共享，
+// 以免在控件内部首次看到编号后，下一项又允许切换到其他简历。
+function hotjobDraftGuard(initial, visible) {
+  if (hostSystem(initial)?.id !== 'hotjob') return null;
+  const url = new URL(initial);
+  if (!url.pathname.endsWith('/pb/resumeOperation.html') || !url.searchParams.get('pid')?.trim()) return null;
+  const identity = route => {
+    const parsed = new URL(route);
+    const params = parsed.searchParams;
+    if (new Set(params.keys()).size !== [...params].length) return null;
+    params.delete('resumeId');
+    params.sort();
+    return parsed.href;
+  };
+  const form = () => {
+    const roots = Array.from(document.querySelectorAll('.resume-operation-wrap')).filter(visible);
+    if (roots.length !== 1) return null;
+    const blocks = Array.from(roots[0].querySelectorAll('.form-cell')).filter(visible);
+    return blocks.find(block => hotjobSection(block)?.sectionId === 'basicInfo') || blocks[0];
+  };
+  const original = form();
+  const job = identity(initial);
+  if (!original || !job) return null;
+  let current = initial;
+  let id = url.searchParams.get('resumeId');
+  return route => {
+    if (current === route) return true;
+    if (!original.isConnected || identity(route) !== job || form() !== original) return false;
+    const next = new URL(route).searchParams.get('resumeId');
+    if (next !== id && (id || !next?.trim() || /^(?:null|undefined|0)$/i.test(next))) return false;
+    id = next;
+    current = route;
+    return true;
+  };
+}
+const HOTJOB_PERIOD = { 开始时间: 'dateRange.startDate', 结束时间: 'dateRange.endDate',
+  开始日期: 'dateRange.startDate', 结束日期: 'dateRange.endDate' };
+const HOTJOB_FIELDS = {
+  basicInfo: { 姓名: 'name', 性别: 'gender', 民族: 'ethnicity', 出生日期: 'birthday', 身份证号码: 'idNumber',
+    身份证号: 'idNumber', 婚姻状况: 'maritalStatus', 政治面貌: 'politicalStatus', 目前所在地: 'currentCity',
+    现居住地: 'currentCity', 籍贯: 'nativePlace', 高考生源地: 'collegeEntrancePlace', 户口所在地: 'homeCity',
+    手机: 'phone', 手机号: 'phone', 手机号码: 'phone', 电子邮箱: 'email', 邮箱: 'email', 健康状况: 'healthStatus',
+    紧急联系人: 'emergencyContact', 紧急联系号码: 'emergencyPhone', 紧急联系人电话: 'emergencyPhone',
+    通信地址: 'mailingAddress', 通讯地址: 'mailingAddress', 邮编: 'postalCode', 招聘信息来源: 'recruitmentSource' },
+  education: { ...HOTJOB_PERIOD, 就读学校: 'schoolName', 学校名称: 'schoolName', 城市: 'schoolCity', 学历: 'educationLevel',
+    学院: 'collegeName', 专业名称: 'major', 专业: 'major', 学习形式: 'educationForm', 成绩排名: 'ranking', '绩点(4分制)': 'gpa' },
+  englishAbility: { 英语考试类型: 'level', 英语考试成绩: 'score' },
+  familyMember: { 姓名: 'name', 出生日期: 'birthday', 与您的关系: 'relationship', 与本人关系: 'relationship',
+    工作单位: 'employer', 职务: 'position', 政治面貌: 'politicalStatus', 联系电话: 'phone' },
+  internship: { ...HOTJOB_PERIOD, 公司名称: 'companyName', 实习单位: 'companyName', 单位名称: 'companyName',
+    机构名称: 'companyName', 机构所在行业: 'industry', 承担主要的工作职责描述: 'details',
+    部门: 'department', 所在部门: 'department', 职位: 'position', 职务: 'position', 实习岗位: 'position',
+    工作地点: 'workLocation', 实习内容: 'details', 工作内容: 'details', 工作描述: 'details', 实习成果: 'achievements' },
+  project: { ...HOTJOB_PERIOD, 项目名称: 'projectName', 项目角色: 'role', 担任角色: 'role', 项目描述: 'details',
+    项目介绍: 'details', 项目职责: 'responsibilities', 承担主要的工作职责描述: 'responsibilities', 项目成果: 'achievements' },
+  campusActivity: { ...HOTJOB_PERIOD, 活动名称: 'activityName', 担任职务: 'role', 活动内容: 'content', 活动描述: 'content' },
+  award: { 奖励名称: 'name', 奖项名称: 'name', 获奖名称: 'name', 获奖时间: 'date', 获奖日期: 'date',
+    奖励时间: 'date', 授予单位: 'awardingUnit', 奖项级别: 'level', 颁发单位: 'awardingUnit',
+    奖励级别: 'level', 获奖等级: 'grade', 奖项描述: 'description' },
+  certificate: { 证书名称: 'name', 获得时间: 'date', 获证时间: 'date', 证书描述: 'description' }
+};
+const HOTJOB_EDUCATION = {
+  最高学历: 'educationLevel', 最高学历学习形式: 'educationForm', 最高学历毕业学校: 'schoolName',
+  最高学历毕业学院: 'collegeName', 最高学历专业: 'major', 最高学历毕业时间: 'dateRange.endDate',
+  本科毕业院校: 'schoolName', 本科毕业学院: 'collegeName', 本科专业: 'major', 本科毕业时间: 'dateRange.endDate'
+};
+const HOTJOB_MANUAL = new Map([
+  ['国籍', '简历没有国籍字段，请自行选择。'],
+  ['线下参加笔试地点', '请按本次安排自行选择笔试地点，插件不会沿用居住城市。'],
+  ['出生地', '简历没有出生地字段，籍贯和出生地可能不同，请自行选择。'],
+  ['户籍类型', '简历只区分农村和城镇，请按网页给出的户籍选项自行选择。'],
+  ['户籍地址', '简历没有详细户籍地址，通信地址可能不同，请自行填写。'],
+  ['最高学历毕业院校类别', '简历没有院校类别字段，请按最高学历对应的学校自行选择。']
+]);
+function hotjobManualReason(field) {
+  return field?.sectionId === 'basicInfo' && !field.key ? HOTJOB_MANUAL.get(field.label) : undefined;
+}
+
+// 大易行业目录按企业配置。仅在本题没有原文选项时，才尝试已核对的合并类别。
+function hotjobIndustryAlias(field, value) {
+  if (field?.key !== 'internship.industry') return '';
+  return value === '教育/培训' ? '教育/学术/科研/培训' : '';
+}
+
+// 第二栏常把专业类别和名称合并展示。只比较完整名称，重名须由同一条教育资料消歧。
+function hotjobMajorOptions(options, value, subcategory) {
+  const normalize = label => String(label || '').normalize('NFKC').replace(/\s+/g, '');
+  const name = normalize(value);
+  const group = normalize(subcategory);
+  if (!name || name === '其他') return [];
+  return options.filter(option => {
+    const label = normalize(text(option));
+    if (label === name) return true;
+    const parts = label.split('-');
+    return parts.length === 2 && parts[0] && parts[1] === name && (!group || parts[0] === group);
+  });
+}
+function hotjobLabel(element) {
+  const item = element.closest('.ant-form-item');
+  const labels = Array.from(item?.querySelectorAll('.ant-form-item-label') || [])
+    .filter(label => label.closest('.ant-form-item') === item);
+  return labels.length === 1 ? clean(text(labels[0])).replace(/\?$/, '') : '';
+}
+function hotjobField(element) {
+  const section = hotjobSection(element);
+  const label = hotjobLabel(element);
+  const sectionId = section?.sectionId || '';
+  let source = sectionId;
+  let field = HOTJOB_FIELDS[sectionId]?.[label];
+  let summary = '';
+  if (sectionId === 'basicInfo' && Object.hasOwn(HOTJOB_EDUCATION, label)) {
+    source = 'education';
+    field = HOTJOB_EDUCATION[label];
+    summary = label.startsWith('本科') ? 'bachelor' : 'highest';
+  }
+  if (sectionId === 'englishAbility' && label === '特长爱好') {
+    source = 'basicInfo';
+    field = 'hobbies';
+  }
+  const wrap = element.closest('.cascader-plugins-wrap');
+  let part;
+  if (wrap) {
+    const pair = Array.from(wrap.children).filter(child => child.matches('.ant-select'));
+    part = pair.indexOf(element.closest('.ant-select'));
+    if (pair.length !== 2 || part < 0) field = '';
+    else if (field === 'major') field = part ? 'major' : 'majorCategory';
+    else if (!['currentCity', 'nativePlace', 'collegeEntrancePlace', 'homeCity', 'schoolCity', 'workLocation'].includes(field)) field = '';
+  }
+  const school = field === 'schoolName' && /^请选择/.test(element.getAttribute('placeholder') || '');
+  return { label, key: typeof field === 'string' && field ? source + '.' + field : '', sectionId,
+    summary, part, school, bachelorFirst: !!section?.bachelorFirst };
+}
+// 仅在资料可唯一确定时复用教育记录。表头的概况题不占用下方教育经历的记录或字段。
+function hotjobEducation(entries) {
+  const levels = ['初中', '高中', '专科', '本科', '硕士', '博士'];
+  const records = new Map();
+  for (const entry of entries) {
+    if (entry.sectionId !== 'education' || ['educationForm', 'failedCourseCount'].includes(entry.fieldId)) continue;
+    const index = entry.key.split('.')[1];
+    if (!records.has(index)) records.set(index, -1);
+    if (entry.fieldId === 'educationLevel') records.set(index, levels.indexOf(entry.value));
+  }
+  const unique = rank => {
+    const matching = [...records].filter(([, value]) => value === rank);
+    return matching.length === 1 ? matching[0][0] : null;
+  };
+  const known = ![...records.values()].includes(-1);
+  return { bachelor: known ? unique(3) : null, highest: known ? unique(Math.max(...records.values())) : null,
+    eligible: new Set([...records].filter(([, rank]) => rank >= 3).map(([index]) => index)) };
+}
+function hotjobChoice(key, value) {
+  const choices = {
+    'education.educationForm': { 统招全日制: '全日制', 统招非全日制: '非全日制' },
+    'basicInfo.maritalStatus': { 离异: '离婚' },
+    'englishAbility.level': { 'CET-6（六级）': '大学英语六级（CET6）', 'CET-4（四级）': '大学英语四级（CET4）',
+      'TEM-4（专四）': '全国高等学校英语专业四级（TEM4）', 专业四级: '全国高等学校英语专业四级（TEM4）',
+      'TEM-8（专八）': '全国高等学校英语专业八级（TEM8）', 专业八级: '全国高等学校英语专业八级（TEM8）',
+      'IELTS（雅思）': '雅思（IELTS）', 'TOEFL（托福）': '托福（TOEFL）' }
+  };
+  return Object.hasOwn(choices[key] || {}, value) ? choices[key][value] : value;
+}
+const hotjob = Object.freeze({ section: hotjobSection, field: hotjobField, label: hotjobLabel, draftGuard: hotjobDraftGuard,
+  manualReason: hotjobManualReason, majorOptions: hotjobMajorOptions, industryAlias: hotjobIndustryAlias,
+  education: hotjobEducation, choice: hotjobChoice });
+
 function tableLabel(cell, system) {
   if (!cell) return null;
   const simple = node => node && !node.querySelector(CONTROL_SELECTOR)
@@ -203,6 +394,7 @@ function labelNode(element, container) {
 }
 function sectionInfo(element, knownTitle) {
   if (!detect(element)) return null;
+  if (detect(element).id === 'hotjob') return hotjobSection(element);
   if (detect(element).id === 'iguopin' && element.closest('.edit-section')) {
     const info = guopinSection(element);
     if (info?.heading) return { container: info.block, heading: info.heading, title: knownTitle(info.title) || info.title };
@@ -255,6 +447,10 @@ function sectionInfo(element, knownTitle) {
 }
 function recordContainer(element, knownTitle, section = sectionInfo(element, knownTitle)) {
   if (!section) return null;
+  if (detect(element).id === 'hotjob') {
+    const record = element.closest('.form-cell-inner');
+    return record?.closest('.form-cell') === section.container ? record : null;
+  }
   const fieldSelector = detect(element).id === 'iguopin' ? FIELD_SELECTOR + ',' + IGUOPIN_FIELD : FIELD_SELECTOR;
   for (let node = element.parentElement; node && node !== section.container; node = node.parentElement) {
     if (!node.matches?.('.ant-card,.el-card,fieldset,[data-record-id],.edit-section')) continue;
@@ -303,6 +499,9 @@ function fieldKey(system, label, sectionId) {
 }
 function excluded(element) {
   const href = element?.ownerDocument?.location?.href || (typeof location === 'object' ? location.href : '');
+  if (/hotjob\.cn/i.test(href) && hostSystem(href)?.id === 'hotjob' && (!element.closest?.('.resume-operation-wrap')
+    || !element.closest('.form-cell-inner') || !element.closest('.ant-form-item')
+    || element.closest('.school-wrap,.ant-upload,.ant-modal,.ant-select-dropdown'))) return true;
   if (/\/(?:xyzlogin|login|register)(?:[/?#.\s]|$)/i.test(href) && hostSystem(href)?.id === '51job') return true;
   if (element.closest?.('nav,[role="navigation"],[role="search"],.job-search,.job-filter,.search-form,.login-form,.register-form')) return true;
   // 同题右侧的「无」是豁免开关，既不是资料目标，也不能当作已有记录的匹配依据。
@@ -314,5 +513,5 @@ function excluded(element) {
   return /^(?:smscode|verifycode|verificationcode|captcha|otp)$/i.test(element.name || element.id || '')
     || /验证码|短信码|校验码/.test([element.getAttribute?.('placeholder'), element.getAttribute?.('aria-label')].filter(Boolean).join(' '));
 }
-globalThis.OfferRecruitmentSystems = Object.freeze({ SYSTEMS, HEADING_SELECTOR, detect, hostSystem, guopin, fieldContainer, labelNode, sectionInfo, recordContainer, fieldKey, unsupportedField, excluded });
+globalThis.OfferRecruitmentSystems = Object.freeze({ SYSTEMS, HEADING_SELECTOR, detect, hostSystem, guopin, hotjob, fieldContainer, labelNode, sectionInfo, recordContainer, fieldKey, unsupportedField, excluded });
 })();

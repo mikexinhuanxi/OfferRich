@@ -19,10 +19,26 @@ test('发布清单拒绝开发文件、路径穿越与重复文件，静态资�
   }
   assert.throws(() => validatePaths(['app.js', 'app.js']));
   for (const name of ['content/qr-drop.js', 'feishu-setup.js', 'feishu-template-create.js', 'feishu-check.js', 'feishu-share-setup.js', 'feishu-comparison.js', 'assets/feishu-guide/01-app-credentials.svg', 'assets/feishu-guide/offerrich-job.base',
+    'assets/platform-logos/dayee.png', 'assets/platform-logos/NOTICE.md',
     'workbench-pdf-cmaps.js', 'vendor/pdfjs/cmaps/UniGB.bin', 'vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf']) {
     const broken = { ...compiled.entries };
     delete broken[name];
     assert.throws(() => validateReferences(broken), /资源缺失/);
+  }
+});
+
+test('只打包七个已核对的平台图标，拒绝同名替换和其他图片', async () => {
+  const unpacked = unzipSync(compiled.zipped);
+  const logos = ['51job', 'beisen', 'dayee', 'feishu', 'guopin', 'yingjiesheng', 'zhaopin'];
+  const paths = logos.map(logo => `assets/platform-logos/${logo}.png`);
+  assert.deepEqual(Object.keys(unpacked).filter(file => /\.png$/i.test(file)).sort(), paths);
+  assert.throws(() => validatePaths(['assets/platform-logos/extra.png']));
+  for (const name of paths) {
+    const original = await readFile(new URL('../' + name, import.meta.url));
+    assert.ok(original.equals(unpacked[name]));
+    assert.equal(original.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.ok(Buffer.from(unpacked['app.js']).includes(name));
+    await assert.rejects(compileFile(name, Buffer.from('changed')), /平台图标内容已变化/);
   }
 });
 
@@ -78,7 +94,7 @@ test('发布产物包含全部离线依赖与许可，排除源图、开发依�
     assert.ok(unpacked['vendor/pdfjs/wasm/' + file]);
   }
   assert.ok(unpacked.LICENSE);
-  assert.ok(!Object.keys(unpacked).some(n => /\.(?:webp|jpe?g|png|pem|key)$/i.test(n)));
+  assert.ok(!Object.keys(unpacked).some(n => /\.(?:webp|jpe?g|pem|key)$/i.test(n)));
   assert.ok(!Object.keys(unpacked).some(n => /^(?:docs|test|scripts|node_modules|server|assets\/store)\//.test(n) || n.startsWith('assets/feishu-guide/') && n.endsWith('.jpg')));
   for (const file of compiled.report.files) {
     assert.equal(sha256(unpacked[file.path]), file.sha256);

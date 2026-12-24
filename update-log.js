@@ -4,6 +4,17 @@ if (globalThis.OfferUpdateLog) return;
 const UPDATE_LOG_STORAGE_KEY = "offerPendingUpdateLog";
 // 按版本倒序维护，发布测试检查顺序。对外只返回副本。
 const UPDATE_LOGS = {
+  "1.49.0": {
+    title: "适配用友大易 Hotjob 简历", date: "2026-12-24",
+    summary: "在 hotjob.cn 的分区简历页，按个人信息、教育背景、英语考试和家庭成员等分区填写。",
+    items: [
+      "区分本人和家属的同名问题。最高学历和本科信息各自取自能唯一确定的教育经历，学校从弹窗中按完整校名选择。",
+      "支持“类别-专业”选项，重名时核对同一段教育经历里的专业类别。同一岗位的原表单首次补上草稿编号后可继续填写。",
+      "支持接着填实习机构名称、行业和工作内容，项目使用项目中职责。奖励时间、奖项级别、授予单位分别取自获奖时间、奖项级别和颁发单位。",
+      "完成时提醒补填国籍、笔试地点、出生地等缺少对应资料的问题。声明和承诺请自行处理，插件不会提交申请。",
+      "「重点功能与适配进度」按状态展示平台图标和名称。点击已适配的平台可查看对应更新。"
+    ]
+  },
   "1.48.1": {
     title: "查看源码与反馈问题", date: "2026-12-21",
     summary: "在「更多 → 关于」可以查看 OfferRich 的 GitHub 源码，或打开 Issues 反馈问题。",
@@ -974,19 +985,28 @@ function getReleaseHistory() {
 function getReleaseHighlights() {
   return [
     {
-      status: "已适配", title: "国聘个人中心", version: "1.44.0",
-      description: "按分区填写简历，点「待保存」中的字段可定位漏填项。核对后在国聘保存，助手会继续填写下一条。"
+      status: "已适配", title: "在线简历",
+      platforms: [
+        { name: "用友大易 Hotjob 简历", logo: "dayee", version: "1.49.0" },
+        { name: "国聘个人中心", logo: "guopin", version: "1.44.0" }
+      ]
     },
     {
-      status: "已接入", title: "飞书多维表格", version: "1.48.1",
+      status: "正在适配", title: "企业网申表单", version: "1.41.0",
+      platforms: [
+        { name: "北森", logo: "beisen" },
+        { name: "智联定制", logo: "zhaopin" },
+        { name: "应届生", logo: "yingjiesheng" },
+        { name: "前程无忧", logo: "51job" }
+      ],
+      description: "已支持这些平台的部分表单。各企业的自定义问题和选项可能不同，请核对后补填。"
+    },
+    {
+      status: "已接入", title: "飞书多维表格", logo: "feishu", version: "1.48.1",
       description: "在「投递记录」一键创建带日历、看板和仪表盘的求职表，也可连接已有表或普通空白表。确认开启后，插件和飞书可双向同步投递记录。"
     },
     {
-      status: "持续适配", title: "企业网申表单", version: "1.41.0",
-      description: "已支持北森、智联定制、应届生和前程无忧的部分表单。不同企业的问题和选项有差异，请核对后补填。"
-    },
-    {
-      status: "可选开启", title: "好友岗位共享", version: "1.46.0",
+      status: "可选开启", title: "好友岗位共享", logo: "friends", version: "1.46.0",
       description: "在「投递记录 → 工具 → 岗位共享」单独设置飞书共享表。对比两人的公司清单，还能筛选近 7 天加入的公司。"
     }
   ];
